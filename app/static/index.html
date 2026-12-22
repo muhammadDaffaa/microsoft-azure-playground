@@ -72,7 +72,7 @@ main{flex:1;display:grid;grid-template-columns:204px 1fr 236px;min-height:0}
 .opt.sel{border-color:var(--acc);background:#eef5fd;font-weight:700}
 #predict .row{display:flex;gap:8px;margin-top:8px}
 #predict .row button{flex:1;border-radius:10px;min-height:40px;border:1px solid var(--line);background:#fff}
-#predict .row .play{flex:1.4}
+#predict .row .play{flex:1.4;background:var(--acc);color:#fff;border-color:var(--acc)}
 #grade{font-size:12.5px;line-height:1.45;margin-top:8px}
 #grade .ok{color:var(--ok);font-weight:800}#grade .no{color:var(--bad);font-weight:800}
 details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;min-height:32px}
@@ -150,7 +150,7 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
   </div>
 
   <div id="stage">
-   <div class="region">REGION · INDONESIA CENTRAL</div>
+   <div class="region">INDONESIA CENTRAL</div>
    <svg id="links"></svg><div id="packet"></div>
    <div id="predict"></div>
   </div>
@@ -247,7 +247,7 @@ function layout(){
  nodes.forEach(n=>{
   if(n.x!=null)return;
   const s=svc(n.service);
-  if(n.az===0){const i=nodes.filter(m=>m.az===0).indexOf(n);n.x=18+i*20;n.y=7.5;return}
+  if(n.az===0){const i=nodes.filter(m=>m.az===0).indexOf(n);n.x=50+(i-(nodes.filter(m=>m.az===0).length-1)/2)*18;n.y=7.5;return}
   const key=n.az+"-"+s.role;cells[key]=(cells[key]||0)+1;
   const colX=[0,17,50,83][n.az];
   n.x=colX+(cells[key]-1)*11-((cells[key]-1)>0?5:0);
@@ -282,7 +282,7 @@ function renderCanvas(){
   d.className="node"+(String(sel)===String(n.uid)?" sel":"")+((az2down&&n.az===2)?" off":"");
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
   d.innerHTML=`<div class="ic">${icon(s.role)}</div><div class="nm">${esc(short(s.name))}</div>
-   <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${esc(s.az_model.split("+")[0])}</div>`;
+   <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
   d.onpointerdown=e=>nodePointer(e,n);
   st.appendChild(d);
  });
