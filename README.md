@@ -1,7 +1,58 @@
-# Azure Architecture Playground — dynamic prototype (Pi)
-FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.191.116:8030), no public/Funnel, no Azure credentials.
-Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
-Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
+# Azure Architecture Playground
+
+Interactive Azure architecture lab: design on a canvas, configure real-world
+settings per resource, then simulate traffic flow, attacks, and failures —
+deterministically, with no Azure subscription and no credentials.
+
+**Status (22 Dec 2026): ON HOLD** at the owner's request. Live instance runs
+on a Raspberry Pi, LAN/Tailscale only, no public exposure.
+
+## How the system works
+
+```
+Browser (static canvas, vanilla JS/SVG)
+   |  same-origin /api/* only
+FastAPI backend (Pi, Docker) ---- SQLite (projects, designs, runs, price cache)
+   |-- catalog.json      93 services, 47 playable (AZ-700 scope first)
+   |-- engine.py         pure deterministic simulation: state -> event log
+   |-- scenarios/*.json  what-if labs as data (predict -> reveal -> debrief)
+   |-- regions.py        60-region snapshot + availability model
+   |-- resource_config.py per-resource config schemas (47/47 playable)
+   |-- pricing.py        Azure Retail Prices baseline ESTIMATE, 24h cache
+   `-- mcp_api.py        MCP Streamable HTTP, read/simulate-only tools
+```
+
+1. **Setup first** — Management Group -> Subscription -> Resource Group ->
+   Region, before placing resources (Landing Zone style).
+2. **Build** — drag Azure icons from the palette into AZ columns, connect
+   wires with the Link tool, rename resources, move them between resource
+   groups, configure each resource (SKU, public access, WAF mode, CIDRs...).
+3. **Simulate** — Flow / Attack / AZ-down run through the pure engine; the
+   animation is a view over the event log, and the same log renders as a
+   numbered text twin. Control toggles and per-resource config flip outcomes.
+4. **Learn** — 5 labs (AZ 2 down, SQLi vs Web Firewall, Private Endpoint DNS,
+   Landing Zone, multi-region): predict A/B/C, reveal, quiz, teach-back.
+5. **Cost** — baseline ESTIMATE per design from the public Retail Prices API;
+   usage-metered services stay MISSING, never guessed.
+6. **Save** — user projects (nodes, edges, config, hierarchy, regions) in
+   SQLite; duplicate / export / import JSON.
+
+**Runtime is 0-token**: no LLM, no API keys. The only outbound call is the
+public, unauthenticated Azure Retail Prices API for cost estimates (cached).
+Catalog facts (AZ model, scope, region data) are docs-validated snapshots
+with source + checked date; anything unverified is labelled MISSING.
+Catalog-only services (46) are searchable but cannot simulate — behaviour
+is never invented. This is an educational model, not a deployment template,
+and scores/estimates are Playground rubrics, not official Microsoft output.
+
+## Run it
+
+```bash
+docker compose up -d --build   # binds LAN/Tailscale IPs in docker-compose.yml — edit for your host
+python -m pytest tests/ -q     # test suite
+```
+
+API docs at `/docs`, MCP at `/mcp`, health at `/health`.
 
 ## ① Landing Zone setup first + AWAF (22 Dec 2026)
 Header **① Setup** (auto-opens on **＋ New** project; resources cannot be added
@@ -64,7 +115,7 @@ Safety: no Azure/ARM calls, no credentials, no shell/file tools, bounded
 inputs (<=100 nodes, 256 KiB body), DNS-rebinding protection with explicit
 Host/Origin allowlist (Pi LAN/Tailscale/localhost; override
 `MCP_ALLOWED_HOSTS` / `MCP_ALLOWED_ORIGINS`, wildcards refused at startup).
-Client example: `{"mcpServers":{"azure-playground":{"url":"http://100.72.191.116:8030/mcp"}}}`
+Client example: `{"mcpServers":{"azure-playground":{"url":"http://<host>:8030/mcp"}}}`
 
 ## Cost estimate (22 Dec 2026)
 `POST /api/cost {nodes, region, currency}` + Cost $/mo card. Azure Retail
@@ -96,7 +147,7 @@ icon tiles with hover lift, pill toolbar/scores, glass predict card, focus rings
 reduced-motion, mobile toolbar scroll. Still minimal English, icon-first.
 
 ## UI v2 (22 Dec 2026) — English, icon-first
-Packet Tracer style canvas (drag devices from bottom palette, link tool, packet animation, event table) + AWS Skill Builder style lab rail (3 labs, predict → reveal → check). Minimal text; detail in inspector / Why / Check.
+Packet Tracer style canvas (drag devices from bottom palette, link tool, packet animation, event table) + AWS Skill Builder style lab rail (5 labs, predict → reveal → check). Minimal text; detail in inspector / Why / Check.
 
 ## Prototype components (dynamic-v1, 22 Dec 2026)
 1. **Docs-validated catalog** (`app/catalog.json`) — role + AZ model + source + checked date per service.
@@ -108,11 +159,11 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 7. **Predict → reveal → debrief** — grading vs simulated outcome, quiz, teach-back, weak-area tag.
 8. **SQLite persistence** — user simulation projects (`/api/projects`: nodes+edges+controls+regions+sim setup, duplicate/export/import JSON) + saved designs + scenario runs (`/api/runs`). Drag device from palette into an AZ (touch+mouse), drag node to 🗑 to detach (undo toast).
 
-Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`.
-API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs`.
+Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`, `azure-landing-zone`, `multi-region`.
+API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
-Phase 2: Retail Prices estimate + cache, WAF rubric, PNG/Markdown export, catalog to 200+. Pricing currently MISSING by design.
-GitHub: private repo `muhammadDaffaa/azure-playground`; CI (`.github/workflows/ci.yml`)
+Next (on hold): PNG/Markdown export, catalog toward 200+ docs-validated rows, Bicep stub.
+GitHub: `muhammadDaffaa/azure-architecture-playground`; CI (`.github/workflows/ci.yml`)
 runs pytest + JSON validation + Docker build on push/PR. Deploy stays Pi-side
 (LAN/Tailscale only) — CI does not deploy.
 
