@@ -3,6 +3,33 @@ FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.1
 Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
 
+## MCP + API (22 Dec 2026)
+REST/OpenAPI: `/api/*`, docs at `/docs`, schema at `/openapi.json`.
+MCP: Streamable HTTP at `/mcp` (official Python SDK `mcp>=2.4,<3`, stateless
+JSON), same LAN/Tailscale-only container — no new port, no public/Funnel.
+Tools (all read/simulate only, structured output): `playground_info`,
+`catalog_search`, `catalog_get`, `list_regions`, `region_availability`,
+`region_communication`, `list_presets`, `list_scenarios`,
+`get_scenario` (answer removed), `validate_design`, `simulate_design`,
+`run_scenario` (ephemeral, never writes SQLite). Resources:
+`azure://catalog`, `azure://catalog/{service_id}`, `azure://scenarios`,
+`azure://presets`, `azure://regions`. Prompts: `design_review`, `az700_lab`.
+Safety: no Azure/ARM calls, no credentials, no shell/file tools, bounded
+inputs (<=100 nodes, 256 KiB body), DNS-rebinding protection with explicit
+Host/Origin allowlist (Pi LAN/Tailscale/localhost; override
+`MCP_ALLOWED_HOSTS` / `MCP_ALLOWED_ORIGINS`, wildcards refused at startup).
+Client example: `{"mcpServers":{"azure-playground":{"url":"http://100.72.191.116:8030/mcp"}}}`
+
+## Cost estimate (22 Dec 2026)
+`POST /api/cost {nodes, region, currency}` + Cost $/mo card. Azure Retail
+Prices API (public, no auth/credentials), SQLite cache 24h, stale labelled.
+Baseline meter per service only (32 mapped, assumption shown per line),
+PAYG Consumption, 730 h/month, USD default, region follows Region A.
+Usage-metered services (Key Vault, Storage, Functions, DNS, Monitor, ...)
+are MISSING/excluded, never guessed; total shows priced/total nodes.
+ESTIMATE only — excludes usage, egress, support, licensing, tax, discounts.
+Deterministic fetch+math: runtime stays 0-token, no LLM.
+
 ## Icons (22 Dec 2026)
 Official Microsoft Azure architecture icons V25, unmodified, product name beside icon
 (draw.io style) in canvas/palette/inspector: `app/static/icons/` + `NOTICE.txt` +
@@ -16,6 +43,11 @@ Hover/focus any icon (canvas or palette) -> quick card: one-line purpose +
 only (nonregional -> global; playable else regional; catalog-only -> MISSING,
 never guessed). Palette badge G/R/? for scanning; inspector shows scope tag.
 Counts: 5 global, 42 regional, 46 scope-MISSING.
+
+## UI v3 polish (22 Dec 2026)
+Gradient header, tinted AZ columns (blue/violet/teal, hatched red when down),
+icon tiles with hover lift, pill toolbar/scores, glass predict card, focus rings,
+reduced-motion, mobile toolbar scroll. Still minimal English, icon-first.
 
 ## UI v2 (22 Dec 2026) — English, icon-first
 Packet Tracer style canvas (drag devices from bottom palette, link tool, packet animation, event table) + AWS Skill Builder style lab rail (3 labs, predict → reveal → check). Minimal text; detail in inspector / Why / Check.
@@ -31,9 +63,24 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 8. **SQLite persistence** — saved designs + scenario runs (`/api/runs`).
 
 Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`.
-API: `/health` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/validate` `/api/runs`.
-Run: docker compose up -d --build · Tests: pytest tests/ (8) · Refresh diff: scripts/catalog_refresh.py (report only)
+API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/validate` `/api/runs`.
+Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
 Phase 2: Retail Prices estimate + cache, WAF rubric, PNG/Markdown export, catalog to 200+. Pricing currently MISSING by design.
 GitHub: private repo `muhammadDaffaa/azure-playground`; CI (`.github/workflows/ci.yml`)
 runs pytest + JSON validation + Docker build on push/PR. Deploy stays Pi-side
 (LAN/Tailscale only) — CI does not deploy.
+
+## World regions + multi-region lab (22 Dec 2026)
+🌍 World view: all 60 public-cloud regions (Learn regions list snapshot in
+`app/regions.py`: AZ count, paired region, location, geography, restricted/
+preview flags), grouped Americas/Europe/Middle East/Africa/Asia Pacific.
+Pick Region A (canvas + palette availability) and Region B; communication
+diagram shows Front Door global entry, Global VNet Peering, Virtual WAN
+inter-hub, and per-service replication. Service availability is a category
+MODEL (foundational = all GA regions, mainstream = recommended/AZ regions,
+strategic = demand-driven, nonregional = global, unmapped = MISSING) — not a
+per-product guarantee; exact status via Products available by region.
+Palette badge ✓/◐/?/🌐 per selected region; hover + inspector show label/why.
+Lab `multi-region` + preset `multi-region`; API `/api/regions`,
+`/api/regions/{id}/availability`, `/api/regions/{a}/communication/{b}`.
+Runtime stays local-only: snapshot data, no network, 0 token.

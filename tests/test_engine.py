@@ -9,7 +9,7 @@ SCN = {s["id"]: s for s in
         for f in os.listdir(os.path.join(BASE, "scenarios")) if f.endswith(".json"))}
 
 def test_scenarios_valid_and_deterministic():
-    assert len(SCN) == 3
+    assert len(SCN) == 5
     for s in SCN.values():
         assert validate_scenario(s, CAT) == []
         a = run_scenario(s, CAT, prediction=s["decisions"][0]["correct"])
@@ -44,3 +44,11 @@ def test_canvas_simulate_zonal_single_az_breaks():
     assert r["outcome"]["broken_tiers"] == ["compute"]
     atk = simulate(state, CAT, "attack", "ddos")
     assert atk["outcome"]["impact"] is True
+
+
+def test_landing_zone_guardrails_need_private_only_config():
+    s = SCN["azure-landing-zone"]
+    assert run_scenario(s, CAT)["outcome_key"] == "impact"
+    assert run_scenario(s, CAT, controls_override={"private_endpoint": True})["outcome_key"] == "blocked"
+    services = {n["service"] for n in s["initialState"]["nodes"]}
+    assert {"policy", "firewall", "vpn-gateway", "bastion", "app-service", "sql-database"} <= services

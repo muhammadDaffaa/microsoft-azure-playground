@@ -1,6 +1,7 @@
 FROM python:3.13-slim
 WORKDIR /srv
-RUN pip install --no-cache-dir fastapi uvicorn
+COPY requirements.txt /srv/requirements.txt
+RUN pip install --no-cache-dir -r /srv/requirements.txt
 COPY app/ /srv/app/
 ENV DATA_DIR=/data
 EXPOSE 8000

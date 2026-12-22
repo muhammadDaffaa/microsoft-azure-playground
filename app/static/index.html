@@ -45,7 +45,7 @@ main{flex:1;display:grid;grid-template-columns:204px 1fr 236px;min-height:0}
  radial-gradient(circle,#d3dfec 1px,transparent 1px) 0 0/22px 22px,#fbfcfe;
  border:1px solid var(--line);border-radius:16px;overflow:hidden;min-height:340px;touch-action:none}
 .region{position:absolute;top:8px;left:12px;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--mut)}
-.azcol{position:absolute;top:13%;bottom:3%;border:2px dashed #c9d8ea;border-radius:14px}
+.azcol{position:absolute;top:16%;bottom:3%;border:2px dashed #c9d8ea;border-radius:14px}
 .azcol.down{border-color:var(--bad);background:rgba(192,57,43,.07)}
 .azcol label{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--mut)}
 .azcol.down label{color:var(--bad)}
@@ -186,6 +186,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 #insp .big{background:#f2f8fe;border:1px solid #e2ebf5;border-radius:18px;width:64px;height:64px;box-shadow:var(--shadow)}
 .find{border-radius:12px;border-left:4px solid var(--warn)}
 .find.high{border-left-color:var(--bad)}
+.find.ok{background:#e9f7f0;border-left-color:var(--ok)}
 #tip{border-radius:14px;border:1px solid rgba(255,255,255,.12)}
 ::-webkit-scrollbar{height:8px;width:8px}::-webkit-scrollbar-thumb{background:#c2d2e4;border-radius:99px}::-webkit-scrollbar-track{background:transparent}
 @media(max-width:900px){
@@ -196,16 +197,41 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  #events{margin:8px 8px 0}.node{width:74px}.node .ic{width:48px;height:48px}
  #palette{padding:6px 8px 8px}.dev{width:72px}
  #predict{left:8px;bottom:8px;width:calc(100% - 16px)}
+ .region{font-size:9.5px;padding:3px 7px;top:8px;left:8px}
 }
+/* world regions */
+.avail{position:absolute;top:3px;left:5px;width:15px;height:15px;border-radius:50%;font-size:9px;font-weight:800;display:grid;place-items:center;background:#eef1f5;color:var(--mut);border:1px solid var(--line)}
+.avail.available,.avail.global{background:var(--ok);color:#fff;border-color:var(--ok)}
+.avail.demand,.avail.check{background:#fdf0d5;color:#8a5a00;border-color:#e8cf9a}
+#world{position:fixed;inset:54px 0 0;background:rgba(10,29,51,.45);z-index:40;display:none;padding:14px}
+#worldCard{background:#fff;border-radius:20px;max-width:1060px;margin:0 auto;max-height:100%;overflow:auto;padding:16px;box-shadow:0 24px 60px rgba(10,29,51,.35)}
+#worldCard h3{margin:2px 0 10px}
+.wrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wrow select{border:1px solid var(--line);border-radius:99px;padding:8px 12px;min-height:40px;background:#fff;font-weight:700}
+.wchip{border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:12px;font-weight:700;background:#f6f9fd}
+.wareas{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}
+.warea h5{margin:0 0 6px;color:var(--mut);letter-spacing:.08em}
+.rchip{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 9px;margin:0 4px 5px 0;font-size:11.5px;min-height:32px}
+.rchip.on{border-color:var(--acc);background:#e8f1fb;font-weight:800}.rchip.b{border-color:var(--ok);background:#e9f7f0;font-weight:800}
+.rchip small{color:var(--mut);font-weight:700}
+.comm{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:stretch;margin-top:14px}
+.rbox{border:2px dashed #bfd2e8;border-radius:16px;padding:12px;text-align:center;background:#f8fbff}
+.rbox b{display:block;font-size:15px}.rbox small{color:var(--mut)}
+.wire{display:flex;flex-direction:column;justify-content:center;gap:7px;text-align:center;font-size:11.5px;font-weight:800;color:var(--acc);min-width:190px}
+.wire span{background:#e8f1fb;border-radius:99px;padding:6px 10px}
+.wfacts{color:var(--mut);font-size:12px;line-height:1.55;margin-top:10px}
+@media(max-width:700px){.comm{grid-template-columns:1fr}.wire{min-width:0}#world{padding:8px;inset:54px 0 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.lab:hover,.dev:hover,.chip:hover,.play:hover{transform:none}}
 </style></head><body>
 <header>
  <div class="logo">◆ Azure <span>Lab</span></div>
- <div class="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
+ <div class="hsub" id="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
+ <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
  <button class="hbtn" onclick="saveDesign()">Save</button>
  <span title="Pi"><span class="dot"></span></span>
 </header>
+<div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Azure Lab… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
 <main>
  <aside id="rail">
   <h4>Labs</h4><div id="labs"></div>
@@ -226,11 +252,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
    <span id="controls" style="display:contents"></span>
    <button class="chip warn" id="az2btn" onclick="toggleAz2()"><span class="d"></span>AZ 2 down</button>
    <button class="chip" id="linkbtn" onclick="toggleLink()"><span class="d"></span>Link</button>
-   <div class="scores"><div>Resilience<b id="scRes">–</b></div><div>Security<b id="scSec">–</b></div><div>Nodes<b id="scNodes">0</b></div></div>
+   <div class="scores"><div>Resilience<b id="scRes">–</b></div><div>Security<b id="scSec">–</b></div><div>Cost $/mo*<b id="scCost">–</b></div><div>Nodes<b id="scNodes">0</b></div></div>
   </div>
 
   <div id="stage">
-   <div class="region">INDONESIA CENTRAL</div>
+   <div class="region" id="regionLabel">INDONESIA CENTRAL · 3 AZ</div>
    <svg id="links"></svg><div id="packet"></div>
    <div id="predict"></div>
   </div>
@@ -247,12 +273,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 
  <aside id="insp"><h4>Inspector</h4><div id="inspBody"><p>Tap a device.</p></div>
   <h4 style="margin-top:16px">Check</h4><div id="findings"><p>—</p></div>
+  <h4 style="margin-top:16px">Cost*</h4><div id="costBody"><p>—</p></div>
  </aside>
 </main>
+<div id="world" role="dialog" aria-label="World regions"><div id="worldCard"></div></div>
 <div id="tip" role="tooltip"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
 let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
+let regions=[],regionA='indonesiacentral',regionB='southeastasia',availMap={},comm=null;
 const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
 const CL={waf:"WAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
 const $=id=>document.getElementById(id);
@@ -272,7 +301,8 @@ function showTip(el,id){
  const s=svc(id);if(!s)return;const sc=scopeOf(s),tip=$("tip");
  tip.innerHTML=`<b>${esc(s.name)}</b><p>${esc(s.purpose)}</p>
   <span class="pill ${sc}">${SCOPE[sc][0]}</span><span class="pill">${esc(azLabel(s))}</span>
-  <p style="margin:6px 0 0;font-size:11px">${SCOPE[sc][1]}${s.depth!=="playable"?" · catalog-only":""}</p>`;
+  <p style="margin:6px 0 0;font-size:11px">${SCOPE[sc][1]}${s.depth!=="playable"?" · catalog-only":""}</p>
+  <p style="margin:4px 0 0;font-size:11px">${availMap[s.id]?esc(availMap[s.id].label)+" in "+esc(regionName(regionA)):""}</p>`;
  tip.style.display="block";
  const r=el.getBoundingClientRect(),w=230;
  tip.style.left=Math.min(innerWidth-w-8,Math.max(8,r.left+r.width/2-w/2))+"px";
@@ -298,6 +328,8 @@ const ROW={entry:30,network:46,security:46,compute:60,messaging:72,data:84,ops:9
 const TIER_ORDER=["entry","network","compute","messaging","data"];
 async function init(){
  catalog=(await (await fetch("/api/catalog")).json()).services;
+ regions=(await (await fetch("/api/regions")).json()).regions;
+ await loadAvailability();
  const presets=(await (await fetch("/api/presets")).json()).presets;
  window._presets=presets;
  $("presets").innerHTML=presets.map(p=>`<button class="preset" onclick="loadPreset('${p.id}')">▸ ${esc(p.name.replace(" (AZ-700)",""))}</button>`).join("");
@@ -342,6 +374,7 @@ function renderDevices(){
    draggable="${s.depth==="playable"}" ondragstart="event.dataTransfer.setData('text/plain','${s.id}')"
    onclick="addNode('${s.id}')" aria-label="${esc(s.name)} — ${SCOPE[scopeOf(s)][0]}. ${esc(s.purpose)}"
    onmouseenter="showTip(this,'${s.id}')" onmouseleave="hideTip()" onfocus="showTip(this,'${s.id}')" onblur="hideTip()">
+   <span class="avail ${availMap[s.id]?.status||"missing"}" title="${esc(availMap[s.id]?.label||"")}">${({global:"🌐",available:"✓",demand:"◐",check:"◐",missing:"?"})[availMap[s.id]?.status||"missing"]}</span>
    <span class="scope ${scopeOf(s)}">${scopeOf(s)==="global"?"G":scopeOf(s)==="regional"?"R":"?"}</span>
    <span class="ic">${icon(s)}</span><small>${esc(short(s.name))}</small></button>`).join("")
   ||'<span style="color:var(--mut);padding:14px">No match</span>';
@@ -352,7 +385,7 @@ function layout(){
  nodes.forEach(n=>{
   if(n.x!=null)return;
   const s=svc(n.service);
-  if(n.az===0){const i=nodes.filter(m=>m.az===0).indexOf(n);n.x=50+(i-(nodes.filter(m=>m.az===0).length-1)/2)*18;n.y=7.5;return}
+  if(n.az===0){const i=nodes.filter(m=>m.az===0).indexOf(n);n.x=50+(i-(nodes.filter(m=>m.az===0).length-1)/2)*18;n.y=8.5;return}
   const key=n.az+"-"+s.role;cells[key]=(cells[key]||0)+1;
   const colX=[0,17,50,83][n.az];
   n.x=colX+(cells[key]-1)*11-((cells[key]-1)>0?5:0);
@@ -375,11 +408,12 @@ function renderCanvas(){
  layout();
  const st=$("stage");
  st.querySelectorAll(".azcol,.node").forEach(e=>e.remove());
- [1,2,3].forEach(az=>{
+ const reg=regions.find(r=>r.id===regionA),azc=reg?reg.az_count:3;
+ (azc===0?[1]:[1,2,3]).forEach(az=>{
   const d=document.createElement("div");
   d.className="azcol"+(az===2&&az2down?" down":"");d.dataset.az=az;
-  d.style.left=`calc(${[0,2,35,68][az]}% )`;d.style.width="30%";
-  d.innerHTML=`<label>AZ ${az}${az===2&&az2down?" · DOWN":""}</label>`;
+  d.style.left=azc===0?"2%":`calc(${[0,2,35,68][az]}% )`;d.style.width=azc===0?"96%":"30%";
+  d.innerHTML=`<label>${azc===0?"REGIONAL · NO AZ":"AZ "+az}${az===2&&az2down?" · DOWN":""}</label>`;
   st.appendChild(d);
  });
  nodes.forEach(n=>{
@@ -455,7 +489,7 @@ function inspect(s,n){
   <span class="tag">${SCOPE[scopeOf(s)][0]}</span><span class="tag">${esc(s.role)}</span><span class="tag">${esc(azLabel(s))}</span>
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
   <p>${esc(s.purpose)}</p>
-  <p>${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
+  <p>${availMap[s.id]?esc(availMap[s.id].label)+" · "+esc(regionName(regionA))+"<br>"+esc(availMap[s.id].why)+"<br>":""}${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
   ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">AZ ${az}</button>`).join("")}
   <button onclick="delNode('${n.uid}')" aria-label="Delete">🗑</button></div>`:""}`;
 }
@@ -474,13 +508,28 @@ function renderScores(){
  $("scSec").textContent=Math.min(100,Object.values(controls).filter(Boolean).length*20);
  $("scNodes").textContent=nodes.length;
 }
+let costTimer=null;
+function refreshCost(){clearTimeout(costTimer);costTimer=setTimeout(async()=>{
+ if(!nodes.length){$("scCost").textContent="–";$("costBody").innerHTML="<p>—</p>";return}
+ try{
+  const r=await (await fetch("/api/cost",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({nodes:nodes.map(n=>({service:n.service})),region:regionA})})).json();
+  $("scCost").textContent="$"+r.monthly_total.toLocaleString("en-US",{maximumFractionDigits:0});
+  $("scCost").parentElement.title=`ESTIMATE ${r.currency}/month · ${r.basis} · priced ${r.priced_nodes}/${r.total_nodes} nodes`;
+  $("costBody").innerHTML=r.lines.map(l=>l.status==="priced"
+   ?`<div class="find ok">💲 ${esc(short(l.name))} ×${l.qty} — <b>$${l.monthly.toLocaleString("en-US")}/mo</b><br><small>${esc(l.sku)} · ${esc(l.assumption)}</small></div>`
+   :`<div class="find">❔ ${esc(short(l.name))} ×${l.qty} — MISSING<br><small>${esc(l.note)}</small></div>`).join("")
+   +`<p><small>*ESTIMATE, not a commitment. ${esc(r.basis)}. Region ${esc(regionName(regionA))} (${esc(r.region)}), ${esc(r.currency)}. Excludes ${esc(r.excluded)}. Source: <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Azure Retail Prices API</a>${r.fetched_at?" · fetched "+esc(r.fetched_at.slice(0,10)):""}${r.stale_cache?" · stale cache":""}.</small></p>`;
+ }catch(e){$("scCost").textContent="?";$("costBody").innerHTML="<p>Cost MISSING — pricing API unreachable.</p>"}
+},350)}
 async function validate(){
+ refreshCost();
  if(!nodes.length){$("findings").innerHTML="<p>—</p>";return}
- const r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json();
- $("findings").innerHTML=r.findings.length
+ let r;try{r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json()}catch(e){$("findings").innerHTML="<p>Validation MISSING — API unreachable.</p>";return}
+ $("findings").innerHTML=(r.findings||[]).length
   ?r.findings.map(f=>`<div class="find ${f.severity}">${f.severity==="high"?"🔴":f.severity==="warn"?"🟠":"🔵"} ${esc(f.msg)}</div>`).join("")
-  :'<div class="find">🟢 No findings</div>';
+  :'<div class="find ok">🟢 No findings</div>';
 }
 /* presets / saved */
 function loadPreset(id){
@@ -600,5 +649,46 @@ async function runLab(){
      onclick="this.textContent+=this.dataset.v===this.dataset.c?' ✓':' ✕'">${esc(o)}</button>`).join("")}</div>`).join("")}
    <i>${esc(run.debrief.teachBack||"")}</i></details>`:"";
 }
-init();
+/* world regions + multi-region communication */
+const regionName=id=>(regions.find(r=>r.id===id)||{}).name||id;
+async function loadAvailability(){
+ const d=await (await fetch(`/api/regions/${regionA}/availability`)).json();
+ availMap={};(d.services||[]).forEach(x=>availMap[x.service]=x);window._availCounts=d.counts||{};
+ const reg=d.region||{name:regionA,az_count:0};
+ $("regionLabel").textContent=(reg.name+" · "+(reg.az_count?reg.az_count+" AZ":"NO AZ")).toUpperCase();
+ $("hsub").textContent="AZ-700 · "+reg.name+" · "+(reg.az_count?reg.az_count+" AZ":"no AZ");
+}
+async function setRegion(which,id){
+ if(which==="A"){regionA=id;await loadAvailability();renderDevices();renderCanvas();refreshCost()}
+ else regionB=id;
+ renderWorld();
+}
+function toggleWorld(){const w=$("world");w.style.display=w.style.display==="block"?"none":"block";if(w.style.display==="block")renderWorld()}
+$("world").onclick=e=>{if(e.target.id==="world")toggleWorld()};
+async function renderWorld(){
+ comm=await (await fetch(`/api/regions/${regionA}/communication/${regionB}`)).json();
+ const areas=[...new Set(regions.map(r=>r.area))];
+ const opts=sel=>areas.map(a=>`<optgroup label="${a}">`+regions.filter(r=>r.area===a)
+  .map(r=>`<option value="${r.id}" ${r.id===sel?"selected":""}>${esc(r.name)}${r.az_count?" · "+r.az_count+" AZ":" · no AZ"}</option>`).join("")+"</optgroup>").join("");
+ const c=window._availCounts||{};
+ const box=(r,tag)=>`<div class="rbox"><small>${tag}</small><b>${esc(r.name)}</b>
+  <small>${esc(r.location)} · ${r.az_count?r.az_count+" AZ":"no AZ"}<br>Paired: ${esc(r.paired||"N/A")}${r.flags.length?" · "+esc(r.flags.join(", ")):""}</small></div>`;
+ $("worldCard").innerHTML=`<div class="wrow"><h3 style="margin-right:auto">🌍 World regions · ${regions.length}</h3>
+  <button class="chip" onclick="toggleWorld()">✕ Close</button></div>
+  <div class="wrow"><b>A</b><select aria-label="Region A" onchange="setRegion('A',this.value)">${opts(regionA)}</select>
+  <b>B</b><select aria-label="Region B" onchange="setRegion('B',this.value)">${opts(regionB)}</select>
+  <span class="wchip">🌐 ${c.global||0} global</span><span class="wchip">✓ ${c.available||0} available*</span>
+  <span class="wchip">◐ ${(c.demand||0)+(c.check||0)} demand/check</span><span class="wchip">? ${c.missing||0} MISSING</span></div>
+  <div class="comm">${box(comm.primary,"REGION A")}
+   <div class="wire">${comm.paths.map(p=>`<span>${esc(p.label)}</span>`).join("")||"<span>Same region</span>"}</div>
+   ${box(comm.secondary,"REGION B")}</div>
+  <p class="wfacts">${comm.facts.map(esc).join("<br>")}<br>
+  *Availability = category model (foundational/mainstream/strategic), not a per-product guarantee.
+  Exact: <a href="https://azure.microsoft.com/global-infrastructure/services/" target="_blank" rel="noopener">Products available by region ↗</a>
+  · <a href="${esc(comm.source_url)}" target="_blank" rel="noopener">Multi-region design ↗</a> · checked 22 Dec 2026</p>
+  <div class="wareas">${areas.map(a=>`<div class="warea"><h5>${a.toUpperCase()}</h5>`+
+   regions.filter(r=>r.area===a).map(r=>`<button class="rchip ${r.id===regionA?"on":r.id===regionB?"b":""}"
+    onclick="setRegion('A','${r.id}')" title="${esc(r.location)} · paired ${esc(r.paired||"N/A")}">${esc(r.name)}<small>${r.az_count?r.az_count+" AZ":"no AZ"}</small></button>`).join("")+"</div>").join("")}</div>`;
+}
+init().then(()=>{const b=$("boot");if(b&&b.remove)b.remove()}).catch(e=>{const b=$("boot");if(b)b.innerHTML="⚠️ Azure Lab failed to load ("+esc(e&&e.message||e)+"). Check Tailscale / airplane mode, then <button onclick=\"location.reload()\" style=\"font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff\">Retry</button>";console.error(e)});
 </script></body></html>

@@ -22,8 +22,8 @@ def test_design_roundtrip_and_validate():
     f = c.post("/api/validate", json=g).json()["findings"]
     assert any("single AZ" in x["msg"] for x in f)
 def test_scenarios_components_runs():
-    h = c.get("/health").json(); assert h["scenarios"] == 3 and h["engine"] == "dynamic-v2"
-    assert len(c.get("/api/components").json()["components"]) == 8
+    h = c.get("/health").json(); assert h["scenarios"] == 5 and h["engine"] == "dynamic-v2"
+    assert len(c.get("/api/components").json()["components"]) == 10
     scn = c.get("/api/scenarios/az2-down-web").json()
     assert "correct" not in scn["decisions"][0]  # no answer leak pre-prediction
     pred = scn["decisions"][0]["options"][1]
@@ -34,3 +34,6 @@ def test_scenarios_components_runs():
                                         "mode":"attack","attack":"sqli","controls":{"waf":True}}).json()
     assert sim["outcome"]["blocked"] is True
     assert c.post("/api/simulate", json={"nodes":[],"mode":"attack","attack":"nope"}).status_code == 422
+    lz = c.get("/api/scenarios/azure-landing-zone").json()
+    assert lz["title"] == "Azure Landing Zone" and "correct" not in lz["decisions"][0]
+    assert any(p["id"] == "landing-zone" for p in c.get("/api/presets").json()["presets"])
