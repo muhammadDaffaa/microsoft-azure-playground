@@ -199,14 +199,14 @@ DEFAULT_HIERARCHY = {
   {"id":"sub-platform","name":"Platform","management_group_id":"mg-platform"},
   {"id":"sub-production","name":"Production","management_group_id":"mg-landing-zones"}],
  "resource_groups":[
-  {"id":"rg-hub-network","name":"rg-hub-network","subscription_id":"sub-platform"},
-  {"id":"rg-app-prod","name":"rg-app-prod","subscription_id":"sub-production"},
-  {"id":"rg-data-prod","name":"rg-data-prod","subscription_id":"sub-production"}]}
+  {"id":"rg-hub-network","name":"rg-hub-network","subscription_id":"sub-platform","region_id":"indonesiacentral"},
+  {"id":"rg-app-prod","name":"rg-app-prod","subscription_id":"sub-production","region_id":"indonesiacentral"},
+  {"id":"rg-data-prod","name":"rg-data-prod","subscription_id":"sub-production","region_id":"indonesiacentral"}]}
 ROLE_RG = {"entry":"rg-hub-network","network":"rg-hub-network","security":"rg-hub-network",
            "ops":"rg-hub-network","compute":"rg-app-prod","messaging":"rg-app-prod",
            "data":"rg-data-prod","catalog":"rg-app-prod"}
 
-def clean_hierarchy(h) -> dict:
+def clean_hierarchy(h, default_region: str = "indonesiacentral") -> dict:
     h = DEFAULT_HIERARCHY if h is None else h
     if not isinstance(h, dict): raise HTTPException(422, "hierarchy must be an object")
     def rows(key, limit):
@@ -245,7 +245,11 @@ def clean_hierarchy(h) -> dict:
     for rid, name, r in rg_rows:
         if str(r.get("subscription_id") or "") not in sub_ids:
             raise HTTPException(422, f"resource group {rid} subscription MISSING")
-        rgs.append({"id": rid, "name": name, "subscription_id": str(r["subscription_id"])})
+        region = str(r.get("region_id") or default_region)
+        if region not in REGION_IDS:
+            raise HTTPException(422, f"resource group {rid} region MISSING in snapshot")
+        rgs.append({"id": rid, "name": name, "subscription_id": str(r["subscription_id"]),
+                    "region_id": region})
     if not rgs: raise HTTPException(422, "hierarchy needs at least one resource group")
     return {"management_groups": mgs, "subscriptions": subs, "resource_groups": rgs}
 
@@ -264,7 +268,7 @@ def clean_project(p: Project) -> dict:
         raise HTTPException(422, "unknown region (MISSING in snapshot)")
     if p.attack is not None and p.attack not in ATTACKS:
         raise HTTPException(422, "unknown attack")
-    hierarchy = clean_hierarchy(p.hierarchy)
+    hierarchy = clean_hierarchy(p.hierarchy, p.region_a)
     rg_ids = {r["id"] for r in hierarchy["resource_groups"]}
     nodes, ids = [], set()
     for i, n in enumerate(p.nodes):
@@ -325,6 +329,8 @@ def get_project(pid: int):
     if not r: raise HTTPException(404, "project not found")
     proj = json.loads(r["project_json"])
     proj.setdefault("hierarchy", DEFAULT_HIERARCHY)  # pre-hierarchy projects
+    for rg in proj["hierarchy"].get("resource_groups", []):  # pre-RG-region projects
+        rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 

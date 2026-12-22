@@ -322,6 +322,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 .hrow .hc{color:var(--mut);font-size:10.5px}
 .hrow button{border:0;background:transparent;cursor:pointer;font-size:11px;padding:3px 4px;border-radius:6px;min-height:24px}
 .hrow button:hover{background:#eaf2fb}
+.hrow select.rgreg{flex:1;min-width:0;font-size:10px;padding:2px 1px}.rghead select.rgreg{max-width:168px}
+.hrow select.rgreg,.rghead select.rgreg{font:inherit;font-size:10.5px;font-weight:700;
+ color:var(--acc);border:1px solid var(--line);border-radius:99px;background:#f4f9fe;padding:2px 4px;min-height:24px}
+.rghead select.rgreg{margin-left:auto}
+.rghead .hc{margin-left:0}
+.hrow select.rgreg{flex:1;min-width:0;font-size:9.5px;padding:2px 0}
 .hadd{display:flex;gap:4px;margin-top:5px}
 .hadd button{flex:1;border:1px dashed var(--line);background:#fff;border-radius:8px;min-height:30px;font-size:11px;font-weight:700}
 .crumb{font-size:11px;color:var(--mut);background:#f4f9fe;border:1px solid var(--line);border-radius:8px;padding:5px 7px;margin:6px 0;word-break:break-word}
@@ -418,9 +424,9 @@ const defaultHierarchy=()=>JSON.parse(JSON.stringify({
   {id:"mg-landing-zones",name:"Landing Zones",parent_id:"mg-root"}],
  subscriptions:[{id:"sub-platform",name:"Platform",management_group_id:"mg-platform"},
   {id:"sub-production",name:"Production",management_group_id:"mg-landing-zones"}],
- resource_groups:[{id:"rg-hub-network",name:"rg-hub-network",subscription_id:"sub-platform"},
-  {id:"rg-app-prod",name:"rg-app-prod",subscription_id:"sub-production"},
-  {id:"rg-data-prod",name:"rg-data-prod",subscription_id:"sub-production"}]}));
+ resource_groups:[{id:"rg-hub-network",name:"rg-hub-network",subscription_id:"sub-platform",region_id:"indonesiacentral"},
+  {id:"rg-app-prod",name:"rg-app-prod",subscription_id:"sub-production",region_id:"indonesiacentral"},
+  {id:"rg-data-prod",name:"rg-data-prod",subscription_id:"sub-production",region_id:"indonesiacentral"}]}));
 let hierarchy=defaultHierarchy();
 const ROLE_RG={entry:"rg-hub-network",network:"rg-hub-network",security:"rg-hub-network",
  ops:"rg-hub-network",compute:"rg-app-prod",messaging:"rg-app-prod",data:"rg-data-prod"};
@@ -428,8 +434,12 @@ const rgOf=n=>hierarchy.resource_groups.find(r=>r.id===n.resource_group_id);
 const subOfRg=rg=>rg&&hierarchy.subscriptions.find(s=>s.id===rg.subscription_id);
 const mgChain=sub=>{const out=[];let cur=sub&&hierarchy.management_groups.find(m=>m.id===sub.management_group_id);
  while(cur){out.unshift(cur);cur=hierarchy.management_groups.find(m=>m.id===cur.parent_id)}return out};
+const rgRegion=r=>(r&&r.region_id)||regionA;
+const rgRegionSelect=r=>`📍<select class="rgreg" aria-label="Region for ${esc(r.name)}" title="Resource group region"
+ onchange="setRgRegion('${r.id}',this.value)">${regions.map(x=>
+  `<option value="${x.id}" ${x.id===rgRegion(r)?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`;
 const crumbOf=n=>{const rg=rgOf(n),sub=subOfRg(rg);
- return [...mgChain(sub).map(m=>m.name),sub?sub.name:"?",rg?rg.name:"?"].join(" › ")};
+ return [...mgChain(sub).map(m=>m.name),sub?sub.name:"?",rg?rg.name+" 📍 "+regionName(rgRegion(rg)):"?"].join(" › ")};
 const nodeName=n=>n.name||short(svc(n.service).name);
 function ensureNodeScope(n){const s=svc(n.service);
  if(!n.name)n.name=short(s.name);
@@ -447,7 +457,8 @@ function renderHierarchy(){
    +hierarchy.subscriptions.filter(s=>s.management_group_id===m.id).map(s=>
      row(depth+1,"🔑",s,"sub")
      +hierarchy.resource_groups.filter(r=>r.subscription_id===s.id).map(r=>
-       row(depth+2,"📦",r,"rg",`<span class="hc">${count(r.id)}</span>`)).join("")).join("")
+       row(depth+2,"📦",r,"rg",`<span class="hc">${count(r.id)}</span>`)
+       +`<div class="hrow" style="padding-left:${(depth+2)*13}px">${rgRegionSelect(r)}</div>`).join("")).join("")
    +mgHtml(m.id,depth+1)).join("");
  el.innerHTML=mgHtml(null,0)||"<p>—</p>";
  if($("alz")&&$("alz").style.display==="block")renderAlz();
@@ -465,7 +476,7 @@ function applyAlzTemplate(){
  const sub=(id,name,management_group_id)=>{if(!hierarchy.subscriptions.some(s=>s.id===id))
   hierarchy.subscriptions.push({id,name,management_group_id})};
  const rg=(id,name,subscription_id)=>{if(!hierarchy.resource_groups.some(r=>r.id===id))
-  hierarchy.resource_groups.push({id,name,subscription_id})};
+  hierarchy.resource_groups.push({id,name,subscription_id,region_id:regionA})};
  mg("mg-platform","Platform","mg-root");mg("mg-landing-zones","Landing Zones","mg-root");
  mg("mg-corp","Corp","mg-landing-zones");mg("mg-online","Online","mg-landing-zones");
  mg("mg-sandbox","Sandbox","mg-root");mg("mg-decommissioned","Decommissioned","mg-root");
@@ -482,6 +493,7 @@ function renderAlz(){
   :'<span class="resempty">empty</span>'};
  const rgHtml=r=>`<div class="rgbox"><div class="rghead">📦 ${esc(r.name)}
    <button onclick="renameHier('rg','${r.id}')" aria-label="Rename ${esc(r.name)}" title="Rename">✏️</button>
+   ${rgRegionSelect(r)}
    <span class="hc">${nodes.filter(n=>n.resource_group_id===r.id).length} res</span></div>
    <div class="reschips">${resChips(r.id)}</div></div>`;
  const subHtml=s=>`<div class="subbox"><div class="subhead">🔑 ${esc(s.name)}
@@ -500,7 +512,9 @@ function renderAlz(){
   <div class="inherit"><span>Azure Policy ↓ inherit</span><span>RBAC ↓ inherit</span>
   <span>Platform = shared services</span><span>Landing Zones = workloads</span></div>
   ${roots.map(mgHtml).join("")}
-  <p class="wfacts">Tap a resource chip to inspect it on canvas · ✏️ rename · exact hierarchy is yours to edit,
+  <p class="wfacts">📍 = resource group region (metadata home; resources inside can live in other regions ·
+  <a href="https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview"
+  target="_blank" rel="noopener">ARM overview ↗</a>) · Tap a resource chip to inspect it on canvas · ✏️ rename · exact hierarchy is yours to edit,
   template follows CAF platform / landing-zone split · <a href="https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/"
   target="_blank" rel="noopener">CAF Landing Zone ↗</a> checked 22 Dec 2026</p>`;
 }
@@ -522,13 +536,17 @@ function addHier(kind){
    management_group_id:hierarchy.management_groups.at(-1).id})}
  else{const name=prompt("Resource group name","rg-new");if(!name)return;
   hierarchy.resource_groups.push({id:"rg-"+stamp,name:name.trim().slice(0,90),
-   subscription_id:hierarchy.subscriptions.at(-1).id})}
+   subscription_id:hierarchy.subscriptions.at(-1).id,region_id:regionA})}
  renderHierarchy();toast("Added — Save project to keep it");
 }
 function renameNode(u,val){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
  n.name=(val||"").trim().slice(0,80)||short(svc(n.service).name);renderCanvas();inspect(svc(n.service),n)}
 function setNodeRg(u,rgid){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
  n.resource_group_id=rgid;renderHierarchy();inspect(svc(n.service),n);toast("Moved to "+(rgOf(n)||{}).name)}
+function setRgRegion(id,val){const r=hierarchy.resource_groups.find(x=>x.id===id);if(!r)return;
+ r.region_id=val;renderHierarchy();
+ const n=nodes.find(x=>String(x.uid)===String(sel));if(n)inspect(svc(n.service),n);
+ toast(r.name+" 📍 "+regionName(val)+" — Save project to keep it")}
 const $=id=>document.getElementById(id);
 const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const svc=id=>catalog.find(s=>s.id===id);
@@ -999,7 +1017,7 @@ function inspect(s,n){
    onchange="renameNode('${n.uid}',this.value)" aria-label="Resource name">
   <label class="fl" for="nodeRg">Resource group</label>
   <select id="nodeRg" onchange="setNodeRg('${n.uid}',this.value)" aria-label="Resource group">
-   ${hierarchy.resource_groups.map(r=>`<option value="${r.id}" ${r.id===n.resource_group_id?"selected":""}>📦 ${esc(r.name)} · ${esc((subOfRg(r)||{}).name||"")}</option>`).join("")}
+   ${hierarchy.resource_groups.map(r=>`<option value="${r.id}" ${r.id===n.resource_group_id?"selected":""}>📦 ${esc(r.name)} · 📍 ${esc(regionName(rgRegion(r)))} · ${esc((subOfRg(r)||{}).name||"")}</option>`).join("")}
   </select>`:`<p>${esc(s.name)}</p>`}
   <span class="tag">${SCOPE[scopeOf(s)][0]}</span><span class="tag">${esc(s.role)}</span><span class="tag">${esc(azLabel(s))}</span>
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
@@ -1098,6 +1116,7 @@ async function applyProject(p){
  projectId=p.id||null;projectName=p.name||"";
  hierarchy=p.hierarchy&&p.hierarchy.resource_groups?.length?p.hierarchy:defaultHierarchy();
  regionA=p.region_a||regionA;regionB=p.region_b||regionB;
+ hierarchy.resource_groups.forEach(r=>{if(!r.region_id)r.region_id=regionA});
  await loadAvailability();
  nodes=(p.nodes||[]).map(n=>ensureNodeScope({uid:n.id,service:n.service,az:n.az,
   x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id,config:n.config||{}}));

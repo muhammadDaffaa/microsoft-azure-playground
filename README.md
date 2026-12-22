@@ -123,3 +123,12 @@ inheritance chips on top. **＋ ALZ template** idempotently adds the CAF split
 Zones: Corp/Online; Sandbox; Decommissioned) without touching existing
 nodes/hierarchy — Save project persists it. English, icon-first, runtime
 still 0-token.
+
+## Resource group region (22 Dec 2026)
+Every resource group carries a `region_id` (60-region snapshot, validated
+server-side; unknown region = 422, missing defaults to project Region A,
+pre-existing projects backfilled on load). Change it from the 📍 select in
+the hierarchy tree or the Landing Zone visual; inspector breadcrumb + RG
+dropdown show it. RG region = metadata home — resources inside can live in
+other regions (ARM overview). New/ALZ-template RGs inherit Region A.
+Persisted in user projects (save/duplicate/export/import).

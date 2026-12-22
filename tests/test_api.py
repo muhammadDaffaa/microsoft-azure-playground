@@ -68,7 +68,8 @@ def test_project_hierarchy_rename_roundtrip():
     hier = {"management_groups":[{"id":"mg1","name":"Contoso","parent_id":None},
                                  {"id":"mg2","name":"Landing Zones","parent_id":"mg1"}],
             "subscriptions":[{"id":"sub1","name":"Prod MY","management_group_id":"mg2"}],
-            "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1"}]}
+            "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1",
+                                "region_id":"malaysiawest"}]}
     p = {"name":"Real world","hierarchy":hier,
          "nodes":[{"id":"a","service":"application-gateway-v2","az":1,
                    "name":"appgw-prod-my-01","resource_group_id":"rg1"}],
@@ -85,6 +86,17 @@ def test_project_hierarchy_rename_roundtrip():
     assert c.post("/api/projects", json=bad).status_code == 422
     bad = dict(p, nodes=[dict(p["nodes"][0], name="  ")])
     assert c.post("/api/projects", json=bad).status_code == 422
+    # RG region: missing defaults to project Region A, unknown region rejected
+    no_region = {"management_groups":hier["management_groups"],
+                 "subscriptions":hier["subscriptions"],
+                 "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1"}]}
+    got2 = c.post("/api/projects", json=dict(p, hierarchy=no_region)).json()
+    assert got2["hierarchy"]["resource_groups"][0]["region_id"] == "southeastasia"
+    bad_region = {"management_groups":hier["management_groups"],
+                  "subscriptions":hier["subscriptions"],
+                  "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1",
+                                      "region_id":"moon"}]}
+    assert c.post("/api/projects", json=dict(p, hierarchy=bad_region)).status_code == 422
     cyc = {"management_groups":[{"id":"a","name":"A","parent_id":"b"},
                                 {"id":"b","name":"B","parent_id":"a"}],
            "subscriptions":[{"id":"s","name":"S","management_group_id":"a"}],
