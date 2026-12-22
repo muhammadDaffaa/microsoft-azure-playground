@@ -54,11 +54,11 @@ main{flex:1;display:grid;grid-template-columns:204px 1fr 236px;min-height:0}
 #links line.hot{stroke:var(--ok);stroke-width:3.5}
 #links line.dead{stroke:var(--bad);stroke-dasharray:5 5}
 .node{position:absolute;width:88px;transform:translate(-50%,-50%);text-align:center;cursor:grab;user-select:none;-webkit-user-select:none;z-index:2}
-.node .ic{width:46px;height:46px;margin:0 auto;border-radius:13px;background:#fff;border:2px solid var(--c,#999);display:grid;place-items:center;color:var(--c,#999);box-shadow:0 2px 7px rgba(18,35,61,.13)}
-.node .ic svg{width:26px;height:26px}
+.node .ic{width:48px;height:48px;margin:0 auto;border-radius:12px;display:grid;place-items:center;color:var(--c,#999)}
+.node .ic svg{width:26px;height:26px}.node .ic img{width:44px;height:44px;object-fit:contain;pointer-events:none}
 .node .nm{font-size:11px;font-weight:700;line-height:1.15;margin-top:3px;text-shadow:0 1px 0 #fff,0 0 6px #fff}
 .node .az{font-size:9.5px;color:var(--mut);font-weight:700}
-.node.sel .ic{outline:3px solid var(--acc)}
+.node.sel .ic{outline:3px solid var(--acc);background:#e8f1fb}
 .node.flow .ic{outline:3px solid var(--ok);background:#e9f7f0}
 .node.hit .ic{outline:3px solid var(--bad);background:#fdecea}
 .node.blocked .ic{outline:3px solid var(--ok);background:#e9f7f0}
@@ -94,14 +94,14 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
 #devices{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px}
 .dev{flex:none;width:78px;border:1px solid transparent;background:none;border-radius:12px;padding:6px 2px;text-align:center;min-height:74px}
 .dev:hover{border-color:var(--line);background:#f6f9fd}
-.dev .ic{width:38px;height:38px;margin:0 auto;border-radius:11px;background:#fff;border:2px solid var(--c);display:grid;place-items:center;color:var(--c)}
-.dev .ic svg{width:22px;height:22px}
+.dev .ic{width:40px;height:40px;margin:0 auto;display:grid;place-items:center;color:var(--c)}
+.dev .ic svg{width:22px;height:22px}.dev .ic img{width:36px;height:36px;object-fit:contain;pointer-events:none}
 .dev small{display:block;font-size:10px;font-weight:700;line-height:1.15;margin-top:3px}
 .dev.cat{opacity:.55}
 /* inspector */
 #insp{background:var(--card);border-left:1px solid var(--line);padding:12px;overflow:auto}
-#insp .big{width:54px;height:54px;border-radius:15px;border:2px solid var(--c,#999);display:grid;place-items:center;color:var(--c,#999)}
-#insp .big svg{width:32px;height:32px}
+#insp .big{width:56px;height:56px;display:grid;place-items:center;color:var(--c,#999)}
+#insp .big svg{width:32px;height:32px}#insp .big img{width:52px;height:52px;object-fit:contain}
 #insp h3{margin:8px 0 2px;font-size:16px}
 #insp p{color:var(--mut);font-size:12.5px;line-height:1.45;margin:6px 0}
 .tag{display:inline-block;background:#eef5fd;color:var(--acc);border-radius:99px;padding:2px 9px;font-size:11px;font-weight:700;margin:2px 3px 2px 0}
@@ -131,7 +131,7 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
   <h4>Labs</h4><div id="labs"></div>
   <h4 style="margin-top:14px">Free build</h4><div id="presets"></div>
   <select id="saved" aria-label="Saved designs"></select>
-  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.</div>
+  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
  </aside>
 
  <section id="center">
@@ -190,7 +190,10 @@ const ICONS={
  messaging:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
  ops:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
  catalog:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'};
-const icon=(role)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[role]||ICONS.catalog}</svg>`;
+const glyph=(role)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[role]||ICONS.catalog}</svg>`;
+// Official Microsoft Azure architecture icons (V25), unmodified, product name beside icon.
+// Terms: architectural diagrams / training / documentation only (Learn, checked 22 Dec 2026).
+const icon=(s)=>`<img src="/static/icons/${s.id}.svg" alt="" draggable="false" onerror="this.outerHTML=glyph('${s.role}')">`;
 const ROW={entry:30,network:46,security:46,compute:60,messaging:72,data:84,ops:92,catalog:60};
 const TIER_ORDER=["entry","network","compute","messaging","data"];
 async function init(){
@@ -238,7 +241,7 @@ function renderDevices(){
  $("devices").innerHTML=rows.map(s=>`<button class="dev ${s.depth!=="playable"?"cat":""}" style="--c:var(--${s.role})"
    draggable="${s.depth==="playable"}" ondragstart="event.dataTransfer.setData('text/plain','${s.id}')"
    onclick="addNode('${s.id}')" title="${esc(s.name)}${s.depth!=="playable"?" — catalog-only":""}">
-   <span class="ic">${icon(s.role)}</span><small>${esc(short(s.name))}</small></button>`).join("")
+   <span class="ic">${icon(s)}</span><small>${esc(short(s.name))}</small></button>`).join("")
   ||'<span style="color:var(--mut);padding:14px">No match</span>';
 }
 /* canvas */
@@ -281,7 +284,7 @@ function renderCanvas(){
   const s=svc(n.service),d=document.createElement("div");
   d.className="node"+(String(sel)===String(n.uid)?" sel":"")+((az2down&&n.az===2)?" off":"");
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
-  d.innerHTML=`<div class="ic">${icon(s.role)}</div><div class="nm">${esc(short(s.name))}</div>
+  d.innerHTML=`<div class="ic">${icon(s)}</div><div class="nm">${esc(short(s.name))}</div>
    <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
   d.onpointerdown=e=>nodePointer(e,n);
   st.appendChild(d);
@@ -341,7 +344,7 @@ $("stage").ondrop=e=>{
 };
 function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));renderCanvas();if(n)inspect(svc(n.service),n)}
 function inspect(s,n){
- $("inspBody").innerHTML=`<div class="big" style="--c:var(--${s.role})">${icon(s.role)}</div>
+ $("inspBody").innerHTML=`<div class="big" style="--c:var(--${s.role})">${icon(s)}</div>
   <h3>${esc(s.name)}</h3>
   <span class="tag">${esc(s.role)}</span><span class="tag">${esc(s.az_model)}</span>
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>

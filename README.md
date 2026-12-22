@@ -3,6 +3,13 @@ FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.1
 Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
 
+## Icons (22 Dec 2026)
+Official Microsoft Azure architecture icons V25, unmodified, product name beside icon
+(draw.io style) in canvas/palette/inspector: `app/static/icons/` + `NOTICE.txt` +
+`manifest.json`, regenerate via `scripts/fetch_icons.py`. 91/93 catalog services;
+Microsoft Entra ID + Microsoft Fabric are in separate Microsoft packs -> generic
+glyph fallback. Terms: diagrams/training/documentation only (Learn icons page).
+
 ## UI v2 (22 Dec 2026) — English, icon-first
 Packet Tracer style canvas (drag devices from bottom palette, link tool, packet animation, event table) + AWS Skill Builder style lab rail (3 labs, predict → reveal → check). Minimal text; detail in inspector / Why / Check.
 
