@@ -18,6 +18,7 @@ from app.regions import REGIONS, communication, region_availability
 from app.pricing import estimate as cost_estimate
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
+from app.well_architected import FOCUS_VALUES, score_design as waf_score
 
 BASE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
@@ -62,7 +63,7 @@ for _p in sorted((BASE / "scenarios").glob("*.json")):
         raise RuntimeError(f"invalid scenario {_p.name}: {_errs}")
     SCENARIOS[_s["id"]] = _s
 
-def validate_design(nodes, controls):
+def validate_design(nodes, controls, waf_focus="balanced", setup=None):
     """Rule checks over playable metadata only. Shared by REST + MCP."""
     findings, tiers = [], {}
     controls = controls or {}
@@ -85,11 +86,13 @@ def validate_design(nodes, controls):
     if "compute" in tiers and not controls.get("managed_identity"):
         findings.append({"severity":"warn","msg":"Compute without Managed Identity control — secrets likely in config"})
     if "entry" in tiers and not controls.get("waf"):
-        findings.append({"severity":"info","msg":"Entry tier without Azure WAF (AWAF) — set AWAF Prevention in ① Setup"})
+        findings.append({"severity":"info","msg":"Entry tier without Azure Web Application Firewall — enable the Web Firewall control or set entry WAF mode Prevention"})
     findings += config_findings(nodes, BY_ID)
     if "ops" not in tiers:
         findings.append({"severity":"info","msg":"No ops/monitoring tier (Monitor/Network Watcher)"})
-    return {"findings": findings, "checked_at": "2026-12-22"}
+    return {"findings": findings, "checked_at": "2026-12-22",
+            "well_architected": waf_score(nodes, controls, BY_ID,
+                                          focus=waf_focus, setup=setup)}
 
 mcp_server = build_mcp_server(catalog=CATALOG, by_id=BY_ID, presets=PRESETS,
                               scenarios=SCENARIOS, validate_fn=validate_design)
@@ -253,10 +256,13 @@ def clean_hierarchy(h, default_region: str = "indonesiacentral") -> dict:
     if not rgs: raise HTTPException(422, "hierarchy needs at least one resource group")
     return {"management_groups": mgs, "subscriptions": subs, "resource_groups": rgs}
 
-AWAF_MODES = ("Prevention", "Detection", "Off")
+WAF_FOCUS_VALUES = FOCUS_VALUES  # Well-Architected Framework focus
 
 def default_setup(hierarchy: dict, controls: dict | None = None) -> dict:
-    """Landing Zone setup target: MG -> Subscription -> RG (+ AWAF mode).
+    """Landing Zone setup target: MG -> Subscription -> RG (+ WAF focus).
+
+    WAF here is the Azure Well-Architected Framework (five pillars), not
+    the Azure Web Application Firewall product.
 
     Prefers the workload chain (rg-app-prod) so new resources land in the
     landing-zone RG by default; falls back to the first RG chain.
@@ -266,7 +272,7 @@ def default_setup(hierarchy: dict, controls: dict | None = None) -> dict:
     sub = next(x for x in hierarchy["subscriptions"] if x["id"] == rg["subscription_id"])
     return {"management_group_id": sub["management_group_id"],
             "subscription_id": sub["id"], "resource_group_id": rg["id"],
-            "awaf_mode": "Prevention" if (controls or {}).get("waf", True) else "Off"}
+            "waf_focus": "balanced"}
 
 def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     """Validate the ① Setup target chain; broken chain = 422, never guessed."""
@@ -277,9 +283,11 @@ def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     mg_id = str(setup.get("management_group_id") or "")
     sub_id = str(setup.get("subscription_id") or "")
     rg_id = str(setup.get("resource_group_id") or "")
-    awaf = str(setup.get("awaf_mode") or "Prevention")
-    if awaf not in AWAF_MODES:
-        raise HTTPException(422, f"awaf_mode must be one of {AWAF_MODES}")
+    # Legacy projects stored awaf_mode (Web Application Firewall mode);
+    # migrate silently to the Well-Architected focus, never reinterpret it.
+    focus = str(setup.get("waf_focus") or "balanced")
+    if focus not in WAF_FOCUS_VALUES:
+        raise HTTPException(422, f"waf_focus must be one of {WAF_FOCUS_VALUES}")
     sub = next((x for x in hierarchy["subscriptions"] if x["id"] == sub_id), None)
     rg = next((x for x in hierarchy["resource_groups"] if x["id"] == rg_id), None)
     if mg_id not in {m["id"] for m in hierarchy["management_groups"]}:
@@ -289,7 +297,7 @@ def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     if rg is None or rg["subscription_id"] != sub_id:
         raise HTTPException(422, "setup resource group is not under the setup subscription")
     return {"management_group_id": mg_id, "subscription_id": sub_id,
-            "resource_group_id": rg_id, "awaf_mode": awaf}
+            "resource_group_id": rg_id, "waf_focus": focus}
 
 class Project(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -343,7 +351,6 @@ def clean_project(p: Project) -> dict:
         edges.append([str(e[0]), str(e[1])])
     controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
     setup = clean_setup(p.setup, hierarchy, controls)
-    controls["waf"] = setup["awaf_mode"] == "Prevention"  # AWAF setup is authoritative
     return {"name": p.name.strip(), "nodes": nodes, "edges": edges,
             "controls": controls, "setup": setup,
             "region_a": p.region_a, "region_b": p.region_b,
@@ -375,6 +382,10 @@ def get_project(pid: int):
         rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
     if "setup" not in proj:  # pre-setup projects
         proj["setup"] = default_setup(proj["hierarchy"], proj.get("controls"))
+    if "awaf_mode" in proj["setup"]:  # legacy Web Firewall mode -> WAF focus
+        proj["setup"] = {k: v for k, v in proj["setup"].items()
+                         if k != "awaf_mode"}
+        proj["setup"].setdefault("waf_focus", "balanced")
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
@@ -407,12 +418,17 @@ def delete_project(pid: int):
 class Graph(BaseModel):
     nodes: list[NodeInput] = Field(max_length=100)
     controls: ControlsInput = ControlsInput()
+    waf_focus: str = "balanced"  # Well-Architected Framework focus pillar
+    setup: dict | None = None
 
 @app.post("/api/validate")
 def validate(g: Graph):
     """Rule checks over playable metadata only. Findings cite the catalog source."""
+    if g.waf_focus not in WAF_FOCUS_VALUES:
+        raise HTTPException(422, f"waf_focus must be one of {WAF_FOCUS_VALUES}")
     return validate_design([n.model_dump(exclude_none=True) for n in g.nodes],
-                           g.controls.model_dump())
+                           g.controls.model_dump(), waf_focus=g.waf_focus,
+                           setup=g.setup)
 
 @app.get("/api/components")
 def components():
@@ -422,13 +438,14 @@ def components():
         {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
         {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
         {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},
-        {"id":"controls","name":"Control toggles","role":"Azure WAF (AWAF), Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
-        {"id":"landing-zone-setup","name":"① Landing Zone setup","role":"Setup first: Management Group -> Subscription -> Resource Group -> Region + Azure WAF (AWAF) mode; new resources land in the setup RG, AWAF applies to Front Door/App Gateway"},
+        {"id":"controls","name":"Control toggles","role":"Azure Web Application Firewall, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
+        {"id":"landing-zone-setup","name":"① Landing Zone setup","role":"Setup first: Management Group -> Subscription -> Resource Group -> Region + Azure Well-Architected Framework (WAF) focus; new resources land in the setup RG"},
         {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
         {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},
         {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; LAN/Tailscale only, no Azure credentials"},
         {"id":"world","name":"World regions","role":"60 public regions, availability category model, multi-region communication paths"},
         {"id":"mcp","name":"MCP server (/mcp)","role":"Streamable HTTP tools/resources/prompts for agents; read/simulate only, Host/Origin allowlist"},
+        {"id":"well-architected","name":"Well-Architected Framework (WAF)","role":"Five pillars (Reliability, Security, Cost Optimization, Operational Excellence, Performance Efficiency) scored per design in /api/validate; Playground rubric, not an official Microsoft score"},
         {"id":"resource-config","name":"Per-resource config","role":"Inspector settings per node (VNet CIDR, App Service plan/network/identity, WAF mode, data public access...); config overrides global controls in simulation"},
     ],"controls":CONTROLS,"attacks":{k:v["label"] for k,v in ATTACKS.items()}}
 

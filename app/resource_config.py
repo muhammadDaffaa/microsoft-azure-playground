@@ -56,7 +56,7 @@ def _https_only(default=True):
 
 
 def _waf_mode():
-    return _sel("waf_mode", "WAF mode",
+    return _sel("waf_mode", "Web Application Firewall mode",
                 [INHERIT, "Off", "Detection", "Prevention"])
 
 
@@ -454,11 +454,11 @@ def config_findings(nodes, by_id) -> list[dict]:
             findings.append({"severity": "warn", "msg": f"{name}: HTTPS only is off"})
         if raw.get("waf_mode") in ("Off", "Detection"):
             findings.append({"severity": "warn",
-                             "msg": f"{name}: WAF {raw['waf_mode']} — Detection logs, only Prevention blocks"})
+                             "msg": f"{name}: Web Application Firewall {raw['waf_mode']} — Detection logs, only Prevention blocks"})
         if cfg.get("sku") == "Standard_v2" and svc["id"] == "application-gateway-v2" \
                 and raw.get("waf_mode") == "Prevention":
             findings.append({"severity": "high",
-                             "msg": "App Gateway Standard_v2 has no WAF — use WAF_v2 for Prevention mode"})
+                             "msg": "App Gateway Standard_v2 has no Web Application Firewall — use WAF_v2 for Prevention mode"})
         if raw.get("managed_identity") == "Off" and svc["role"] == "compute":
             findings.append({"severity": "warn",
                              "msg": f"{name}: managed identity Off — secrets likely in config"})

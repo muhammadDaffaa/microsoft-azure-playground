@@ -18,7 +18,7 @@ TIER_ORDER = ["entry", "security", "network", "compute", "messaging", "data", "o
 REQUIRED_TIERS = ("entry", "compute", "data")
 
 CONTROLS = {
-    "waf": "Azure WAF (AWAF) on entry (Prevention mode assumed)",
+    "waf": "Azure Web Application Firewall on entry (Prevention mode assumed)",
     "private_endpoint": "Private Endpoint for data",
     "private_dns_linked": "Private DNS zone linked to VNet",
     "managed_identity": "Managed Identity (no secrets in config)",
@@ -36,8 +36,8 @@ ATTACKS = {
     "sqli": {
         "label": "SQL injection / XSS → app → data", "path": ["entry", "compute", "data"],
         "control": "waf", "block_at": 0,
-        "blocked": "Azure WAF (AWAF) in Prevention mode blocks the injection payload at entry.",
-        "impact": "Payload reaches app/data — injection risk (AWAF is a layer, also parameterize queries).",
+        "blocked": "Azure Web Application Firewall in Prevention mode blocks the injection payload at entry.",
+        "impact": "Payload reaches app/data — injection risk (Web Application Firewall is one layer; also parameterize queries).",
     },
     "credential": {
         "label": "Stolen secret / credential abuse", "path": ["compute", "data"],
