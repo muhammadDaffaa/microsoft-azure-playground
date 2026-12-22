@@ -1,0 +1,176 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Azure Architecture Playground</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#14213d;--mut:#5b6b82;--acc:#0b5cad;--ok:#0a7d4f;--bad:#c0392b;--warn:#b7791f;--line:#dbe4ef}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+h1{font-size:18px;margin:0}.sub{color:var(--mut);font-size:12px}
+main{display:grid;grid-template-columns:280px 1fr 300px;gap:12px;padding:12px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+input,select,button{font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff}
+button{cursor:pointer;min-height:44px}button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
+.svc{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;margin:4px 0}
+.badge{font-size:10px;padding:2px 7px;border-radius:99px;background:#e8f1fb;color:var(--acc);white-space:nowrap}
+.badge.cat{background:#eef1f5;color:var(--mut)}
+#palette{max-height:52vh;overflow:auto}
+.azgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.az{border:2px dashed var(--line);border-radius:14px;min-height:220px;padding:8px}
+.az.down{opacity:.45;border-color:var(--bad);background:#fdf0ef}
+.az h3{margin:2px 0 8px;font-size:13px;color:var(--mut)}
+.node{background:#eef5fd;border:1px solid #bcd6f2;border-radius:12px;padding:8px;margin:6px 0;cursor:pointer;position:relative;transition:.3s}
+.node.sel{outline:2px solid var(--acc)}
+.node.flow{outline:3px solid var(--ok);transform:scale(1.03)}
+.node.hit{outline:3px solid var(--bad);background:#fdecea}
+.node.blocked{outline:3px solid var(--ok);background:#e9f7f0}
+.node small{display:block;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1}
+label.tgl{display:flex;gap:8px;align-items:center;padding:7px 0;font-size:14px}
+#log{background:#0e1b2c;color:#d7e7f7;border-radius:12px;padding:10px;font:12px/1.6 ui-monospace,monospace;min-height:110px;white-space:pre-wrap}
+.score{display:flex;gap:8px}.score div{flex:1;text-align:center;background:#f0f5fb;border-radius:12px;padding:8px}
+.score b{font-size:20px;display:block}
+a{color:var(--acc)} .mut{color:var(--mut);font-size:12px}
+</style></head><body>
+<header><div><h1>Microsoft Azure — Architecture Playground</h1>
+<div class="sub">Independent learning tool, not endorsed by Microsoft · Region: Indonesia Central (3 AZ) · Catalog docs checked 22 Dec 2026 · Simulation = educational model, not real traffic/attack</div></div></header>
+<main>
+<section class="panel"><h2>Catalog (AZ-700 playable first)</h2>
+<input id="q" placeholder="Search service / domain…" style="width:100%">
+<div class="row"><select id="preset"></select><button id="loadPreset">Load preset</button></div>
+<div id="palette"></div><p class="mut" id="catmeta"></p></section>
+
+<section class="panel"><h2>Region canvas</h2>
+<div class="azgrid" id="canvas"></div>
+<div class="row">
+<button class="primary" id="simFlow">▶ System flow simulation</button>
+<button id="azDown">Toggle AZ 2 down</button></div>
+<h3>🛡 Attack simulation (educational)</h3>
+<div class="row"><select id="attack">
+<option value="ddos">DDoS flood → entry</option>
+<option value="sqli">SQL injection / XSS → app → data</option>
+<option value="credential">Stolen secret / credential abuse</option>
+<option value="exfil">Data exfiltration from data tier</option>
+<option value="ransomware">Ransomware / destructive delete</option>
+</select><button class="danger" id="simAttack">▶ Run attack sim</button></div>
+<h3>Controls</h3><div id="controls"></div>
+<div class="score" id="scores"></div>
+<div class="row"><button id="validate">Validate design</button>
+<button id="save">Save design</button><select id="saved"></select><button id="loadSaved">Load</button></div>
+<div id="log">Ready. Add services from catalog, or load a preset.</div></section>
+
+<aside class="panel"><h2>Inspector</h2><div id="inspector" class="mut">Select a node or catalog service. Every fact shows source + checked date; MISSING stays MISSING.</div></aside>
+</main>
+<script>
+let catalog=[],nodes=[],sel=null,az2down=false,uid=0;
+const controls={waf:true,private_endpoint:false,managed_identity:false,ddos:false,backup:false};
+const CL={waf:"WAF on entry",private_endpoint:"Private Endpoint for data",managed_identity:"Managed Identity (no secrets in config)",ddos:"DDoS Protection plan",backup:"Backup / soft-delete on data"};
+const $=id=>document.getElementById(id), log=m=>{$("log").textContent=m};
+const svc=id=>catalog.find(s=>s.id===id);
+async function init(){
+ catalog=(await (await fetch("/api/catalog")).json()).services;
+ const presets=(await (await fetch("/api/presets")).json()).presets;
+ $("preset").innerHTML=presets.map(p=>`<option value="${p.id}">${p.name}</option>`).join("");
+ window._presets=presets; renderPalette(); renderControls(); renderCanvas(); refreshSaved();
+ loadPreset("web-3tier");
+}
+function renderPalette(){
+ const q=$("q").value.toLowerCase();
+ const rows=catalog.filter(s=>!q||(s.name+s.category+s.az700_domain).toLowerCase().includes(q))
+   .sort((a,b)=>(a.depth==="playable"?0:1)-(b.depth==="playable"?0:1));
+ $("palette").innerHTML=rows.slice(0,80).map(s=>
+  `<button class="svc" onclick="addNode('${s.id}')"><span>${s.name}<br><small class="mut">${s.category}${s.az700_domain?" · "+s.az700_domain:""}</small></span><span class="badge ${s.depth==="playable"?"":"cat"}">${s.depth}</span></button>`).join("");
+ $("catmeta").textContent=`${catalog.filter(s=>s.depth==="playable").length} playable · ${catalog.filter(s=>s.depth!=="playable").length} catalog-only (simulation behaviour MISSING, not invented)`;
+}
+$("q").oninput=renderPalette;
+function addNode(id){const s=svc(id); if(s.depth!=="playable"){inspect(s);log(s.name+": catalog-only — simulation behaviour MISSING until docs-validated. Not added to canvas.");return;}
+ const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
+ const az=s.az_model.startsWith("nonregional")?0:counts.indexOf(Math.min(...counts))+1;
+ nodes.push({uid:++uid,service:id,az}); renderCanvas(); inspect(s);}
+function renderCanvas(){
+ $("canvas").innerHTML=[1,2,3].map(az=>`<div class="az ${az===2&&az2down?"down":""}"><h3>Availability Zone ${az}${az===2&&az2down?" — DOWN":""}</h3>${
+  nodes.filter(n=>n.az===az).map(nodeHtml).join("")||'<p class="mut">empty</p>'}</div>`).join("")
+  +(nodes.some(n=>n.az===0)?`<div class="az" style="grid-column:1/-1;min-height:auto"><h3>Nonregional / global</h3>${nodes.filter(n=>n.az===0).map(nodeHtml).join("")}</div>`:"");
+ renderScores();
+}
+const nodeHtml=n=>{const s=svc(n.service);return `<div class="node ${sel===n.uid?"sel":""}" id="node-${n.uid}" onclick="selectNode(${n.uid})"><b>${s.name}</b><small>${s.role} · ${s.az_model}</small></div>`};
+function selectNode(u){sel=u;const n=nodes.find(x=>x.uid===u);renderCanvas();inspect(svc(n.service),n)}
+function inspect(s,n){
+ $("inspector").innerHTML=`<h3 style="color:var(--ink)">${s.name}</h3><p>${s.purpose}</p>
+ <p>Category: ${s.category}<br>Role: ${s.role}<br>AZ model: <b>${s.az_model}</b><br>Depth: ${s.depth}
+ ${s.az700_domain?`<br>AZ-700: ${s.az700_domain}`:""}<br>Claim: ${s.claim_status} · checked ${s.checked_at}<br>
+ Source: <a href="${s.source_url}" target="_blank" rel="noopener">Microsoft Learn</a></p>
+ ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode(${n.uid},${az})">→ AZ ${az}</button>`).join("")}</div>
+ <button onclick="delNode(${n.uid})">Remove node</button>`:""}`;
+}
+function moveNode(u,az){nodes.find(n=>n.uid===u).az=az;renderCanvas()}
+function delNode(u){nodes=nodes.filter(n=>n.uid!==u);sel=null;renderCanvas()}
+function renderControls(){$("controls").innerHTML=Object.keys(controls).map(k=>
+ `<label class="tgl"><input type="checkbox" ${controls[k]?"checked":""} onchange="controls.${k}=this.checked;renderScores()"> ${CL[k]}</label>`).join("")}
+function tier(role){return nodes.filter(n=>svc(n.service).role===role&&!(az2down&&n.az===2))}
+function renderScores(){
+ const roles=["entry","compute","data"];let res=0;
+ roles.forEach(r=>{const azs=new Set(tier(r).map(n=>n.az));res+=azs.size>=2||tier(r).some(n=>svc(n.service).az_model.includes("zone-redundant")||n.az===0)?34:azs.size?15:0});
+ const sec=Math.min(100,Object.values(controls).filter(Boolean).length*20);
+ $("scores").innerHTML=`<div>Resilience<b>${Math.min(100,res)}</b></div><div>Security<b>${sec}</b></div><div>Nodes<b>${nodes.length}</b></div>`;
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function animate(path,cls,lines){
+ document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"));
+ let out=[];
+ for(let i=0;i<path.length;i++){const el=$("node-"+path[i].uid);
+   if(el)el.classList.add(cls); out.push(lines[i]); log(out.join("\n")); await sleep(750);}
+ return out;
+}
+$("simFlow").onclick=async()=>{
+ const order=["entry","security","network","compute","messaging","data","ops"];
+ let path=[],lines=[];
+ for(const r of order){const t=tier(r); if(t.length){path.push(t[0]);lines.push(`→ ${svc(t[0].service).name} (${r}, ${t[0].az===0?"global":"AZ "+t[0].az}) OK`)}
+   else if(["entry","compute","data"].includes(r)) lines.push(`✕ No live ${r} tier${az2down?" (AZ 2 down)":""} — flow broken here`);}
+ const out=await animate(path,"flow",lines.filter(l=>l.startsWith("→")));
+ log([...out,...lines.filter(l=>l.startsWith("✕")),
+   az2down?"AZ 2 down: zone-redundant/multi-AZ tiers reroute; zonal single-AZ tiers break.":"System flow complete (educational simulation)."].join("\n"));
+};
+const ATTACKS={
+ ddos:{path:["entry"],block:()=>controls.ddos,blockMsg:"DDoS Protection absorbs/mitigates flood at entry",hitMsg:"Entry saturated — no DDoS plan; app latency/availability impacted"},
+ sqli:{path:["entry","compute","data"],block:()=>controls.waf,blockAt:0,blockMsg:"WAF rule blocks injection payload at entry",hitMsg:"Payload reaches app/data — injection risk (also fix code/parameterize)"},
+ credential:{path:["compute","data"],block:()=>controls.managed_identity,blockAt:0,blockMsg:"Managed Identity: no static secret to steal; token scoped + short-lived",hitMsg:"Static secret in config stolen → attacker reuses it against data tier"},
+ exfil:{path:["data","entry"],block:()=>controls.private_endpoint,blockAt:0,blockMsg:"Private Endpoint + no public data path: exfil route blocked",hitMsg:"Public data endpoint reachable → exfiltration path open"},
+ ransomware:{path:["compute","data"],block:()=>controls.backup,blockAt:1,blockMsg:"Backup/soft-delete: restore point survives, blast radius contained",hitMsg:"Data deleted/encrypted with no restore point — recovery MISSING"},
+};
+$("simAttack").onclick=async()=>{
+ const a=ATTACKS[$("attack").value];let path=[],lines=[];
+ for(const r of a.path){const t=tier(r);if(t.length){path.push(t[0]);lines.push(`⚔ hits ${svc(t[0].service).name} (${r})`)}}
+ if(!path.length){log("Attack sim: no live target tier in design — add entry/compute/data nodes first.");return}
+ const blockIdx=a.block()?(a.blockAt??0):-1;
+ let out=[];
+ document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"));
+ for(let i=0;i<path.length;i++){const el=$("node-"+path[i].uid);
+   if(i===blockIdx){el&&el.classList.add("blocked");out.push(lines[i], "🛡 BLOCKED: "+a.blockMsg);log(out.join("\n"));break}
+   el&&el.classList.add("hit");out.push(lines[i]);log(out.join("\n"));await sleep(800);
+   if(i===path.length-1)out.push("💥 IMPACT: "+a.hitMsg,`Blast radius: ${path.length} tier(s) reached. Toggle controls and re-run.`);}
+ log(out.join("\n")+"\n(Educational simulation — controls reduce risk, never guarantee.)");
+};
+$("azDown").onclick=()=>{az2down=!az2down;renderCanvas();log(az2down?"AZ 2 DOWN. Run system flow to see reroute/break.":"AZ 2 restored.")};
+function loadPreset(id){const p=window._presets.find(x=>x.id===id);nodes=p.nodes.map(n=>({uid:++uid,...n}));az2down=false;renderCanvas();log("Preset loaded: "+p.name)}
+$("loadPreset").onclick=()=>loadPreset($("preset").value);
+$("validate").onclick=async()=>{
+ const r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json();
+ log(r.findings.length?r.findings.map(f=>`[${f.severity}] ${f.msg}`).join("\n"):"No findings. (Rules over validated metadata only.)");
+};
+$("save").onclick=async()=>{
+ const name=prompt("Design name","AZ-700 design "+new Date().toISOString().slice(0,10));if(!name)return;
+ const r=await (await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({name,graph:{nodes:nodes.map(n=>({service:n.service,az:n.az})),controls}})})).json();
+ log("Saved design #"+r.id+" — "+r.name);refreshSaved();
+};
+async function refreshSaved(){const d=(await (await fetch("/api/designs")).json()).designs;
+ $("saved").innerHTML=d.map(x=>`<option value="${x.id}">#${x.id} ${x.name}</option>`).join("")||'<option value="">no saved designs</option>'}
+$("loadSaved").onclick=async()=>{if(!$("saved").value)return;
+ const d=await (await fetch("/api/designs/"+$("saved").value)).json();
+ nodes=d.graph.nodes.map(n=>({uid:++uid,...n}));Object.assign(controls,d.graph.controls||{});
+ renderControls();renderCanvas();log("Loaded design #"+d.id+" — "+d.name)};
+init();
+</script></body></html>
