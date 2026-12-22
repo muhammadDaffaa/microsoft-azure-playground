@@ -15,3 +15,16 @@ def test_design_roundtrip_and_validate():
     assert c.get(f"/api/designs/{d['id']}").json()["graph"] == g
     f = c.post("/api/validate", json=g).json()["findings"]
     assert any("single AZ" in x["msg"] for x in f)
+def test_scenarios_components_runs():
+    h = c.get("/health").json(); assert h["scenarios"] == 3 and h["engine"] == "dynamic-v1"
+    assert len(c.get("/api/components").json()["components"]) == 8
+    scn = c.get("/api/scenarios/az2-down-web").json()
+    assert "correct" not in scn["decisions"][0]  # no answer leak pre-prediction
+    pred = scn["decisions"][0]["options"][1]
+    r = c.post("/api/scenarios/az2-down-web/run", json={"prediction": pred}).json()
+    assert r["grading"]["correct"] is True and r["run_id"] >= 1
+    assert c.get("/api/runs").json()["runs"][0]["scenario_id"] == "az2-down-web"
+    sim = c.post("/api/simulate", json={"nodes":[{"id":"a","service":"app-service","az":1}],
+                                        "mode":"attack","attack":"sqli","controls":{"waf":True}}).json()
+    assert sim["outcome"]["blocked"] is True
+    assert c.post("/api/simulate", json={"nodes":[],"mode":"attack","attack":"nope"}).status_code == 422

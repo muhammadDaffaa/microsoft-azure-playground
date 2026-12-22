@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scenario
 
 BASE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
@@ -30,17 +31,26 @@ PRESETS = [
    {"service":"cosmos-db","az":3},{"service":"private-link-service","az":2},
    {"service":"key-vault","az":3},{"service":"monitor-logs","az":3}]},
 ]
+SCENARIOS = {}
+for _p in sorted((BASE / "scenarios").glob("*.json")):
+    _s = json.loads(_p.read_text())
+    _errs = validate_scenario(_s, BY_ID)
+    if _errs:
+        raise RuntimeError(f"invalid scenario {_p.name}: {_errs}")
+    SCENARIOS[_s["id"]] = _s
 app = FastAPI(title="Azure Architecture Playground")
 
 def db():
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
     c.execute("CREATE TABLE IF NOT EXISTS designs(id INTEGER PRIMARY KEY,name TEXT,graph_json TEXT,created_at REAL,updated_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS scenario_runs(id INTEGER PRIMARY KEY,scenario_id TEXT,prediction TEXT,correct INTEGER,outcome_key TEXT,weak_area TEXT,log_json TEXT,created_at REAL)")
     return c
 
 @app.get("/health")
 def health():
     return {"status":"ok","catalog":len(CATALOG),
             "playable":sum(1 for s in CATALOG if s["depth"]=="playable"),
+            "scenarios":len(SCENARIOS),"engine":"dynamic-v1",
             "checked_at":"2026-12-22"}
 
 @app.get("/api/catalog")
@@ -110,6 +120,73 @@ def validate(g: Graph):
     if "ops" not in tiers:
         findings.append({"severity":"info","msg":"No ops/monitoring tier (Monitor/Network Watcher)"})
     return {"findings": findings, "checked_at": "2026-12-22"}
+
+@app.get("/api/components")
+def components():
+    """Prototype component map — what each dynamic piece does."""
+    return {"components":[
+        {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable AZ-700; catalog-only behaviour MISSING"},
+        {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
+        {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
+        {"id":"canvas","name":"Region/AZ canvas","role":"Drag-free tap-to-move nodes across AZ 1-3 + global lane; animation is a view over the log"},
+        {"id":"controls","name":"Control toggles","role":"WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
+        {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
+        {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},
+        {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; LAN/Tailscale only, no Azure credentials"},
+    ],"controls":CONTROLS,"attacks":{k:v["label"] for k,v in ATTACKS.items()}}
+
+@app.get("/api/scenarios")
+def scenarios():
+    return {"scenarios":[{"id":s["id"],"title":s["title"],"question":s["question"],
+                           "objective":s["objective"],"weak_area":s.get("weakArea")}
+                          for s in SCENARIOS.values()]}
+
+@app.get("/api/scenarios/{sid}")
+def scenario(sid: str):
+    if sid not in SCENARIOS: raise HTTPException(404, "scenario not found (MISSING)")
+    s = dict(SCENARIOS[sid])
+    # Never leak the correct answer before prediction.
+    s["decisions"] = [{k:v for k,v in d.items() if k not in ("correct","outcomeOptions")}
+                      for d in s.get("decisions",[])]
+    return s
+
+class ScenarioRun(BaseModel):
+    prediction: str | None = None; controls: dict = {}
+
+@app.post("/api/scenarios/{sid}/run")
+def scenario_run(sid: str, r: ScenarioRun):
+    if sid not in SCENARIOS: raise HTTPException(404, "scenario not found (MISSING)")
+    result = run_scenario(SCENARIOS[sid], BY_ID, r.prediction, r.controls)
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO scenario_runs(scenario_id,prediction,correct,outcome_key,weak_area,log_json,created_at) VALUES(?,?,?,?,?,?,?)",
+            (sid, r.prediction,
+             None if not result["grading"] else int(result["grading"]["correct"]),
+             result["outcome_key"],
+             None if not result["grading"] else result["grading"]["weak_area"],
+             json.dumps(result["log"]), time.time()))
+        result["run_id"] = cur.lastrowid
+    return result
+
+@app.get("/api/runs")
+def runs(limit: int = 20):
+    with db() as c:
+        return {"runs":[dict(r) for r in c.execute(
+            "SELECT id,scenario_id,prediction,correct,outcome_key,weak_area,created_at "
+            "FROM scenario_runs ORDER BY id DESC LIMIT ?", (max(1,min(limit,100)),))]}
+
+class Simulate(BaseModel):
+    nodes: list; controls: dict = {}; down_zones: list = []
+    mode: str = "flow"; attack: str | None = None; seed: int = 42
+
+@app.post("/api/simulate")
+def simulate_endpoint(r: Simulate):
+    try:
+        return simulate({"nodes":r.nodes,"controls":r.controls,
+                         "down_zones":r.down_zones,"seed":r.seed},
+                        BY_ID, r.mode, r.attack)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 @app.get("/")
 def index(): return FileResponse(BASE / "static" / "index.html")

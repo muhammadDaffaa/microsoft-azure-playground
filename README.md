@@ -1,8 +1,20 @@
-# Azure Architecture Playground — Phase 1 (Pi)
+# Azure Architecture Playground — dynamic prototype (Pi)
 FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.191.116:8030), no public/Funnel, no Azure credentials.
-Playable = AZ-700 scope first (47), catalog-only rows labelled, simulation behaviour MISSING not invented.
+Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
-Features: catalog search, 3-AZ canvas, presets, inspector provenance, system-flow simulation,
-attack simulation (DDoS/SQLi/credential/exfil/ransomware vs controls), AZ-2-down, validate, saved designs.
-Run: docker compose up -d --build · Health: /health · Refresh diff: scripts/catalog_refresh.py (report only)
-Phase 2: Retail Prices estimate + cache, WAF rubric, PNG/Markdown export. Pricing currently MISSING by design.
+
+## Prototype components (dynamic-v1, 22 Dec 2026)
+1. **Docs-validated catalog** (`app/catalog.json`) — role + AZ model + source + checked date per service.
+2. **Scenario-as-data** (`app/scenarios/*.json`) — what-if question, initial state, injects, predict A/B/C, facts+provenance, debrief. New scenario = new JSON, no engine change. Validate with expert-dynamic-web-programming `scenario_check.py`.
+3. **Pure simulation engine** (`app/engine.py`) — deterministic state → flow/attack/failure event log; control toggles flip outcomes.
+4. **Region/AZ canvas** (`app/static/index.html`) — AZ 1–3 + global lane, tap-to-move, animation is a view over the log, step scrubber, reduced-motion respected.
+5. **Control toggles** — WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup.
+6. **Event log + text twin** — numbered steps from the same log (accessibility/shareable).
+7. **Predict → reveal → debrief** — grading vs simulated outcome, quiz, teach-back, weak-area tag.
+8. **SQLite persistence** — saved designs + scenario runs (`/api/runs`).
+
+Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`.
+API: `/health` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/validate` `/api/runs`.
+Run: docker compose up -d --build · Tests: pytest tests/ (8) · Refresh diff: scripts/catalog_refresh.py (report only)
+Phase 2: Retail Prices estimate + cache, WAF rubric, PNG/Markdown export, catalog to 200+. Pricing currently MISSING by design.
+Git: local only — no GitHub repo yet (Alex to decide repo for CI/CD push).

@@ -7,13 +7,13 @@
 header{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 h1{font-size:18px;margin:0}.sub{color:var(--mut);font-size:12px}
 main{display:grid;grid-template-columns:280px 1fr 300px;gap:12px;padding:12px}
-@media(max-width:900px){main{grid-template-columns:1fr}}
+@media(max-width:900px){main{grid-template-columns:1fr}main>section:nth-child(2){order:-1}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 input,select,button{font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff}
 button{cursor:pointer;min-height:44px}button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
 button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
 .svc{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;margin:4px 0}
-.badge{font-size:10px;padding:2px 7px;border-radius:99px;background:#e8f1fb;color:var(--acc);white-space:nowrap}
+.badge{font-size:10px;padding:2px 7px;border-radius:99px;background:#e8f1fb;color:var(--acc);white-space:nowrap;align-self:flex-start}
 .badge.cat{background:#eef1f5;color:var(--mut)}
 #palette{max-height:52vh;overflow:auto}
 .azgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -32,9 +32,23 @@ label.tgl{display:flex;gap:8px;align-items:center;padding:7px 0;font-size:14px}
 .score{display:flex;gap:8px}.score div{flex:1;text-align:center;background:#f0f5fb;border-radius:12px;padding:8px}
 .score b{font-size:20px;display:block}
 a{color:var(--acc)} .mut{color:var(--mut);font-size:12px}
+.scenwrap{padding:12px 12px 0}.scengrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:900px){.scengrid{grid-template-columns:1fr}}
+.scencard{text-align:left;height:100%}.scencard.sel{outline:2px solid var(--acc)}
+.opt{display:block;width:100%;text-align:left;margin:6px 0}.opt.sel{outline:2px solid var(--acc);background:#eef5fd}
+#twin{background:#f0f5fb;border-radius:12px;padding:10px;white-space:pre-wrap;font:12px/1.6 ui-monospace,monospace}
+input[type=range]{flex:3}details{margin-top:8px}summary{cursor:pointer;min-height:44px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <header><div><h1>Microsoft Azure — Architecture Playground</h1>
 <div class="sub">Independent learning tool, not endorsed by Microsoft · Region: Indonesia Central (3 AZ) · Catalog docs checked 22 Dec 2026 · Simulation = educational model, not real traffic/attack</div></div></header>
+<section class="scenwrap"><div class="panel">
+<h2>🎯 What-if scenarios — predict → reveal</h2>
+<p class="mut">Scenario-as-data + deterministic engine. Pilih skenario, prediksi dulu, baru reveal. Toggle control lalu re-run buat lihat outcome flip.</p>
+<div class="scengrid" id="scenarios"></div>
+<div id="scenarioPlay"></div>
+<details><summary><b>Prototype components</b> — apa aja isinya?</summary><div id="components" class="mut">Loading…</div></details>
+</div></section>
 <main>
 <section class="panel"><h2>Catalog (AZ-700 playable first)</h2>
 <input id="q" placeholder="Search service / domain…" style="width:100%">
@@ -64,8 +78,9 @@ a{color:var(--acc)} .mut{color:var(--mut);font-size:12px}
 </main>
 <script>
 let catalog=[],nodes=[],sel=null,az2down=false,uid=0;
-const controls={waf:true,private_endpoint:false,managed_identity:false,ddos:false,backup:false};
-const CL={waf:"WAF on entry",private_endpoint:"Private Endpoint for data",managed_identity:"Managed Identity (no secrets in config)",ddos:"DDoS Protection plan",backup:"Backup / soft-delete on data"};
+const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
+const CL={waf:"WAF on entry (Prevention)",private_endpoint:"Private Endpoint for data",private_dns_linked:"Private DNS zone linked to VNet",managed_identity:"Managed Identity (no secrets in config)",ddos:"DDoS Protection plan",backup:"Backup / soft-delete on data"};
+let scenario=null,prediction=null,lastRun=null,playTimer=null;
 const $=id=>document.getElementById(id), log=m=>{$("log").textContent=m};
 const svc=id=>catalog.find(s=>s.id===id);
 async function init(){
@@ -73,7 +88,7 @@ async function init(){
  const presets=(await (await fetch("/api/presets")).json()).presets;
  $("preset").innerHTML=presets.map(p=>`<option value="${p.id}">${p.name}</option>`).join("");
  window._presets=presets; renderPalette(); renderControls(); renderCanvas(); refreshSaved();
- loadPreset("web-3tier");
+ loadPreset("web-3tier"); loadScenarios(); loadComponents();
 }
 function renderPalette(){
  const q=$("q").value.toLowerCase();
@@ -94,18 +109,18 @@ function renderCanvas(){
   +(nodes.some(n=>n.az===0)?`<div class="az" style="grid-column:1/-1;min-height:auto"><h3>Nonregional / global</h3>${nodes.filter(n=>n.az===0).map(nodeHtml).join("")}</div>`:"");
  renderScores();
 }
-const nodeHtml=n=>{const s=svc(n.service);return `<div class="node ${sel===n.uid?"sel":""}" id="node-${n.uid}" onclick="selectNode(${n.uid})"><b>${s.name}</b><small>${s.role} · ${s.az_model}</small></div>`};
-function selectNode(u){sel=u;const n=nodes.find(x=>x.uid===u);renderCanvas();inspect(svc(n.service),n)}
+const nodeHtml=n=>{const s=svc(n.service);return `<div class="node ${String(sel)===String(n.uid)?"sel":""}" id="node-${n.uid}" onclick="selectNode('${n.uid}')"><b>${s.name}</b><small>${s.role} · ${s.az_model}</small></div>`};
+function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));renderCanvas();inspect(svc(n.service),n)}
 function inspect(s,n){
  $("inspector").innerHTML=`<h3 style="color:var(--ink)">${s.name}</h3><p>${s.purpose}</p>
  <p>Category: ${s.category}<br>Role: ${s.role}<br>AZ model: <b>${s.az_model}</b><br>Depth: ${s.depth}
  ${s.az700_domain?`<br>AZ-700: ${s.az700_domain}`:""}<br>Claim: ${s.claim_status} · checked ${s.checked_at}<br>
  Source: <a href="${s.source_url}" target="_blank" rel="noopener">Microsoft Learn</a></p>
- ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode(${n.uid},${az})">→ AZ ${az}</button>`).join("")}</div>
- <button onclick="delNode(${n.uid})">Remove node</button>`:""}`;
+ ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">→ AZ ${az}</button>`).join("")}</div>
+ <button onclick="delNode('${n.uid}')">Remove node</button>`:""}`;
 }
-function moveNode(u,az){nodes.find(n=>n.uid===u).az=az;renderCanvas()}
-function delNode(u){nodes=nodes.filter(n=>n.uid!==u);sel=null;renderCanvas()}
+function moveNode(u,az){nodes.find(n=>String(n.uid)===String(u)).az=az;renderCanvas()}
+function delNode(u){nodes=nodes.filter(n=>String(n.uid)!==String(u));sel=null;renderCanvas()}
 function renderControls(){$("controls").innerHTML=Object.keys(controls).map(k=>
  `<label class="tgl"><input type="checkbox" ${controls[k]?"checked":""} onchange="controls.${k}=this.checked;renderScores()"> ${CL[k]}</label>`).join("")}
 function tier(role){return nodes.filter(n=>svc(n.service).role===role&&!(az2down&&n.az===2))}
@@ -116,42 +131,79 @@ function renderScores(){
  $("scores").innerHTML=`<div>Resilience<b>${Math.min(100,res)}</b></div><div>Security<b>${sec}</b></div><div>Nodes<b>${nodes.length}</b></div>`;
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function animate(path,cls,lines){
- document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"));
- let out=[];
- for(let i=0;i<path.length;i++){const el=$("node-"+path[i].uid);
-   if(el)el.classList.add(cls); out.push(lines[i]); log(out.join("\n")); await sleep(750);}
- return out;
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function clearNodeFx(){document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"))}
+function showLog(log,upto=log.length){
+ clearNodeFx();
+ log.slice(0,upto).forEach(e=>{
+  const el=e.node_id&&$("node-"+e.node_id); if(!el)return;
+  el.classList.add(e.kind==="hit"?"hit":e.kind==="blocked"?"blocked":"flow");});
+ logEl(log.slice(0,upto).map(e=>e.message).join("\n")||"Ready.");
+ const tw=$("twin"); if(tw)tw.textContent=log.slice(0,upto).map(e=>`${e.step}. ${e.message}`).join("\n");
+ const sc=$("scrub"); if(sc){sc.max=log.length;sc.value=upto}
+ const sl=$("stepLabel"); if(sl)sl.textContent=`Step ${upto}/${log.length}`;
 }
-$("simFlow").onclick=async()=>{
- const order=["entry","security","network","compute","messaging","data","ops"];
- let path=[],lines=[];
- for(const r of order){const t=tier(r); if(t.length){path.push(t[0]);lines.push(`→ ${svc(t[0].service).name} (${r}, ${t[0].az===0?"global":"AZ "+t[0].az}) OK`)}
-   else if(["entry","compute","data"].includes(r)) lines.push(`✕ No live ${r} tier${az2down?" (AZ 2 down)":""} — flow broken here`);}
- const out=await animate(path,"flow",lines.filter(l=>l.startsWith("→")));
- log([...out,...lines.filter(l=>l.startsWith("✕")),
-   az2down?"AZ 2 down: zone-redundant/multi-AZ tiers reroute; zonal single-AZ tiers break.":"System flow complete (educational simulation)."].join("\n"));
-};
-const ATTACKS={
- ddos:{path:["entry"],block:()=>controls.ddos,blockMsg:"DDoS Protection absorbs/mitigates flood at entry",hitMsg:"Entry saturated — no DDoS plan; app latency/availability impacted"},
- sqli:{path:["entry","compute","data"],block:()=>controls.waf,blockAt:0,blockMsg:"WAF rule blocks injection payload at entry",hitMsg:"Payload reaches app/data — injection risk (also fix code/parameterize)"},
- credential:{path:["compute","data"],block:()=>controls.managed_identity,blockAt:0,blockMsg:"Managed Identity: no static secret to steal; token scoped + short-lived",hitMsg:"Static secret in config stolen → attacker reuses it against data tier"},
- exfil:{path:["data","entry"],block:()=>controls.private_endpoint,blockAt:0,blockMsg:"Private Endpoint + no public data path: exfil route blocked",hitMsg:"Public data endpoint reachable → exfiltration path open"},
- ransomware:{path:["compute","data"],block:()=>controls.backup,blockAt:1,blockMsg:"Backup/soft-delete: restore point survives, blast radius contained",hitMsg:"Data deleted/encrypted with no restore point — recovery MISSING"},
-};
-$("simAttack").onclick=async()=>{
- const a=ATTACKS[$("attack").value];let path=[],lines=[];
- for(const r of a.path){const t=tier(r);if(t.length){path.push(t[0]);lines.push(`⚔ hits ${svc(t[0].service).name} (${r})`)}}
- if(!path.length){log("Attack sim: no live target tier in design — add entry/compute/data nodes first.");return}
- const blockIdx=a.block()?(a.blockAt??0):-1;
- let out=[];
- document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"));
- for(let i=0;i<path.length;i++){const el=$("node-"+path[i].uid);
-   if(i===blockIdx){el&&el.classList.add("blocked");out.push(lines[i], "🛡 BLOCKED: "+a.blockMsg);log(out.join("\n"));break}
-   el&&el.classList.add("hit");out.push(lines[i]);log(out.join("\n"));await sleep(800);
-   if(i===path.length-1)out.push("💥 IMPACT: "+a.hitMsg,`Blast radius: ${path.length} tier(s) reached. Toggle controls and re-run.`);}
- log(out.join("\n")+"\n(Educational simulation — controls reduce risk, never guarantee.)");
-};
+function logEl(m){$("log").textContent=m}
+async function playLog(log){
+ clearInterval(playTimer); let i=0; showLog(log,0);
+ const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ if(reduced){showLog(log,log.length);return}
+ playTimer=setInterval(()=>{i++;showLog(log,i);if(i>=log.length)clearInterval(playTimer)},750);
+}
+async function apiSim(mode,attack){
+ const r=await fetch("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az})),
+   controls,down_zones:az2down?[2]:[],mode,attack})});
+ return r.json();
+}
+$("simFlow").onclick=async()=>{const r=await apiSim("flow");await playLog(r.log)};
+$("simAttack").onclick=async()=>{const r=await apiSim("attack",$("attack").value);await playLog(r.log)};
+async function loadComponents(){
+ const d=await (await fetch("/api/components")).json();
+ $("components").innerHTML="<ol>"+d.components.map(c=>`<li><b>${esc(c.name)}</b> — ${esc(c.role)}</li>`).join("")+"</ol>";
+}
+async function loadScenarios(){
+ const d=await (await fetch("/api/scenarios")).json();
+ $("scenarios").innerHTML=d.scenarios.map(s=>
+  `<button class="scencard" id="scen-${s.id}" onclick="openScenario('${s.id}')"><b>${esc(s.title)}</b><br><span class="mut">${esc(s.question)}<br>${esc(s.objective)}</span></button>`).join("");
+}
+async function openScenario(id){
+ scenario=await (await fetch("/api/scenarios/"+id)).json(); prediction=null; lastRun=null;
+ document.querySelectorAll(".scencard").forEach(e=>e.classList.remove("sel"));
+ $("scen-"+id)?.classList.add("sel");
+ nodes=scenario.initialState.nodes.map(n=>({uid:n.id,service:n.service,
+  az:n.zone==="global"?0:parseInt(String(n.zone).replace("az",""))}));
+ Object.assign(controls,{waf:false,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false},scenario.initialState.controls||{});
+ az2down=false; renderControls(); renderCanvas();
+ const d=scenario.decisions[0];
+ $("scenarioPlay").innerHTML=`<h3>${esc(scenario.title)}</h3><p>${esc(d.prompt)}</p>
+  ${d.options.map(o=>`<button class="opt" onclick="pickPrediction(this)" data-v="${esc(o)}">${esc(o)}</button>`).join("")}
+  <div class="row"><button class="primary" id="reveal" onclick="revealScenario()">Reveal simulation</button>
+  <button onclick="rerunScenario()">Re-run with current controls</button></div>
+  <div class="row"><button onclick="stepBack()">◀ Step</button><input type="range" id="scrub" min="0" max="0" value="0" oninput="scrubTo(this.value)"><button onclick="stepFwd()">Step ▶</button><span id="stepLabel" class="mut"></span></div>
+  <div id="grading"></div><h4>Text twin (same event log)</h4><div id="twin">Predict dulu, lalu Reveal.</div><div id="debrief"></div>`;
+ logEl("Scenario loaded: "+scenario.title+" — prediksi dulu bro.");
+}
+function pickPrediction(el){prediction=el.dataset.v;
+ document.querySelectorAll(".opt").forEach(e=>e.classList.remove("sel"));el.classList.add("sel")}
+async function runScenario(){
+ const r=await fetch(`/api/scenarios/${scenario.id}/run`,{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({prediction,controls})});
+ lastRun=await r.json();
+ az2down=lastRun.state.down_zones.includes(2); renderCanvas();
+ await playLog(lastRun.log);
+ const g=lastRun.grading;
+ $("grading").innerHTML=g?`<p><b>${g.correct?"✅ Prediksi benar":"❌ Prediksi meleset"}</b> — outcome: <b>${esc(lastRun.outcome_key)}</b>${g.weak_area?` · weak area: ${esc(g.weak_area)}`:""}<br>${esc(g.explanation)} <a href="${esc(g.source_url)}" target="_blank" rel="noopener">Microsoft Learn</a></p>
+ <p class="mut">Facts: ${lastRun.facts.map(f=>`${esc(f.claim)} [${esc(f.status)}${f.checkedDate?" "+esc(f.checkedDate):""}]`).join(" · ")}</p>`:"";
+ const db=lastRun.debrief||{};
+ $("debrief").innerHTML=`<h4>Debrief</h4>${(db.quiz||[]).map((q,i)=>`<p>${esc(q.q)}<br>${q.options.map(o=>`<button class="opt" onclick="this.textContent+=this.dataset.v==='${esc(q.correct)}'?' ✅':' ❌'" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</p>`).join("")}
+ <p><b>Teach-back:</b> ${esc(db.teachBack||"")}</p><p class="mut">Run #${lastRun.run_id} tersimpan di SQLite Pi · seed ${lastRun.seed} · deterministic</p>`;
+}
+async function revealScenario(){if(!prediction){logEl("Pilih prediksi A/B/C dulu bro.");return}await runScenario()}
+async function rerunScenario(){if(!scenario)return;await runScenario()}
+function scrubTo(v){if(lastRun){clearInterval(playTimer);showLog(lastRun.log,parseInt(v))}}
+function stepBack(){scrubTo(Math.max(0,parseInt($("scrub").value)-1))}
+function stepFwd(){scrubTo(Math.min(lastRun?lastRun.log.length:0,parseInt($("scrub").value)+1))}
 $("azDown").onclick=()=>{az2down=!az2down;renderCanvas();log(az2down?"AZ 2 DOWN. Run system flow to see reroute/break.":"AZ 2 restored.")};
 function loadPreset(id){const p=window._presets.find(x=>x.id===id);nodes=p.nodes.map(n=>({uid:++uid,...n}));az2down=false;renderCanvas();log("Preset loaded: "+p.name)}
 $("loadPreset").onclick=()=>loadPreset($("preset").value);
