@@ -37,8 +37,6 @@ class NodeInput(BaseModel):
     service: ServiceId
     az: int = Field(default=0, ge=0, le=3)
     id: str | None = Field(default=None, max_length=80)
-    name: str | None = Field(default=None, max_length=80)
-    resource_group_id: str | None = Field(default=None, max_length=64)
     config: dict = Field(default_factory=dict, max_length=24)
 
 

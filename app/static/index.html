@@ -328,17 +328,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 .srow button{flex:none;border:1px dashed var(--line);background:#fff;border-radius:10px;min-height:42px;padding:0 12px;font-weight:700}
 .srow button:hover{border-color:#9fc3e8;background:#f4f9fe}
 .sempty{color:var(--bad);font-size:12px;font-weight:700;margin-top:4px}
-.wafseg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.wafseg button{border:1px solid var(--line);background:#fff;border-radius:10px;min-height:40px;font-weight:700;font-size:12.5px;padding:4px 6px;text-align:left}
-.wafseg button.on{border-color:var(--acc);background:#eaf2fb;color:var(--acc)}
-.pillar{border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin:6px 0;background:#fff}
-.pillar .ph{display:flex;align-items:center;gap:6px;font-size:12.5px}
-.pillar .ph b{margin-left:auto;font-size:15px}
-.pillar .bar{height:7px;border-radius:99px;background:#e6edf5;margin:5px 0;overflow:hidden}
-.pillar .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2f7fd0,#37b67a)}
-.pillar.low .bar i{background:linear-gradient(90deg,#d64545,#e8a13a)}
-.pillar small{color:var(--mut);display:block;line-height:1.35}
-.pillar .gap{color:#9a5b00}
+.awafseg{display:flex;gap:6px}
+.awafseg button{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;min-height:42px;font-weight:700;white-space:nowrap;font-size:13px;padding:0 4px}
+.awafseg button.on{border-color:var(--ok);background:#e9f7f0;color:var(--ok)}
+.awafseg button.on.off{border-color:var(--bad);background:#fdecea;color:var(--bad)}
 .setupsum{background:#f4f9fe;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:12.5px;font-weight:700;margin:10px 0;word-break:break-word}
 #setupGo{width:100%;min-height:48px;font-size:15px}
 #setupGo:disabled{opacity:.45}
@@ -415,7 +408,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
    <span id="controls" style="display:contents"></span>
    <button class="chip warn" id="az2btn" onclick="toggleAz2()"><span class="d"></span>AZ 2 down</button>
    <button class="chip" id="linkbtn" onclick="toggleLink()"><span class="d"></span>Link</button>
-   <div class="scores"><div title="Azure Well-Architected Framework overall (Playground rubric)">WAF<b id="scWaf">–</b></div><div>Weakest pillar<b id="scWeak">–</b></div><div>Cost $/mo*<b id="scCost">–</b></div><div>Nodes<b id="scNodes">0</b></div></div>
+   <div class="scores"><div>Resilience<b id="scRes">–</b></div><div>Security<b id="scSec">–</b></div><div>Cost $/mo*<b id="scCost">–</b></div><div>Nodes<b id="scNodes">0</b></div></div>
   </div>
 
   <div id="stage">
@@ -435,21 +428,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  </section>
 
  <aside id="insp"><h4>Inspector</h4><div id="inspBody"><p>Tap a device.</p></div>
-  <h4 style="margin-top:16px">🏛 Well-Architected (WAF)</h4><div id="wafBody"><p>—</p></div>
   <h4 style="margin-top:16px">Check</h4><div id="findings"><p>—</p></div>
   <h4 style="margin-top:16px">Cost*</h4><div id="costBody"><p>—</p></div>
  </aside>
 </main>
 <div id="world" role="dialog" aria-label="World regions"><div id="worldCard"></div></div>
 <div id="alz" role="dialog" aria-label="Management group and Azure Landing Zone hierarchy"><div id="alzCard"></div></div>
-<div id="setup" role="dialog" aria-label="Landing Zone setup: management group, subscription, resource group, region, Azure Well-Architected Framework focus"><div id="setupCard"></div></div>
+<div id="setup" role="dialog" aria-label="Landing Zone setup: management group, subscription, resource group, region, Azure WAF"><div id="setupCard"></div></div>
 <div id="tip" role="tooltip"></div><div id="ghost"></div><div id="toast"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
 let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
 let regions=[],regionA='indonesiacentral',regionB='southeastasia',availMap={},comm=null;
 const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
-const CL={waf:"🛡 Web Firewall",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
+const CL={waf:"🛡 AWAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
 /* Management Group -> Subscription -> Resource Group -> resource (real-world model) */
 const defaultHierarchy=()=>JSON.parse(JSON.stringify({
  management_groups:[{id:"mg-root",name:"Tenant Root Group",parent_id:null},
@@ -461,14 +453,8 @@ const defaultHierarchy=()=>JSON.parse(JSON.stringify({
   {id:"rg-app-prod",name:"rg-app-prod",subscription_id:"sub-production",region_id:"indonesiacentral"},
   {id:"rg-data-prod",name:"rg-data-prod",subscription_id:"sub-production",region_id:"indonesiacentral"}]}));
 let hierarchy=defaultHierarchy();
-/* ① Setup first (Alex 22 Dec 2026): MG -> Subscription -> RG -> Region +
-   Azure Well-Architected Framework (WAF) focus, chosen before resources
-   are placed; new resources land in the setup RG. WAF != Web Firewall. */
-const WAF_PILLARS=[["balanced","⚖ Balanced"],["reliability","🧱 Reliability"],
- ["security","🛡 Security"],["cost-optimization","💲 Cost Optimization"],
- ["operational-excellence","⚙ Operational Excellence"],
- ["performance-efficiency","🚀 Performance Efficiency"]];
-const wafFocusLabel=f=>(WAF_PILLARS.find(x=>x[0]===f)||WAF_PILLARS[0])[1];
+/* ① Setup first (Alex 22 Dec 2026): MG -> Subscription -> RG -> Region + AWAF,
+   chosen before resources are placed; new resources land in the setup RG. */
 let setup=null,setupConfirmed=true;
 const ROLE_RG={entry:"rg-hub-network",network:"rg-hub-network",security:"rg-hub-network",
  ops:"rg-hub-network",compute:"rg-app-prod",messaging:"rg-app-prod",data:"rg-data-prod"};
@@ -594,8 +580,8 @@ function deriveSetup(){
  /* Preserve an in-progress setup chain (e.g. MG picked, subscription not
     created yet) — only fall back when the chain is missing/broken. */
  if(setup&&hierarchy.management_groups.some(m=>m.id===setup.management_group_id)){
-  if(!WAF_PILLARS.some(x=>x[0]===setup.waf_focus))setup.waf_focus="balanced";
-  delete setup.awaf_mode;  // legacy Web Firewall mode, migrated
+  if(!["Prevention","Detection","Off"].includes(setup.awaf_mode))
+   setup.awaf_mode=controls.waf?"Prevention":"Off";
   return setup}
  const rgs=hierarchy.resource_groups;
  const rg=rgs.find(r=>r.id===(setup&&setup.resource_group_id))
@@ -603,13 +589,18 @@ function deriveSetup(){
  const sub=hierarchy.subscriptions.find(x=>x.id===rg.subscription_id);
  setup={management_group_id:sub.management_group_id,subscription_id:sub.id,
   resource_group_id:rg.id,
-  waf_focus:WAF_PILLARS.some(x=>x[0]===(setup&&setup.waf_focus))
-   ?setup.waf_focus:"balanced"};
+  awaf_mode:["Prevention","Detection","Off"].includes(setup&&setup.awaf_mode)
+   ?setup.awaf_mode:(controls.waf?"Prevention":"Off")};
  return setup}
 const setupRg=()=>hierarchy.resource_groups.find(r=>r.id===(setup||deriveSetup()).resource_group_id);
-function setSetupWafFocus(focus){deriveSetup();setup.waf_focus=focus;
- renderSetup();validate();
- toast("🏛 Well-Architected focus: "+wafFocusLabel(focus))}
+function applyAwaf(mode){
+ setup.awaf_mode=mode;controls.waf=mode==="Prevention";
+ let hit=0;
+ nodes.forEach(n=>{if(["front-door","application-gateway-v2"].includes(n.service)){
+  n.config={...(n.config||{}),waf_mode:mode};
+  if(n.service==="application-gateway-v2"&&mode!=="Off")n.config.sku="WAF_v2";
+  hit++}});
+ renderControls();return hit}
 function toggleSetup(open){const w=$("setup");
  w.style.display=open?"block":"none";if(open){deriveSetup();renderSetup()}}
 document.getElementById("setup").onclick=e=>{if(e.target.id==="setup"&&setupConfirmed)toggleSetup(false)};
@@ -626,6 +617,8 @@ async function setSetupRegion(id){const rg=setupRg();if(!rg)return;
  rg.region_id=id;regionA=id;await loadAvailability();
  renderDevices();renderCanvas();refreshCost();renderSetup();
  toast(rg.name+" 📍 "+regionName(id))}
+function setSetupAwaf(mode){const hit=applyAwaf(mode);renderSetup();renderCanvas();validate();
+ toast("🛡 Azure WAF (AWAF) "+mode+(hit?" → "+hit+" entry resource(s)":" → applies to Front Door / App Gateway"))}
 function addSetupItem(kind){
  const stamp=Date.now().toString(36);
  if(kind==="mg"){const name=prompt("Management group name","Workloads");if(!name)return;
@@ -645,7 +638,7 @@ function addSetupItem(kind){
  renderHierarchy()}
 function confirmSetup(){deriveSetup();setupConfirmed=true;toggleSetup(false);setMode("build");
  const rg=setupRg();
- toast("② Add resources → 📦 "+rg.name+" 📍 "+regionName(rgRegion(rg))+" · 🏛 WAF "+wafFocusLabel(setup.waf_focus));
+ toast("② Add resources → 📦 "+rg.name+" 📍 "+regionName(rgRegion(rg))+" · 🛡 AWAF "+setup.awaf_mode);
  $("palette").scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"nearest"})}
 function renderSetup(){
  if(!setup)deriveSetup();
@@ -679,11 +672,11 @@ function renderSetup(){
   ${step(4,"📍 Region",rg?`<div class="srow"><select aria-label="Region" onchange="setSetupRegion(this.value)">
    ${regions.map(x=>`<option value="${x.id}" ${x.id===rgRegion(rg)?"selected":""}>${esc(x.name)}${x.az_count?" · "+x.az_count+" AZ":" · no AZ"}</option>`).join("")}
    </select></div>`:'<div class="sempty">Pick a resource group first.</div>')}
-  ${step(5,"🏛 Azure Well-Architected Framework (WAF)",`<div class="wafseg" role="group" aria-label="Well-Architected Framework focus pillar">
-   ${WAF_PILLARS.map(([id,label])=>`<button class="${setup.waf_focus===id?"on":""}"
-    onclick="setSetupWafFocus('${id}')" aria-pressed="${setup.waf_focus===id}">${label}</button>`).join("")}</div>
-   <div class="setupsub" style="margin:5px 0 0">Five pillars scored live in the inspector. Focus pillar counts double. Not the Web Application Firewall — that stays a toolbar control.</div>`)}
-  <div class="setupsum">${ready?`🏢 ${esc(mg.name)} › 🔑 ${esc(sub.name)} › 📦 ${esc(rg.name)} 📍 ${esc(regionName(rgRegion(rg)))} · 🏛 WAF ${esc(wafFocusLabel(setup.waf_focus))}`:"Complete steps 1–3 to continue."}</div>
+  ${step(5,"🛡 Azure WAF (AWAF)",`<div class="awafseg" role="group" aria-label="Azure WAF mode">
+   ${["Prevention","Detection","Off"].map(m=>`<button class="${setup.awaf_mode===m?"on"+(m==="Off"?" off":""):""}"
+    onclick="setSetupAwaf('${m}')" aria-pressed="${setup.awaf_mode===m}">${m==="Prevention"?"🛡 Prevention":m}</button>`).join("")}</div>
+   <div class="setupsub" style="margin:5px 0 0">Prevention blocks SQLi/XSS · Detection logs only · applies to Front Door / App Gateway.</div>`)}
+  <div class="setupsum">${ready?`🏢 ${esc(mg.name)} › 🔑 ${esc(sub.name)} › 📦 ${esc(rg.name)} 📍 ${esc(regionName(rgRegion(rg)))} · 🛡 AWAF ${esc(setup.awaf_mode)}`:"Complete steps 1–3 to continue."}</div>
   <button class="play" id="setupGo" ${ready?"":"disabled"} onclick="confirmSetup()">② Add resources →</button>`;
 }
 const $=id=>document.getElementById(id);
@@ -790,6 +783,7 @@ function renderControls(){
  renderScores();
 }
 function toggleControl(k){controls[k]=!controls[k];
+ if(k==="waf"){deriveSetup();setup.awaf_mode=controls.waf?"Prevention":"Off"}
  renderControls();validate()}
 function toggleAz2(){az2down=!az2down;$("az2btn").classList.toggle("on",az2down);renderCanvas();validate()}
 let linkPointer=null;
@@ -1139,7 +1133,10 @@ function addNode(id,x,y){
  const az=s.az_model.startsWith("nonregional")?0:(x!=null?(x<34?1:x<67?2:3):counts.indexOf(Math.min(...counts))+1);
  const same=nodes.filter(m=>m.service===id).length;
  deriveSetup();
- const cfg={};  // Web Firewall mode is per-resource config / toolbar control
+ const cfg={};
+ if(["front-door","application-gateway-v2"].includes(id)){
+  cfg.waf_mode=setup.awaf_mode;
+  if(id==="application-gateway-v2"&&setup.awaf_mode!=="Off")cfg.sku="WAF_v2"}
  const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,config:cfg,
   resource_group_id:setup.resource_group_id,
   name:short(s.name)+(same?" "+(same+1):"")});
@@ -1176,23 +1173,16 @@ function moveNode(u,az){const n=nodes.find(x=>String(x.uid)===String(u));n.az=az
 function delNode(u){nodes=nodes.filter(n=>String(n.uid)!==String(u));
  edges=edges.filter(([a,b])=>String(a)!==String(u)&&String(b)!==String(u));
  sel=null;renderCanvas();validate()}
-function renderScores(){$("scNodes").textContent=nodes.length}
-function renderWaf(w){
- const body=$("wafBody");if(!w||!w.pillars){body.innerHTML="<p>—</p>";
-  $("scWaf").textContent="–";$("scWeak").textContent="–";return}
- $("scWaf").textContent=w.overall??"–";
- const weak=[...w.pillars].sort((a,b)=>a.score-b.score)[0];
- $("scWeak").textContent=weak?weak.icon+" "+weak.score:"–";
- $("scWeak").parentElement.title=weak?weak.name+" is the weakest pillar":"";
- body.innerHTML=`<p style="margin:2px 0 6px"><b>Overall ${w.overall}/100</b> · focus ${esc(wafFocusLabel(w.focus))}<br>
-  <small>Playground rubric, not an official Microsoft score · <a href="${esc(w.source_url)}" target="_blank" rel="noopener">WAF pillars ↗</a></small></p>`
-  +w.pillars.map(pl=>`<div class="pillar ${pl.score<50?"low":""}">
-   <div class="ph"><span>${pl.icon} ${esc(pl.name)}${pl.weight>1?" ★":""}</span><b>${pl.score}</b></div>
-   <div class="bar" role="img" aria-label="${esc(pl.name)} score ${pl.score} of 100"><i style="width:${pl.score}%"></i></div>
-   <small>${pl.passed}/${pl.total} checks · ${esc(pl.focus)}</small>
-   ${pl.gaps.slice(0,2).map(g=>`<small class="gap">→ ${esc(g)}</small>`).join("")}
-  </div>`).join("")
-  +`<p><small>${esc(w.note)}</small></p>`;
+function renderScores(){
+ const live=r=>nodes.filter(n=>svc(n.service).role===r&&!(az2down&&n.az===2));
+ let res=0;
+ ["entry","compute","data"].forEach(r=>{
+  const azs=new Set(live(r).map(n=>n.az));
+  res+=azs.size>=2||live(r).some(n=>svc(n.service).az_model.includes("zone-redundant")||n.az===0)?34:azs.size?15:0;
+ });
+ $("scRes").textContent=Math.min(100,res);
+ $("scSec").textContent=Math.min(100,Object.values(controls).filter(Boolean).length*20);
+ $("scNodes").textContent=nodes.length;
 }
 let costTimer=null;
 function refreshCost(){clearTimeout(costTimer);costTimer=setTimeout(async()=>{
@@ -1210,13 +1200,9 @@ function refreshCost(){clearTimeout(costTimer);costTimer=setTimeout(async()=>{
 },350)}
 async function validate(){
  refreshCost();
- if(!nodes.length){$("findings").innerHTML="<p>—</p>";renderWaf(null);return}
+ if(!nodes.length){$("findings").innerHTML="<p>—</p>";return}
  let r;try{r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az,config:n.config||{},
-   name:nodeName(n),resource_group_id:n.resource_group_id})),controls,
-   waf_focus:deriveSetup().waf_focus,setup:{...setup}})})).json()}
- catch(e){$("findings").innerHTML="<p>Validation MISSING — API unreachable.</p>";renderWaf(null);return}
- renderWaf(r.well_architected);
+  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az,config:n.config||{}})),controls})})).json()}catch(e){$("findings").innerHTML="<p>Validation MISSING — API unreachable.</p>";return}
  $("findings").innerHTML=(r.findings||[]).length
   ?r.findings.map(f=>`<div class="find ${f.severity}">${f.severity==="high"?"🔴":f.severity==="warn"?"🟠":"🔵"} ${esc(f.msg)}</div>`).join("")
   :'<div class="find ok">🟢 No findings</div>';
