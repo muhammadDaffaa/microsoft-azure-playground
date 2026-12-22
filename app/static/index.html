@@ -315,6 +315,29 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 .inherit{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
 .inherit span{background:#e8f1fb;border-radius:99px;padding:5px 11px;font-size:11.5px;font-weight:800;color:var(--acc)}
 @media(max-width:700px){#alz{padding:8px;inset:54px 0 0}.mgkids{grid-template-columns:1fr}}
+/* ① Landing Zone setup (before resources) */
+#setup{position:fixed;inset:54px 0 0;background:rgba(10,29,51,.45);z-index:42;display:none;padding:14px}
+#setupCard{background:#fff;border-radius:20px;max-width:560px;margin:0 auto;max-height:100%;overflow:auto;padding:16px;box-shadow:0 24px 60px rgba(10,29,51,.35)}
+#setupCard h3{margin:2px 0 4px}
+.setupsub{color:var(--mut);font-size:12.5px;margin:0 0 10px}
+.sstep{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.sstep .sn{flex:none;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#dbeafe,#e0e7ff);color:var(--acc);font-weight:800;display:grid;place-items:center;font-size:12.5px;margin-top:2px}
+.sstep .sb{flex:1;min-width:0}
+.sstep label{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--mut);text-transform:uppercase;margin-bottom:4px}
+.srow{display:flex;gap:6px}.srow select{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:42px;background:#fff;font-weight:600}
+.srow button{flex:none;border:1px dashed var(--line);background:#fff;border-radius:10px;min-height:42px;padding:0 12px;font-weight:700}
+.srow button:hover{border-color:#9fc3e8;background:#f4f9fe}
+.sempty{color:var(--bad);font-size:12px;font-weight:700;margin-top:4px}
+.awafseg{display:flex;gap:6px}
+.awafseg button{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;min-height:42px;font-weight:700;white-space:nowrap;font-size:13px;padding:0 4px}
+.awafseg button.on{border-color:var(--ok);background:#e9f7f0;color:var(--ok)}
+.awafseg button.on.off{border-color:var(--bad);background:#fdecea;color:var(--bad)}
+.setupsum{background:#f4f9fe;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:12.5px;font-weight:700;margin:10px 0;word-break:break-word}
+#setupGo{width:100%;min-height:48px;font-size:15px}
+#setupGo:disabled{opacity:.45}
+@media(max-width:700px){#setup{padding:8px}
+ header{overflow-x:auto;scrollbar-width:none}header::-webkit-scrollbar{display:none}
+ header>*{flex:none}.logo{white-space:nowrap}}
 /* hierarchy tree */
 #hier{font-size:12px;line-height:1.35}
 .hrow{display:flex;align-items:center;gap:4px;padding:2px 0;min-height:26px}
@@ -342,6 +365,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <div class="hsub" id="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
  <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
+ <button class="hbtn" onclick="toggleSetup(true)">① Setup</button>
  <button class="hbtn" onclick="toggleAlz()">🏛 Landing Zone</button>
  <button class="hbtn" onclick="saveProject()">Save project</button>
  <span title="Pi"><span class="dot"></span></span>
@@ -410,13 +434,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 </main>
 <div id="world" role="dialog" aria-label="World regions"><div id="worldCard"></div></div>
 <div id="alz" role="dialog" aria-label="Management group and Azure Landing Zone hierarchy"><div id="alzCard"></div></div>
+<div id="setup" role="dialog" aria-label="Landing Zone setup: management group, subscription, resource group, region, Azure WAF"><div id="setupCard"></div></div>
 <div id="tip" role="tooltip"></div><div id="ghost"></div><div id="toast"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
 let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
 let regions=[],regionA='indonesiacentral',regionB='southeastasia',availMap={},comm=null;
 const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
-const CL={waf:"WAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
+const CL={waf:"🛡 AWAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
 /* Management Group -> Subscription -> Resource Group -> resource (real-world model) */
 const defaultHierarchy=()=>JSON.parse(JSON.stringify({
  management_groups:[{id:"mg-root",name:"Tenant Root Group",parent_id:null},
@@ -428,6 +453,9 @@ const defaultHierarchy=()=>JSON.parse(JSON.stringify({
   {id:"rg-app-prod",name:"rg-app-prod",subscription_id:"sub-production",region_id:"indonesiacentral"},
   {id:"rg-data-prod",name:"rg-data-prod",subscription_id:"sub-production",region_id:"indonesiacentral"}]}));
 let hierarchy=defaultHierarchy();
+/* ① Setup first (Alex 22 Dec 2026): MG -> Subscription -> RG -> Region + AWAF,
+   chosen before resources are placed; new resources land in the setup RG. */
+let setup=null,setupConfirmed=true;
 const ROLE_RG={entry:"rg-hub-network",network:"rg-hub-network",security:"rg-hub-network",
  ops:"rg-hub-network",compute:"rg-app-prod",messaging:"rg-app-prod",data:"rg-data-prod"};
 const rgOf=n=>hierarchy.resource_groups.find(r=>r.id===n.resource_group_id);
@@ -462,6 +490,7 @@ function renderHierarchy(){
    +mgHtml(m.id,depth+1)).join("");
  el.innerHTML=mgHtml(null,0)||"<p>—</p>";
  if($("alz")&&$("alz").style.display==="block")renderAlz();
+ if($("setup")&&$("setup").style.display==="block")renderSetup();
 }
 
 /* Visual Management Group / Azure Landing Zone (nested boxes, live state) */
@@ -547,6 +576,109 @@ function setRgRegion(id,val){const r=hierarchy.resource_groups.find(x=>x.id===id
  r.region_id=val;renderHierarchy();
  const n=nodes.find(x=>String(x.uid)===String(sel));if(n)inspect(svc(n.service),n);
  toast(r.name+" 📍 "+regionName(val)+" — Save project to keep it")}
+function deriveSetup(){
+ /* Preserve an in-progress setup chain (e.g. MG picked, subscription not
+    created yet) — only fall back when the chain is missing/broken. */
+ if(setup&&hierarchy.management_groups.some(m=>m.id===setup.management_group_id)){
+  if(!["Prevention","Detection","Off"].includes(setup.awaf_mode))
+   setup.awaf_mode=controls.waf?"Prevention":"Off";
+  return setup}
+ const rgs=hierarchy.resource_groups;
+ const rg=rgs.find(r=>r.id===(setup&&setup.resource_group_id))
+  ||rgs.find(r=>r.id==="rg-app-prod")||rgs[0];
+ const sub=hierarchy.subscriptions.find(x=>x.id===rg.subscription_id);
+ setup={management_group_id:sub.management_group_id,subscription_id:sub.id,
+  resource_group_id:rg.id,
+  awaf_mode:["Prevention","Detection","Off"].includes(setup&&setup.awaf_mode)
+   ?setup.awaf_mode:(controls.waf?"Prevention":"Off")};
+ return setup}
+const setupRg=()=>hierarchy.resource_groups.find(r=>r.id===(setup||deriveSetup()).resource_group_id);
+function applyAwaf(mode){
+ setup.awaf_mode=mode;controls.waf=mode==="Prevention";
+ let hit=0;
+ nodes.forEach(n=>{if(["front-door","application-gateway-v2"].includes(n.service)){
+  n.config={...(n.config||{}),waf_mode:mode};
+  if(n.service==="application-gateway-v2"&&mode!=="Off")n.config.sku="WAF_v2";
+  hit++}});
+ renderControls();return hit}
+function toggleSetup(open){const w=$("setup");
+ w.style.display=open?"block":"none";if(open){deriveSetup();renderSetup()}}
+document.getElementById("setup").onclick=e=>{if(e.target.id==="setup"&&setupConfirmed)toggleSetup(false)};
+function setSetupMg(id){setup.management_group_id=id;
+ const sub=hierarchy.subscriptions.find(x=>x.management_group_id===id);
+ setup.subscription_id=sub?sub.id:null;
+ const rg=sub&&hierarchy.resource_groups.find(r=>r.subscription_id===sub.id);
+ setup.resource_group_id=rg?rg.id:null;renderSetup()}
+function setSetupSub(id){setup.subscription_id=id;
+ const rg=hierarchy.resource_groups.find(r=>r.subscription_id===id);
+ setup.resource_group_id=rg?rg.id:null;renderSetup()}
+function setSetupRg(id){setup.resource_group_id=id;renderSetup()}
+async function setSetupRegion(id){const rg=setupRg();if(!rg)return;
+ rg.region_id=id;regionA=id;await loadAvailability();
+ renderDevices();renderCanvas();refreshCost();renderSetup();
+ toast(rg.name+" 📍 "+regionName(id))}
+function setSetupAwaf(mode){const hit=applyAwaf(mode);renderSetup();renderCanvas();validate();
+ toast("🛡 Azure WAF (AWAF) "+mode+(hit?" → "+hit+" entry resource(s)":" → applies to Front Door / App Gateway"))}
+function addSetupItem(kind){
+ const stamp=Date.now().toString(36);
+ if(kind==="mg"){const name=prompt("Management group name","Workloads");if(!name)return;
+  const id="mg-"+stamp;
+  hierarchy.management_groups.push({id,name:name.trim().slice(0,90),parent_id:"mg-root"});
+  setSetupMg(id)}
+ else if(kind==="sub"){const name=prompt("Subscription name","Non-Production");if(!name)return;
+  const id="sub-"+stamp;
+  hierarchy.subscriptions.push({id,name:name.trim().slice(0,90),
+   management_group_id:setup.management_group_id});
+  setSetupSub(id)}
+ else{const name=prompt("Resource group name","rg-new");if(!name)return;
+  const id="rg-"+stamp;
+  hierarchy.resource_groups.push({id,name:name.trim().slice(0,90),
+   subscription_id:setup.subscription_id,region_id:regionA});
+  setSetupRg(id)}
+ renderHierarchy()}
+function confirmSetup(){deriveSetup();setupConfirmed=true;toggleSetup(false);setMode("build");
+ const rg=setupRg();
+ toast("② Add resources → 📦 "+rg.name+" 📍 "+regionName(rgRegion(rg))+" · 🛡 AWAF "+setup.awaf_mode);
+ $("palette").scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"nearest"})}
+function renderSetup(){
+ if(!setup)deriveSetup();
+ const mgDepth=m=>{let d=0,cur=m;while(cur&&cur.parent_id){d++;
+  cur=hierarchy.management_groups.find(x=>x.id===cur.parent_id)}return d};
+ const subs=hierarchy.subscriptions.filter(x=>x.management_group_id===setup.management_group_id);
+ const rgs=hierarchy.resource_groups.filter(r=>r.subscription_id===setup.subscription_id);
+ const rg=setupRg(),sub=hierarchy.subscriptions.find(x=>x.id===setup.subscription_id);
+ const mg=hierarchy.management_groups.find(m=>m.id===setup.management_group_id);
+ const ready=!!(mg&&sub&&rg);
+ const step=(n,label,inner)=>`<div class="sstep"><span class="sn">${n}</span><div class="sb">
+  <label>${label}</label>${inner}</div></div>`;
+ $("setupCard").innerHTML=`<div class="wrow"><h3 style="margin-right:auto">① Landing Zone setup</h3>
+  <button class="chip" onclick="applyAlzTemplate();deriveSetup();renderSetup()">＋ ALZ template</button>
+  ${setupConfirmed?'<button class="chip" onclick="toggleSetup(false)">✕ Close</button>':""}</div>
+  <p class="setupsub">Setup first, resources after — like real Azure. New resources land in the resource group you pick here.</p>
+  ${step(1,"🏢 Management Group",`<div class="srow"><select aria-label="Management group" onchange="setSetupMg(this.value)">
+   ${hierarchy.management_groups.map(m=>`<option value="${m.id}" ${m.id===setup.management_group_id?"selected":""}>${"› ".repeat(mgDepth(m))}${esc(m.name)}</option>`).join("")}
+   </select><button onclick="addSetupItem('mg')">＋ New</button></div>`)}
+  ${step(2,"🔑 Subscription",subs.length?`<div class="srow"><select aria-label="Subscription" onchange="setSetupSub(this.value)">
+   ${subs.map(x=>`<option value="${x.id}" ${x.id===setup.subscription_id?"selected":""}>${esc(x.name)}</option>`).join("")}
+   </select><button onclick="addSetupItem('sub')">＋ New</button></div>`
+   :`<div class="srow"><button onclick="addSetupItem('sub')" style="flex:1">＋ New subscription under ${esc(mg?mg.name:"")}</button></div>
+     <div class="sempty">No subscription in this management group yet.</div>`)}
+  ${step(3,"📦 Resource Group",!sub?'<div class="sempty">Pick a subscription first.</div>'
+   :rgs.length?`<div class="srow"><select aria-label="Resource group" onchange="setSetupRg(this.value)">
+   ${rgs.map(r=>`<option value="${r.id}" ${r.id===setup.resource_group_id?"selected":""}>${esc(r.name)}</option>`).join("")}
+   </select><button onclick="addSetupItem('rg')">＋ New</button></div>`
+   :`<div class="srow"><button onclick="addSetupItem('rg')" style="flex:1">＋ New resource group in ${esc(sub.name)}</button></div>
+     <div class="sempty">No resource group in this subscription yet.</div>`)}
+  ${step(4,"📍 Region",rg?`<div class="srow"><select aria-label="Region" onchange="setSetupRegion(this.value)">
+   ${regions.map(x=>`<option value="${x.id}" ${x.id===rgRegion(rg)?"selected":""}>${esc(x.name)}${x.az_count?" · "+x.az_count+" AZ":" · no AZ"}</option>`).join("")}
+   </select></div>`:'<div class="sempty">Pick a resource group first.</div>')}
+  ${step(5,"🛡 Azure WAF (AWAF)",`<div class="awafseg" role="group" aria-label="Azure WAF mode">
+   ${["Prevention","Detection","Off"].map(m=>`<button class="${setup.awaf_mode===m?"on"+(m==="Off"?" off":""):""}"
+    onclick="setSetupAwaf('${m}')" aria-pressed="${setup.awaf_mode===m}">${m==="Prevention"?"🛡 Prevention":m}</button>`).join("")}</div>
+   <div class="setupsub" style="margin:5px 0 0">Prevention blocks SQLi/XSS · Detection logs only · applies to Front Door / App Gateway.</div>`)}
+  <div class="setupsum">${ready?`🏢 ${esc(mg.name)} › 🔑 ${esc(sub.name)} › 📦 ${esc(rg.name)} 📍 ${esc(regionName(rgRegion(rg)))} · 🛡 AWAF ${esc(setup.awaf_mode)}`:"Complete steps 1–3 to continue."}</div>
+  <button class="play" id="setupGo" ${ready?"":"disabled"} onclick="confirmSetup()">② Add resources →</button>`;
+}
 const $=id=>document.getElementById(id);
 const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const svc=id=>catalog.find(s=>s.id===id);
@@ -650,7 +782,9 @@ function renderControls(){
   `<button class="chip ${controls[k]?"on":""}" onclick="toggleControl('${k}')"><span class="d"></span>${CL[k]}</button>`).join("");
  renderScores();
 }
-function toggleControl(k){controls[k]=!controls[k];renderControls();validate()}
+function toggleControl(k){controls[k]=!controls[k];
+ if(k==="waf"){deriveSetup();setup.awaf_mode=controls.waf?"Prevention":"Off"}
+ renderControls();validate()}
 function toggleAz2(){az2down=!az2down;$("az2btn").classList.toggle("on",az2down);renderCanvas();validate()}
 let linkPointer=null;
 function toggleLink(){linkMode=!linkMode;linkFrom=null;linkPointer=null;
@@ -993,10 +1127,18 @@ function connectNewNode(n){
 function addNode(id,x,y){
  const s=svc(id);
  if(s.depth!=="playable"){inspect(s);return}
+ if(!setupConfirmed){toggleSetup(true);
+  toast("① Setup Landing Zone first — MG › Subscription › RG › Region");return}
  const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
  const az=s.az_model.startsWith("nonregional")?0:(x!=null?(x<34?1:x<67?2:3):counts.indexOf(Math.min(...counts))+1);
  const same=nodes.filter(m=>m.service===id).length;
- const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,config:{},
+ deriveSetup();
+ const cfg={};
+ if(["front-door","application-gateway-v2"].includes(id)){
+  cfg.waf_mode=setup.awaf_mode;
+  if(id==="application-gateway-v2"&&setup.awaf_mode!=="Off")cfg.sku="WAF_v2"}
+ const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,config:cfg,
+  resource_group_id:setup.resource_group_id,
   name:short(s.name)+(same?" "+(same+1):"")});
  nodes.push(n);layout();connectNewNode(n);renderCanvas();selectNode(n.uid);validate();
 }
@@ -1071,7 +1213,7 @@ function loadPreset(id){
  scenario=null;$("predict").style.display="none";
  document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
  const p=window._presets.find(x=>x.id===id);
- hierarchy=defaultHierarchy();
+ hierarchy=defaultHierarchy();setup=null;setupConfirmed=true;deriveSetup();
  const seen={};
  nodes=p.nodes.map(n=>{const s=svc(n.service);seen[n.service]=(seen[n.service]||0)+1;
   const total=p.nodes.filter(m=>m.service===n.service).length;
@@ -1105,7 +1247,7 @@ function serializeProject(name){return{name,
   name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id),config:n.config||{}})),
  edges:edges.map(([a,b])=>[String(a),String(b)]),controls:{...controls},
  region_a:regionA,region_b:regionB,down_zones:az2down?[2]:[],attack:$("attack").value,
- hierarchy:JSON.parse(JSON.stringify(hierarchy))}}
+ hierarchy:JSON.parse(JSON.stringify(hierarchy)),setup:{...deriveSetup()}}}
 async function refreshProjects(){
  const d=(await (await fetch("/api/projects")).json()).projects;
  $("projects").innerHTML='<option value="">Open project…</option>'+d.map(x=>
@@ -1115,6 +1257,7 @@ async function refreshProjects(){
 async function applyProject(p){
  projectId=p.id||null;projectName=p.name||"";
  hierarchy=p.hierarchy&&p.hierarchy.resource_groups?.length?p.hierarchy:defaultHierarchy();
+ setup=p.setup||null;setupConfirmed=true;deriveSetup();
  regionA=p.region_a||regionA;regionB=p.region_b||regionB;
  hierarchy.resource_groups.forEach(r=>{if(!r.region_id)r.region_id=regionA});
  await loadAvailability();
@@ -1134,9 +1277,10 @@ async function applyProject(p){
 async function openProject(id){if(!id)return;
  applyProject(await (await fetch("/api/projects/"+id)).json())}
 function newProject(){projectId=null;projectName="";nodes=[];edges=[];sel=null;hierarchy=defaultHierarchy();
+ setup=null;setupConfirmed=false;deriveSetup();
  scenario=null;$("predict").style.display="none";az2down=false;$("az2btn").classList.remove("on");
  renderCanvas();validate();clearEvents();refreshProjects();setMode("build");
- toast("New project — drag devices in")}
+ toggleSetup(true)}
 async function saveProjectAs(){const name=prompt("Project name",projectName||"My Azure simulation");
  if(!name)return;projectId=null;projectName=name;saveProject()}
 async function saveProject(){
@@ -1217,7 +1361,7 @@ async function openLab(id){
  scenario=await (await fetch("/api/scenarios/"+id)).json();prediction=null;
  document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
  $("lab-"+id)?.classList.add("on");
- hierarchy=defaultHierarchy();
+ hierarchy=defaultHierarchy();setup=null;setupConfirmed=true;
  nodes=scenario.initialState.nodes.map(n=>ensureNodeScope({uid:n.id,service:n.service,
   az:n.zone==="global"?0:parseInt(String(n.zone).replace("az","")),x:null,y:null}));
  edges=(scenario.initialState.edges||[]).map(e=>[e.from,e.to]);
@@ -1225,6 +1369,7 @@ async function openLab(id){
  Object.assign(controls,{waf:false,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false},
   scenario.initialState.controls||{});
  az2down=false;$("az2btn").classList.remove("on");
+ deriveSetup();
  renderControls();renderCanvas();validate();clearEvents();
  const d=scenario.decisions[0],p=$("predict");
  p.style.display="block";

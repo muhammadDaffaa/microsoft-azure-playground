@@ -3,6 +3,24 @@ FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.1
 Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
 
+## ① Landing Zone setup first + AWAF (22 Dec 2026)
+Header **① Setup** (auto-opens on **＋ New** project; resources cannot be added
+until confirmed): step 1 Management Group -> 2 Subscription (filtered by MG)
+-> 3 Resource Group (filtered by subscription) -> 4 Region (60-region select;
+sets the RG region + canvas Region A) -> 5 **Azure WAF (AWAF)** mode
+Prevention / Detection / Off. Each level has **＋ New** (created under the
+selected parent); **＋ ALZ template** populates the CAF Platform / Landing
+Zones / Corp / Online / Sandbox structure first. Summary breadcrumb shows the
+full chain; **② Add resources →** confirms. New resources land in the setup
+RG (not a role default), and AWAF mode is stamped onto Front Door /
+Application Gateway config when added (App Gateway also gets `WAF_v2` SKU
+unless Off) and re-applied to existing entry nodes when changed in Setup —
+Prevention blocks SQLi in simulation, Detection logs only. Toolbar chip is
+**🛡 AWAF** and stays in sync. Setup persists in user projects
+(`setup:{management_group_id,subscription_id,resource_group_id,awaf_mode}`,
+server-validated chain, broken chain = 422; `controls.waf` follows AWAF
+Prevention). Presets/labs keep their own hierarchy and are not gated.
+
 ## Dynamic connection web (22 Dec 2026)
 Links are curved SVG paths whose DOM is preserved across renders: new links
 draw progressively source -> target (staggered on preset/project/lab load),

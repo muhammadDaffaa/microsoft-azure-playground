@@ -85,7 +85,7 @@ def validate_design(nodes, controls):
     if "compute" in tiers and not controls.get("managed_identity"):
         findings.append({"severity":"warn","msg":"Compute without Managed Identity control — secrets likely in config"})
     if "entry" in tiers and not controls.get("waf"):
-        findings.append({"severity":"info","msg":"Entry tier without WAF control"})
+        findings.append({"severity":"info","msg":"Entry tier without Azure WAF (AWAF) — set AWAF Prevention in ① Setup"})
     findings += config_findings(nodes, BY_ID)
     if "ops" not in tiers:
         findings.append({"severity":"info","msg":"No ops/monitoring tier (Monitor/Network Watcher)"})
@@ -253,6 +253,44 @@ def clean_hierarchy(h, default_region: str = "indonesiacentral") -> dict:
     if not rgs: raise HTTPException(422, "hierarchy needs at least one resource group")
     return {"management_groups": mgs, "subscriptions": subs, "resource_groups": rgs}
 
+AWAF_MODES = ("Prevention", "Detection", "Off")
+
+def default_setup(hierarchy: dict, controls: dict | None = None) -> dict:
+    """Landing Zone setup target: MG -> Subscription -> RG (+ AWAF mode).
+
+    Prefers the workload chain (rg-app-prod) so new resources land in the
+    landing-zone RG by default; falls back to the first RG chain.
+    """
+    rgs = hierarchy["resource_groups"]
+    rg = next((r for r in rgs if r["id"] == "rg-app-prod"), rgs[0])
+    sub = next(x for x in hierarchy["subscriptions"] if x["id"] == rg["subscription_id"])
+    return {"management_group_id": sub["management_group_id"],
+            "subscription_id": sub["id"], "resource_group_id": rg["id"],
+            "awaf_mode": "Prevention" if (controls or {}).get("waf", True) else "Off"}
+
+def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
+    """Validate the ① Setup target chain; broken chain = 422, never guessed."""
+    if setup is None:
+        return default_setup(hierarchy, controls)
+    if not isinstance(setup, dict):
+        raise HTTPException(422, "setup must be an object")
+    mg_id = str(setup.get("management_group_id") or "")
+    sub_id = str(setup.get("subscription_id") or "")
+    rg_id = str(setup.get("resource_group_id") or "")
+    awaf = str(setup.get("awaf_mode") or "Prevention")
+    if awaf not in AWAF_MODES:
+        raise HTTPException(422, f"awaf_mode must be one of {AWAF_MODES}")
+    sub = next((x for x in hierarchy["subscriptions"] if x["id"] == sub_id), None)
+    rg = next((x for x in hierarchy["resource_groups"] if x["id"] == rg_id), None)
+    if mg_id not in {m["id"] for m in hierarchy["management_groups"]}:
+        raise HTTPException(422, "setup management group MISSING in hierarchy")
+    if sub is None or sub["management_group_id"] != mg_id:
+        raise HTTPException(422, "setup subscription is not under the setup management group")
+    if rg is None or rg["subscription_id"] != sub_id:
+        raise HTTPException(422, "setup resource group is not under the setup subscription")
+    return {"management_group_id": mg_id, "subscription_id": sub_id,
+            "resource_group_id": rg_id, "awaf_mode": awaf}
+
 class Project(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     nodes: list[dict] = Field(default_factory=list, max_length=100)
@@ -262,6 +300,7 @@ class Project(BaseModel):
     down_zones: list[int] = Field(default_factory=list, max_length=3)
     attack: str | None = None
     hierarchy: dict | None = None
+    setup: dict | None = None
 
 def clean_project(p: Project) -> dict:
     if p.region_a not in REGION_IDS or p.region_b not in REGION_IDS:
@@ -302,8 +341,11 @@ def clean_project(p: Project) -> dict:
         if len(e) != 2 or str(e[0]) not in ids or str(e[1]) not in ids or str(e[0]) == str(e[1]):
             raise HTTPException(422, "edge must connect two project nodes")
         edges.append([str(e[0]), str(e[1])])
+    controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
+    setup = clean_setup(p.setup, hierarchy, controls)
+    controls["waf"] = setup["awaf_mode"] == "Prevention"  # AWAF setup is authoritative
     return {"name": p.name.strip(), "nodes": nodes, "edges": edges,
-            "controls": {k: bool(v) for k, v in p.controls.items() if k in CONTROLS},
+            "controls": controls, "setup": setup,
             "region_a": p.region_a, "region_b": p.region_b,
             "down_zones": sorted({z for z in p.down_zones if z in (1, 2, 3)}),
             "attack": p.attack, "hierarchy": hierarchy}
@@ -331,6 +373,8 @@ def get_project(pid: int):
     proj.setdefault("hierarchy", DEFAULT_HIERARCHY)  # pre-hierarchy projects
     for rg in proj["hierarchy"].get("resource_groups", []):  # pre-RG-region projects
         rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
+    if "setup" not in proj:  # pre-setup projects
+        proj["setup"] = default_setup(proj["hierarchy"], proj.get("controls"))
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
@@ -346,7 +390,7 @@ def update_project(pid: int, p: Project):
 @app.post("/api/projects/{pid}/duplicate", status_code=201)
 def duplicate_project(pid: int):
     src = get_project(pid); now = time.time()
-    proj = {k: src[k] for k in ("nodes","edges","controls","region_a","region_b","down_zones","attack","hierarchy")}
+    proj = {k: src[k] for k in ("nodes","edges","controls","region_a","region_b","down_zones","attack","hierarchy","setup")}
     proj["name"] = (src["name"] + " copy")[:120]
     with db() as c:
         cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at) VALUES(?,?,?,?)",
@@ -378,7 +422,8 @@ def components():
         {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
         {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
         {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},
-        {"id":"controls","name":"Control toggles","role":"WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
+        {"id":"controls","name":"Control toggles","role":"Azure WAF (AWAF), Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
+        {"id":"landing-zone-setup","name":"① Landing Zone setup","role":"Setup first: Management Group -> Subscription -> Resource Group -> Region + Azure WAF (AWAF) mode; new resources land in the setup RG, AWAF applies to Front Door/App Gateway"},
         {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
         {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},
         {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; LAN/Tailscale only, no Azure credentials"},

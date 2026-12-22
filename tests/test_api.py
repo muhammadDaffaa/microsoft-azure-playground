@@ -23,7 +23,7 @@ def test_design_roundtrip_and_validate():
     assert any("single AZ" in x["msg"] for x in f)
 def test_scenarios_components_runs():
     h = c.get("/health").json(); assert h["scenarios"] == 5 and h["engine"] == "dynamic-v2"
-    assert len(c.get("/api/components").json()["components"]) == 11
+    assert len(c.get("/api/components").json()["components"]) == 12
     scn = c.get("/api/scenarios/az2-down-web").json()
     assert "correct" not in scn["decisions"][0]  # no answer leak pre-prediction
     pred = scn["decisions"][0]["options"][1]
@@ -102,3 +102,43 @@ def test_project_hierarchy_rename_roundtrip():
            "subscriptions":[{"id":"s","name":"S","management_group_id":"a"}],
            "resource_groups":[{"id":"r","name":"R","subscription_id":"s"}]}
     assert c.post("/api/projects", json=dict(p, hierarchy=cyc)).status_code == 422
+
+
+def test_project_landing_zone_setup_and_awaf():
+    # ① Setup: MG -> Subscription -> RG chain + AWAF mode persists;
+    # AWAF Prevention is authoritative for the waf control.
+    hier = {"management_groups":[{"id":"mg1","name":"Contoso","parent_id":None},
+                                 {"id":"mg2","name":"Landing Zones","parent_id":"mg1"}],
+            "subscriptions":[{"id":"sub1","name":"Prod MY","management_group_id":"mg2"}],
+            "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1",
+                                "region_id":"malaysiawest"}]}
+    setup = {"management_group_id":"mg2","subscription_id":"sub1",
+             "resource_group_id":"rg1","awaf_mode":"Detection"}
+    p = {"name":"Setup first","hierarchy":hier,"setup":setup,
+         "nodes":[{"id":"a","service":"application-gateway-v2","az":1,
+                   "resource_group_id":"rg1",
+                   "config":{"sku":"WAF_v2","waf_mode":"Detection"}}],
+         "edges":[],"controls":{"waf":True},
+         "region_a":"malaysiawest","region_b":"indonesiacentral"}
+    made = c.post("/api/projects", json=p); assert made.status_code == 201, made.text
+    got = c.get(f"/api/projects/{made.json()['id']}").json()
+    assert got["setup"] == setup
+    assert got["controls"]["waf"] is False  # Detection logs, does not block
+    dup = c.post(f"/api/projects/{made.json()['id']}/duplicate").json()
+    assert dup["setup"] == setup
+    # AWAF Prevention flips the control on
+    prev = dict(p, setup=dict(setup, awaf_mode="Prevention"), controls={"waf":False})
+    assert c.post("/api/projects", json=prev).json()["controls"]["waf"] is True
+    # broken setup chain / bad AWAF mode cannot save
+    bad = dict(p, setup=dict(setup, management_group_id="mg1"))  # sub not under mg1
+    assert c.post("/api/projects", json=bad).status_code == 422
+    bad = dict(p, setup=dict(setup, resource_group_id="rg-nope"))
+    assert c.post("/api/projects", json=bad).status_code == 422
+    bad = dict(p, setup=dict(setup, awaf_mode="BlockEverything"))
+    assert c.post("/api/projects", json=bad).status_code == 422
+    # no setup sent -> derived workload chain + AWAF from controls
+    derived = c.post("/api/projects", json={
+        "name":"Derived","nodes":[],"edges":[],"controls":{"waf":True}}).json()
+    assert derived["setup"] == {"management_group_id":"mg-landing-zones",
+        "subscription_id":"sub-production","resource_group_id":"rg-app-prod",
+        "awaf_mode":"Prevention"}
