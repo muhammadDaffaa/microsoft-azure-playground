@@ -98,6 +98,16 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
 .dev .ic svg{width:22px;height:22px}.dev .ic img{width:36px;height:36px;object-fit:contain;pointer-events:none}
 .dev small{display:block;font-size:10px;font-weight:700;line-height:1.15;margin-top:3px}
 .dev.cat{opacity:.55}
+.dev{position:relative}
+.scope{position:absolute;top:3px;right:5px;width:15px;height:15px;border-radius:50%;font-size:9px;font-weight:800;display:grid;place-items:center;background:#eef1f5;color:var(--mut);border:1px solid var(--line)}
+.scope.global{background:var(--acc);color:#fff;border-color:var(--acc)}
+.scope.missing{background:#fff;color:#b6c0cf;border-style:dashed}
+#tip{position:fixed;z-index:50;width:230px;background:#0e2238;color:#eaf2fb;border-radius:12px;padding:10px 12px;box-shadow:0 10px 28px rgba(14,34,56,.35);pointer-events:none;display:none}
+#tip b{font-size:13px;display:block;line-height:1.25}
+#tip p{margin:5px 0 7px;font-size:12px;line-height:1.4;color:#c9d9ec}
+#tip .pill{display:inline-block;border-radius:99px;padding:2px 8px;font-size:10.5px;font-weight:800;background:#1b3654;color:#a9bfd6;margin-right:4px}
+#tip .pill.global{background:#0b5cad;color:#fff}
+#tip .pill.regional{background:#14532d;color:#bbf7d0}
 /* inspector */
 #insp{background:var(--card);border-left:1px solid var(--line);padding:12px;overflow:auto}
 #insp .big{width:56px;height:56px;display:grid;place-items:center;color:var(--c,#999)}
@@ -118,6 +128,76 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
  #labs{display:flex;gap:8px;overflow-x:auto}.lab{min-width:170px}
 }
 @media(prefers-reduced-motion:reduce){#packet{transition:none}}
+
+/* UI v3 polish — minimal English, icon-first (22 Dec 2026) */
+:root{--bg:#e9eff7;--line:#dbe5f1;--shadow:0 1px 2px rgba(14,34,56,.05),0 8px 24px rgba(14,34,56,.07);--r:16px}
+body{background:linear-gradient(160deg,#eef3fa,#e4ecf6 55%,#eef4fb)}
+header{height:54px;background:linear-gradient(90deg,#0a1d33,#0e2c4d 60%,#0b4a86);box-shadow:0 4px 18px rgba(10,29,51,.28);gap:12px;padding:0 16px;z-index:5}
+.logo{font-size:16px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:6px 12px;border-radius:12px}
+.seg{box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.seg button,.hbtn{transition:all .18s ease}.hbtn:hover{background:rgba(255,255,255,.12)}
+button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visible{outline:3px solid #7cc0ff;outline-offset:2px}
+#rail,#insp{background:rgba(255,255,255,.82);backdrop-filter:blur(10px)}
+.lab{border-radius:14px;transition:all .18s ease;box-shadow:0 1px 2px rgba(14,34,56,.04)}
+.lab:hover{transform:translateY(-1px);box-shadow:var(--shadow);border-color:#bcd6f2}
+.lab.on{background:linear-gradient(135deg,#eef5fd,#fff);box-shadow:var(--shadow)}
+.lab .n{background:linear-gradient(135deg,#dbeafe,#e0e7ff)}
+.lab.done .n{background:linear-gradient(135deg,#0a7d4f,#12a56b)}
+.preset{transition:background .15s}.preset:hover{background:#e8f1fb}
+#toolbar{gap:7px;padding:10px 12px}
+.chip,.play,#toolbar select{box-shadow:0 1px 3px rgba(14,34,56,.08);transition:all .16s ease}
+.chip:hover{transform:translateY(-1px);border-color:#b7cde6}
+.chip.on{background:#e9f7f0}.chip.warn.on{background:#fdecea}
+.play{background:linear-gradient(135deg,#0b6fc4,#084f8f)}
+.play.red{background:linear-gradient(135deg,#d64541,#a93226)}
+.play:hover{transform:translateY(-1px);filter:brightness(1.07)}
+.play:active,.chip:active,.lab:active,.dev:active{transform:scale(.97)}
+.scores div{border-radius:12px;box-shadow:0 1px 3px rgba(14,34,56,.07);min-width:64px;padding:4px 10px 5px}
+.scores div:nth-child(1) b{color:var(--acc)}.scores div:nth-child(2) b{color:var(--ok)}
+#stage{margin:0 12px;border-radius:20px;box-shadow:var(--shadow),inset 0 1px 0 #fff;
+ background:radial-gradient(circle,#cfdeef 1.1px,transparent 1.1px) 0 0/22px 22px,linear-gradient(180deg,#fdfefe,#f4f8fd)}
+.region{background:#e8f1fb;color:#31557e;padding:4px 10px;border-radius:99px;top:10px;left:12px}
+.azcol{border:1.5px dashed #bfd2e8;border-radius:18px;background:rgba(219,234,254,.20)}
+.azcol[data-az="2"]{background:rgba(237,233,254,.30)}
+.azcol[data-az="3"]{background:rgba(204,251,241,.28)}
+.azcol.down[data-az]{background:repeating-linear-gradient(45deg,rgba(192,57,43,.05) 0 10px,rgba(192,57,43,.10) 10px 20px)}
+.azcol label{top:8px}
+.azcol label::first-letter{color:var(--acc)}
+.azcol.down{background:repeating-linear-gradient(45deg,rgba(192,57,43,.05) 0 10px,rgba(192,57,43,.10) 10px 20px)}
+#links line{stroke-linecap:round;opacity:.85}
+.node{transition:transform .16s ease}
+.node .ic{background:rgba(255,255,255,.94);border:1px solid #e2ebf5;box-shadow:0 4px 14px rgba(14,34,56,.13);width:54px;height:54px;border-radius:16px;transition:all .16s ease}
+.node:hover .ic{transform:translateY(-2px) scale(1.05);box-shadow:0 10px 22px rgba(14,34,56,.18)}
+.node.sel .ic{outline:3px solid var(--acc);background:#e8f1fb}
+.node .nm{font-size:11.5px}.node .az{background:rgba(255,255,255,.85);display:inline-block;padding:1px 6px;border-radius:99px;margin-top:2px}
+#packet{box-shadow:0 0 0 5px rgba(10,125,79,.18),0 2px 8px rgba(0,0,0,.3)}
+#packet.bad{box-shadow:0 0 0 5px rgba(192,57,43,.18),0 2px 8px rgba(0,0,0,.3)}
+#predict{border-radius:18px;box-shadow:0 16px 40px rgba(14,34,56,.22);background:rgba(255,255,255,.96);backdrop-filter:blur(8px);padding:14px}
+.opt{border-radius:12px;transition:all .15s ease}.opt:hover{border-color:#9fc3e8;background:#f4f9fe;transform:translateX(2px)}
+.opt.sel{box-shadow:inset 3px 0 0 var(--acc)}
+#events{margin:10px 12px 0;border-radius:16px;box-shadow:var(--shadow)}
+#events tr{transition:background .2s}
+#palette{margin-top:10px;padding:8px 12px 10px;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);box-shadow:0 -6px 20px rgba(14,34,56,.06)}
+#cats button{transition:all .15s ease}#cats button.on{background:var(--acc);color:#fff;box-shadow:0 4px 12px rgba(11,92,173,.3)}
+#cats input:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px #d6e9fa}
+.dev{border-radius:16px;transition:all .16s ease}
+.dev:hover{transform:translateY(-2px);background:#f2f8fe;box-shadow:var(--shadow);border-color:#d6e6f5}
+.dev .ic{background:#fff;border:1px solid #e6eef7;border-radius:14px;width:46px;height:46px;box-shadow:0 3px 10px rgba(14,34,56,.08)}
+#insp .big{background:#f2f8fe;border:1px solid #e2ebf5;border-radius:18px;width:64px;height:64px;box-shadow:var(--shadow)}
+.find{border-radius:12px;border-left:4px solid var(--warn)}
+.find.high{border-left-color:var(--bad)}
+#tip{border-radius:14px;border:1px solid rgba(255,255,255,.12)}
+::-webkit-scrollbar{height:8px;width:8px}::-webkit-scrollbar-thumb{background:#c2d2e4;border-radius:99px}::-webkit-scrollbar-track{background:transparent}
+@media(max-width:900px){
+ header{padding:0 10px;gap:8px}.logo{font-size:14px;padding:5px 9px}.seg button{padding:6px 11px}.hbtn{padding:6px 9px}
+ #toolbar{flex-wrap:nowrap;overflow-x:auto;padding:8px 10px;scrollbar-width:none}
+ #toolbar>*{flex:none}.scores{margin-left:2px}.scores div{min-width:54px}
+ #stage{margin:0 8px;min-height:430px;border-radius:16px}
+ #events{margin:8px 8px 0}.node{width:74px}.node .ic{width:48px;height:48px}
+ #palette{padding:6px 8px 8px}.dev{width:72px}
+ #predict{left:8px;bottom:8px;width:calc(100% - 16px)}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.lab:hover,.dev:hover,.chip:hover,.play:hover{transform:none}}
 </style></head><body>
 <header>
  <div class="logo">◆ Azure <span>Lab</span></div>
@@ -131,7 +211,7 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
   <h4>Labs</h4><div id="labs"></div>
   <h4 style="margin-top:14px">Free build</h4><div id="presets"></div>
   <select id="saved" aria-label="Saved designs"></select>
-  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
+  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Palette badge: G = Global · R = Regional.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
  </aside>
 
  <section id="center">
@@ -169,6 +249,7 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
   <h4 style="margin-top:16px">Check</h4><div id="findings"><p>—</p></div>
  </aside>
 </main>
+<div id="tip" role="tooltip"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
 let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
@@ -181,6 +262,25 @@ const short=n=>n.replace(/^(Azure|Microsoft)\s+/,"").replace("Application Gatewa
  .replace("Virtual Machines","VM").replace("Virtual Network","VNet").replace("Virtual WAN","vWAN")
  .replace("Private Link Service","Private Link").replace("DNS Private Resolver","DNS Resolver")
  .replace("Container Apps","Container Apps").replace("SQL Database","SQL DB");
+const scopeOf=s=>s.scope||(s.az_model.startsWith("nonregional")?"global":s.depth==="playable"?"regional":"missing");
+const SCOPE={global:["🌐 Global","Nonregional — not pinned to an AZ"],
+ regional:["📍 Regional","Deployed in a region"],
+ missing:["? Scope MISSING","Not validated yet"]};
+const azLabel=s=>({"nonregional-global":"Nonregional","zone-redundant":"Zone-redundant",
+ "zone-redundant+zonal":"Zone-redundant / zonal","zonal":"Zonal · single AZ","see-source":"AZ model MISSING"})[s.az_model]||s.az_model;
+function showTip(el,id){
+ const s=svc(id);if(!s)return;const sc=scopeOf(s),tip=$("tip");
+ tip.innerHTML=`<b>${esc(s.name)}</b><p>${esc(s.purpose)}</p>
+  <span class="pill ${sc}">${SCOPE[sc][0]}</span><span class="pill">${esc(azLabel(s))}</span>
+  <p style="margin:6px 0 0;font-size:11px">${SCOPE[sc][1]}${s.depth!=="playable"?" · catalog-only":""}</p>`;
+ tip.style.display="block";
+ const r=el.getBoundingClientRect(),w=230;
+ tip.style.left=Math.min(innerWidth-w-8,Math.max(8,r.left+r.width/2-w/2))+"px";
+ const th=tip.offsetHeight;
+ tip.style.top=(r.top-th-10>8?r.top-th-10:r.bottom+10)+"px";
+}
+function hideTip(){$("tip").style.display="none"}
+addEventListener("resize",hideTip);addEventListener("scroll",hideTip,true);
 const ICONS={
  entry:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
  network:'<rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 13h.01M11 13h.01M7 9V5M12 9V5M17 9V5"/>',
@@ -240,7 +340,9 @@ function renderDevices(){
  const rows=catalog.filter(s=>inCat(s)&&(!q||s.name.toLowerCase().includes(q)));
  $("devices").innerHTML=rows.map(s=>`<button class="dev ${s.depth!=="playable"?"cat":""}" style="--c:var(--${s.role})"
    draggable="${s.depth==="playable"}" ondragstart="event.dataTransfer.setData('text/plain','${s.id}')"
-   onclick="addNode('${s.id}')" title="${esc(s.name)}${s.depth!=="playable"?" — catalog-only":""}">
+   onclick="addNode('${s.id}')" aria-label="${esc(s.name)} — ${SCOPE[scopeOf(s)][0]}. ${esc(s.purpose)}"
+   onmouseenter="showTip(this,'${s.id}')" onmouseleave="hideTip()" onfocus="showTip(this,'${s.id}')" onblur="hideTip()">
+   <span class="scope ${scopeOf(s)}">${scopeOf(s)==="global"?"G":scopeOf(s)==="regional"?"R":"?"}</span>
    <span class="ic">${icon(s)}</span><small>${esc(short(s.name))}</small></button>`).join("")
   ||'<span style="color:var(--mut);padding:14px">No match</span>';
 }
@@ -275,7 +377,7 @@ function renderCanvas(){
  st.querySelectorAll(".azcol,.node").forEach(e=>e.remove());
  [1,2,3].forEach(az=>{
   const d=document.createElement("div");
-  d.className="azcol"+(az===2&&az2down?" down":"");
+  d.className="azcol"+(az===2&&az2down?" down":"");d.dataset.az=az;
   d.style.left=`calc(${[0,2,35,68][az]}% )`;d.style.width="30%";
   d.innerHTML=`<label>AZ ${az}${az===2&&az2down?" · DOWN":""}</label>`;
   st.appendChild(d);
@@ -286,7 +388,11 @@ function renderCanvas(){
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
   d.innerHTML=`<div class="ic">${icon(s)}</div><div class="nm">${esc(short(s.name))}</div>
    <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
-  d.onpointerdown=e=>nodePointer(e,n);
+  d.tabIndex=0;d.setAttribute("role","button");
+  d.setAttribute("aria-label",`${s.name} — ${SCOPE[scopeOf(s)][0]}. ${s.purpose}`);
+  d.onmouseenter=()=>showTip(d,s.id);d.onmouseleave=hideTip;
+  d.onfocus=()=>showTip(d,s.id);d.onblur=hideTip;
+  d.onpointerdown=e=>{hideTip();nodePointer(e,n)};
   st.appendChild(d);
  });
  renderLinks();renderScores();
@@ -346,7 +452,7 @@ function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));re
 function inspect(s,n){
  $("inspBody").innerHTML=`<div class="big" style="--c:var(--${s.role})">${icon(s)}</div>
   <h3>${esc(s.name)}</h3>
-  <span class="tag">${esc(s.role)}</span><span class="tag">${esc(s.az_model)}</span>
+  <span class="tag">${SCOPE[scopeOf(s)][0]}</span><span class="tag">${esc(s.role)}</span><span class="tag">${esc(azLabel(s))}</span>
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
   <p>${esc(s.purpose)}</p>
   <p>${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>

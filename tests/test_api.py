@@ -8,6 +8,12 @@ def test_health_catalog():
     h = c.get("/health").json(); assert h["status"] == "ok" and h["playable"] >= 40
     assert c.get("/api/catalog", params={"depth":"playable"}).json()["count"] == h["playable"]
     assert c.get("/api/catalog/front-door").json()["az_model"] == "nonregional-global"
+    cat = c.get("/api/catalog").json()["services"]
+    # scope derives from validated az_model only; catalog-only stays MISSING
+    assert all(x["scope"] == ("global" if x["az_model"].startswith("nonregional") else "regional")
+               for x in cat if x["depth"] == "playable")
+    assert all(x["scope"] == "missing" for x in cat if x["depth"] != "playable")
+    assert c.get("/api/catalog/application-gateway-v2").json()["scope"] == "regional"
     assert c.get("/api/catalog/nope").status_code == 404
 def test_design_roundtrip_and_validate():
     g = {"nodes":[{"service":"virtual-machines","az":2}],"controls":{}}

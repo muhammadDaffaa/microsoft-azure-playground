@@ -74,12 +74,14 @@ CATALOG_ONLY = [
 def slug(n): return n.lower().replace("microsoft ","ms-").replace("azure ","").replace("(","").replace(")","").replace(":","").replace(" ","-")
 rows=[]
 for name,cat,role,az,domain,purpose in PLAYABLE:
+    # scope derived from validated az_model only: nonregional -> global, else regional.
     rows.append(dict(id=slug(name),name=name,category=cat,role=role,depth="playable",az_model=az,
+        scope="global" if az.startswith("nonregional") else "regional",
         az700_domain=domain,purpose=purpose,docs_url=NR if az.startswith("nonregional") else AZ,
         source_url=NR if az.startswith("nonregional") else AZ,checked_at=CHECKED,claim_status="PASS"))
 for name in CATALOG_ONLY:
     rows.append(dict(id=slug(name),name=name,category="Catalog",role="catalog",depth="catalog-only",
-        az_model="see-source",az700_domain="",purpose="Catalog row only — simulation behaviour not validated yet (MISSING).",
+        az_model="see-source",scope="missing",az700_domain="",purpose="Catalog row only — simulation behaviour not validated yet (MISSING).",
         docs_url=AZ,source_url=AZ,checked_at=CHECKED,claim_status="UNVERIFIED"))
 out=pathlib.Path(__file__).resolve().parent.parent/"app"/"catalog.json"
 out.write_text(json.dumps(rows,indent=1))
