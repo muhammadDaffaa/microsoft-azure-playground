@@ -16,6 +16,8 @@ from app.mcp_api import (ControlsInput, NodeInput, build_mcp_server,
 from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scenario
 from app.regions import REGIONS, communication, region_availability
 from app.pricing import estimate as cost_estimate
+from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
+                                 config_findings, schemas_payload)
 
 BASE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
@@ -84,6 +86,7 @@ def validate_design(nodes, controls):
         findings.append({"severity":"warn","msg":"Compute without Managed Identity control — secrets likely in config"})
     if "entry" in tiers and not controls.get("waf"):
         findings.append({"severity":"info","msg":"Entry tier without WAF control"})
+    findings += config_findings(nodes, BY_ID)
     if "ops" not in tiers:
         findings.append({"severity":"info","msg":"No ops/monitoring tier (Monitor/Network Watcher)"})
     return {"findings": findings, "checked_at": "2026-12-22"}
@@ -107,6 +110,7 @@ app = FastAPI(
 def db():
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
     c.execute("CREATE TABLE IF NOT EXISTS designs(id INTEGER PRIMARY KEY,name TEXT,graph_json TEXT,created_at REAL,updated_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,project_json TEXT,created_at REAL,updated_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS scenario_runs(id INTEGER PRIMARY KEY,scenario_id TEXT,prediction TEXT,correct INTEGER,outcome_key TEXT,weak_area TEXT,log_json TEXT,created_at REAL)")
     return c
 
@@ -115,6 +119,7 @@ def health():
     return {"status":"ok","catalog":len(CATALOG),
             "playable":sum(1 for s in CATALOG if s["depth"]=="playable"),
             "scenarios":len(SCENARIOS),"regions":len(REGIONS),"engine":"dynamic-v2",
+            "config_schemas":len(CONFIG_SCHEMAS),
             "mcp":{"endpoint":"/mcp","transport":"streamable-http",
                    "tools":12,"mode":"read-simulate-only"},
             "checked_at":"2026-12-22"}
@@ -131,6 +136,11 @@ def catalog(q: str = "", depth: str = "", category: str = ""):
 def service(sid: str):
     if sid not in BY_ID: raise HTTPException(404, "service not in catalog (MISSING)")
     return BY_ID[sid]
+
+@app.get("/api/config-schemas")
+def config_schemas():
+    """Per-resource settings (network/App Service/data/...) for the inspector."""
+    return schemas_payload(CATALOG)
 
 @app.get("/api/presets")
 def presets(): return {"presets": PRESETS}
@@ -174,6 +184,172 @@ def get_design(did: int):
     if not r: raise HTTPException(404, "design not found")
     d = dict(r); d["graph"] = json.loads(d.pop("graph_json")); return d
 
+# --- User simulation projects: design + edges + controls + regions + sim setup.
+# Stored only in this app's SQLite. Nodes must be playable catalog services so a
+# saved project always simulates; catalog-only behaviour stays MISSING.
+REGION_IDS = {r["id"] for r in REGIONS}
+# Real-world hierarchy: Management Group -> Subscription -> Resource Group ->
+# resource. Educational model only; names/IDs are the user's, never real Azure.
+DEFAULT_HIERARCHY = {
+ "management_groups":[
+  {"id":"mg-root","name":"Tenant Root Group","parent_id":None},
+  {"id":"mg-platform","name":"Platform","parent_id":"mg-root"},
+  {"id":"mg-landing-zones","name":"Landing Zones","parent_id":"mg-root"}],
+ "subscriptions":[
+  {"id":"sub-platform","name":"Platform","management_group_id":"mg-platform"},
+  {"id":"sub-production","name":"Production","management_group_id":"mg-landing-zones"}],
+ "resource_groups":[
+  {"id":"rg-hub-network","name":"rg-hub-network","subscription_id":"sub-platform"},
+  {"id":"rg-app-prod","name":"rg-app-prod","subscription_id":"sub-production"},
+  {"id":"rg-data-prod","name":"rg-data-prod","subscription_id":"sub-production"}]}
+ROLE_RG = {"entry":"rg-hub-network","network":"rg-hub-network","security":"rg-hub-network",
+           "ops":"rg-hub-network","compute":"rg-app-prod","messaging":"rg-app-prod",
+           "data":"rg-data-prod","catalog":"rg-app-prod"}
+
+def clean_hierarchy(h) -> dict:
+    h = DEFAULT_HIERARCHY if h is None else h
+    if not isinstance(h, dict): raise HTTPException(422, "hierarchy must be an object")
+    def rows(key, limit):
+        out, ids = [], set()
+        for r in h.get(key) or []:
+            if not isinstance(r, dict): raise HTTPException(422, f"{key} entries must be objects")
+            rid, name = str(r.get("id") or "").strip(), str(r.get("name") or "").strip()
+            if not rid or len(rid) > 64 or not name or len(name) > 90:
+                raise HTTPException(422, f"{key} needs id (<=64) and name (<=90)")
+            if rid in ids: raise HTTPException(422, f"duplicate {key} id {rid}")
+            ids.add(rid); out.append((rid, name, r))
+        if len(out) > limit: raise HTTPException(422, f"too many {key} (max {limit})")
+        return out, ids
+    mg_rows, mg_ids = rows("management_groups", 20)
+    mgs = []
+    for rid, name, r in mg_rows:
+        parent = r.get("parent_id") or None
+        if parent is not None and str(parent) not in mg_ids:
+            raise HTTPException(422, f"management group {rid} parent MISSING")
+        mgs.append({"id": rid, "name": name, "parent_id": str(parent) if parent else None})
+    parent_of = {m["id"]: m["parent_id"] for m in mgs}
+    for m in mgs:  # cycle check
+        seen, cur = set(), m["id"]
+        while cur:
+            if cur in seen: raise HTTPException(422, "management group cycle")
+            seen.add(cur); cur = parent_of.get(cur)
+    sub_rows, _ = rows("subscriptions", 20)
+    subs = []
+    for rid, name, r in sub_rows:
+        if str(r.get("management_group_id") or "") not in mg_ids:
+            raise HTTPException(422, f"subscription {rid} management group MISSING")
+        subs.append({"id": rid, "name": name,
+                     "management_group_id": str(r["management_group_id"])})
+    rg_rows, _ = rows("resource_groups", 50)
+    sub_ids = {s["id"] for s in subs}; rgs = []
+    for rid, name, r in rg_rows:
+        if str(r.get("subscription_id") or "") not in sub_ids:
+            raise HTTPException(422, f"resource group {rid} subscription MISSING")
+        rgs.append({"id": rid, "name": name, "subscription_id": str(r["subscription_id"])})
+    if not rgs: raise HTTPException(422, "hierarchy needs at least one resource group")
+    return {"management_groups": mgs, "subscriptions": subs, "resource_groups": rgs}
+
+class Project(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    nodes: list[dict] = Field(default_factory=list, max_length=100)
+    edges: list[list] = Field(default_factory=list, max_length=400)
+    controls: dict = {}
+    region_a: str = "indonesiacentral"; region_b: str = "southeastasia"
+    down_zones: list[int] = Field(default_factory=list, max_length=3)
+    attack: str | None = None
+    hierarchy: dict | None = None
+
+def clean_project(p: Project) -> dict:
+    if p.region_a not in REGION_IDS or p.region_b not in REGION_IDS:
+        raise HTTPException(422, "unknown region (MISSING in snapshot)")
+    if p.attack is not None and p.attack not in ATTACKS:
+        raise HTTPException(422, "unknown attack")
+    hierarchy = clean_hierarchy(p.hierarchy)
+    rg_ids = {r["id"] for r in hierarchy["resource_groups"]}
+    nodes, ids = [], set()
+    for i, n in enumerate(p.nodes):
+        svc = BY_ID.get(n.get("service"))
+        if not svc: raise HTTPException(422, f"unknown service {n.get('service')}")
+        if svc["depth"] != "playable":
+            raise HTTPException(422, f"{svc['name']} is catalog-only — behaviour MISSING, cannot simulate")
+        az = n.get("az", 1)
+        if az not in (0, 1, 2, 3): raise HTTPException(422, "az must be 0-3")
+        nid = str(n.get("id") or f"n{i+1}")
+        if nid in ids: raise HTTPException(422, f"duplicate node id {nid}")
+        ids.add(nid)
+        rname = str(n.get("name") or svc["name"]).strip()
+        if not rname or len(rname) > 80:
+            raise HTTPException(422, "resource name must be 1-80 chars")
+        rg = str(n.get("resource_group_id") or ROLE_RG.get(svc["role"], ""))
+        if rg not in rg_ids: rg = hierarchy["resource_groups"][0]["id"]
+        if n.get("resource_group_id") and str(n["resource_group_id"]) not in rg_ids:
+            raise HTTPException(422, f"resource group {n['resource_group_id']} MISSING in hierarchy")
+        node = {"id": nid, "service": svc["id"], "az": az,
+                "name": rname, "resource_group_id": rg}
+        for k in ("x", "y"):
+            if isinstance(n.get(k), (int, float)): node[k] = max(0.0, min(100.0, float(n[k])))
+        nodes.append(node)
+    edges = []
+    for e in p.edges:
+        if len(e) != 2 or str(e[0]) not in ids or str(e[1]) not in ids or str(e[0]) == str(e[1]):
+            raise HTTPException(422, "edge must connect two project nodes")
+        edges.append([str(e[0]), str(e[1])])
+    return {"name": p.name.strip(), "nodes": nodes, "edges": edges,
+            "controls": {k: bool(v) for k, v in p.controls.items() if k in CONTROLS},
+            "region_a": p.region_a, "region_b": p.region_b,
+            "down_zones": sorted({z for z in p.down_zones if z in (1, 2, 3)}),
+            "attack": p.attack, "hierarchy": hierarchy}
+
+@app.post("/api/projects", status_code=201)
+def create_project(p: Project):
+    proj, now = clean_project(p), time.time()
+    with db() as c:
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at) VALUES(?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now))
+        return {"id": cur.lastrowid, **proj}
+
+@app.get("/api/projects")
+def list_projects():
+    with db() as c:
+        return {"projects": [dict(r) for r in c.execute(
+            "SELECT id,name,created_at,updated_at FROM projects ORDER BY updated_at DESC LIMIT 100")]}
+
+@app.get("/api/projects/{pid}")
+def get_project(pid: int):
+    with db() as c:
+        r = c.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+    if not r: raise HTTPException(404, "project not found")
+    proj = json.loads(r["project_json"])
+    proj.setdefault("hierarchy", DEFAULT_HIERARCHY)  # pre-hierarchy projects
+    return {"id": r["id"], **proj,
+            "created_at": r["created_at"], "updated_at": r["updated_at"]}
+
+@app.put("/api/projects/{pid}")
+def update_project(pid: int, p: Project):
+    proj = clean_project(p)
+    with db() as c:
+        cur = c.execute("UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=?",
+                        (proj["name"], json.dumps(proj), time.time(), pid))
+        if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"id": pid, **proj}
+
+@app.post("/api/projects/{pid}/duplicate", status_code=201)
+def duplicate_project(pid: int):
+    src = get_project(pid); now = time.time()
+    proj = {k: src[k] for k in ("nodes","edges","controls","region_a","region_b","down_zones","attack","hierarchy")}
+    proj["name"] = (src["name"] + " copy")[:120]
+    with db() as c:
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at) VALUES(?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now))
+        return {"id": cur.lastrowid, **proj}
+
+@app.delete("/api/projects/{pid}")
+def delete_project(pid: int):
+    with db() as c:
+        cur = c.execute("DELETE FROM projects WHERE id=?", (pid,))
+        if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"deleted": pid}
+
 class Graph(BaseModel):
     nodes: list[NodeInput] = Field(max_length=100)
     controls: ControlsInput = ControlsInput()
@@ -198,6 +374,7 @@ def components():
         {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; LAN/Tailscale only, no Azure credentials"},
         {"id":"world","name":"World regions","role":"60 public regions, availability category model, multi-region communication paths"},
         {"id":"mcp","name":"MCP server (/mcp)","role":"Streamable HTTP tools/resources/prompts for agents; read/simulate only, Host/Origin allowlist"},
+        {"id":"resource-config","name":"Per-resource config","role":"Inspector settings per node (VNet CIDR, App Service plan/network/identity, WAF mode, data public access...); config overrides global controls in simulation"},
     ],"controls":CONTROLS,"attacks":{k:v["label"] for k,v in ATTACKS.items()}}
 
 @app.get("/api/scenarios")

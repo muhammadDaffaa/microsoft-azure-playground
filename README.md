@@ -60,10 +60,10 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 5. **Control toggles** — WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup.
 6. **Event log + text twin** — numbered steps from the same log (accessibility/shareable).
 7. **Predict → reveal → debrief** — grading vs simulated outcome, quiz, teach-back, weak-area tag.
-8. **SQLite persistence** — saved designs + scenario runs (`/api/runs`).
+8. **SQLite persistence** — user simulation projects (`/api/projects`: nodes+edges+controls+regions+sim setup, duplicate/export/import JSON) + saved designs + scenario runs (`/api/runs`). Drag device from palette into an AZ (touch+mouse), drag node to 🗑 to detach (undo toast).
 
 Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`.
-API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/validate` `/api/runs`.
+API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
 Phase 2: Retail Prices estimate + cache, WAF rubric, PNG/Markdown export, catalog to 200+. Pricing currently MISSING by design.
 GitHub: private repo `muhammadDaffaa/azure-playground`; CI (`.github/workflows/ci.yml`)

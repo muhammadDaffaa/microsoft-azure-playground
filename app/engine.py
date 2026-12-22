@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import copy
 
+from app.resource_config import clean_config, effective as effective_config
+
 TIER_ORDER = ["entry", "security", "network", "compute", "messaging", "data", "ops"]
 REQUIRED_TIERS = ("entry", "compute", "data")
 
@@ -77,6 +79,7 @@ def normalize_state(nodes, controls=None, down_zones=(), seed=42):
             "service": n.get("service"),
             "az": _zone_of(n),
             "tier": n.get("tier"),
+            "config": clean_config(n.get("service"), n.get("config") or {}),
         })
     ctl = {k: bool((controls or {}).get(k, False)) for k in CONTROLS}
     if not controls or "private_dns_linked" not in controls:
@@ -91,6 +94,11 @@ def node_status(node, svc, down_zones):
         return "unknown"
     if node["az"] == 0 or node["az"] not in down_zones:
         return "up"
+    zr = (node.get("config") or {}).get("zone_redundant")
+    if zr == "Enabled":
+        return "degraded"
+    if zr == "Disabled":
+        return "down"
     model = svc.get("az_model", "")
     if model == "zone-redundant":
         return "degraded"  # replicated across zones; survives one zone loss
@@ -105,6 +113,8 @@ def enrich(state, catalog):
                       "name": svc["name"] if svc else f"Unknown ({n['service']})",
                       "tier": n.get("tier") or (svc["role"] if svc else "unknown"),
                       "az_model": svc["az_model"] if svc else "MISSING",
+                      "config": n.get("config") or {},
+                      "effective_config": effective_config(n["service"], n.get("config")),
                       "status": node_status(n, svc, state["down_zones"])})
     return nodes
 
@@ -146,6 +156,19 @@ def simulate_flow(state, catalog):
                               "is not linked to the querying VNet, so the private path is missed.",
                               candidates[0], "broken", "private-dns-link"))
             continue
+        if tier == "compute" and candidates and all(
+                (c.get("config") or {}).get("public_network_access") == "Disabled"
+                and not (c.get("config") or {}).get("vnet_integration")
+                and c["service"] in ("app-service", "functions")
+                for c in candidates):
+            step += 1
+            broken.append(tier)
+            log.append(_entry(step, "broken",
+                              "Compute public network access is Disabled with no VNet "
+                              "integration / private path configured — app unreachable "
+                              "in this model.", candidates[0], "broken",
+                              "public-access-disabled"))
+            continue
         if candidates:
             # Prefer a fully-up node, then lowest AZ: deterministic.
             node = sorted(candidates, key=lambda x: (x["status"] != "up", x["az"], x["id"]))[0]
@@ -173,6 +196,53 @@ def simulate_flow(state, catalog):
     return log, outcome
 
 
+def _attack_blocked(state, nodes, path, attack_id):
+    """Per-resource config wins over the global control chip when set.
+
+    Raw config only (non-default values), so unconfigured designs keep the
+    exact global-control behaviour scenarios were graded with.
+    """
+    ctl = state["controls"]
+    def cfg(node):
+        return node.get("config") or {}
+    if attack_id == "sqli":
+        mode = cfg(path[0]).get("waf_mode")
+        if mode == "Prevention":
+            return True
+        if mode in ("Off", "Detection"):
+            return False
+        return bool(ctl.get("waf"))
+    if attack_id == "ddos":
+        if any(n["service"] == "ddos-protection" for n in nodes):
+            return True
+        if any(cfg(n).get("ddos_protection_plan") for n in nodes):
+            return True
+        return bool(ctl.get("ddos"))
+    if attack_id == "credential":
+        ident = cfg(path[0]).get("managed_identity")
+        if ident in ("System-assigned", "User-assigned"):
+            return True
+        if ident == "Off":
+            return False
+        return bool(ctl.get("managed_identity"))
+    if attack_id == "exfil":
+        access = cfg(path[0]).get("public_network_access")
+        if access == "Disabled":
+            return True
+        if access == "Enabled":
+            return False
+        return bool(ctl.get("private_endpoint"))
+    if attack_id == "ransomware":
+        if cfg(path[-1]).get("soft_delete"):
+            return True
+        if any(n["service"] == "backup" and
+               (cfg(n).get("soft_delete") or cfg(n).get("immutability"))
+               for n in nodes):
+            return True
+        return bool(ctl.get("backup"))
+    return bool(ctl.get(ATTACKS[attack_id]["control"]))
+
+
 def simulate_attack(state, catalog, attack_id):
     """Educational attack path vs controls. Returns (log, outcome)."""
     atk = ATTACKS.get(attack_id)
@@ -190,7 +260,7 @@ def simulate_attack(state, catalog, attack_id):
                           None, "no-target", "attack-outcome"))
         return log, {"kind": "attack", "attack": attack_id, "blocked": False,
                      "impact": False, "blast_radius_tiers": 0}
-    block_at = atk["block_at"] if state["controls"].get(atk["control"]) else -1
+    block_at = atk["block_at"] if _attack_blocked(state, nodes, path, attack_id) else -1
     blocked = False
     for i, node in enumerate(path):
         step += 1
@@ -240,6 +310,16 @@ def apply_injects(state, injects):
     return state, log, attacks
 
 
+def _node_hardened(node):
+    c = node.get("config") or {}
+    return bool(
+        c.get("waf_mode") == "Prevention"
+        or c.get("public_network_access") == "Disabled"
+        or c.get("managed_identity") in ("System-assigned", "User-assigned")
+        or c.get("private_cluster") or c.get("purge_protection")
+        or c.get("threat_intel_mode") == "Deny")
+
+
 def scores(state, catalog):
     nodes = enrich(state, catalog)
     live = _live_by_tier(nodes)
@@ -249,7 +329,9 @@ def scores(state, catalog):
         azs = {n["az"] for n in items if n["az"]}
         redundant = any(n["az_model"] == "zone-redundant" or n["az"] == 0 for n in items)
         resilience += 34 if (len(azs) >= 2 or redundant) else 15 if items else 0
-    security = round(100 * sum(state["controls"].values()) / len(CONTROLS))
+    hardened = sum(1 for n in nodes if _node_hardened(n))
+    security = round(100 * min(1.0, (sum(state["controls"].values())
+                                      + min(hardened, 2)) / (len(CONTROLS) + 2)))
     return {"resilience": min(100, resilience), "security": security, "nodes": len(nodes)}
 
 

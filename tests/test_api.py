@@ -37,3 +37,56 @@ def test_scenarios_components_runs():
     lz = c.get("/api/scenarios/azure-landing-zone").json()
     assert lz["title"] == "Azure Landing Zone" and "correct" not in lz["decisions"][0]
     assert any(p["id"] == "landing-zone" for p in c.get("/api/presets").json()["presets"])
+def test_projects_crud_and_validation():
+    p = {"name":"My sim","nodes":[{"id":"a","service":"front-door","az":0,"x":50,"y":9},
+                                  {"id":"b","service":"app-service","az":1,"x":17,"y":60}],
+         "edges":[["a","b"]],"controls":{"waf":True},"region_a":"southeastasia",
+         "region_b":"indonesiacentral","down_zones":[2],"attack":"sqli"}
+    made = c.post("/api/projects", json=p); assert made.status_code == 201
+    pid = made.json()["id"]
+    got = c.get(f"/api/projects/{pid}").json()
+    assert got["edges"] == [["a","b"]] and got["region_a"] == "southeastasia" and got["attack"] == "sqli"
+    assert any(x["id"] == pid for x in c.get("/api/projects").json()["projects"])
+    p["name"] = "My sim v2"
+    assert c.put(f"/api/projects/{pid}", json=p).json()["name"] == "My sim v2"
+    dup = c.post(f"/api/projects/{pid}/duplicate"); assert dup.status_code == 201
+    assert dup.json()["name"].endswith("copy") and dup.json()["nodes"] == got["nodes"]
+    # catalog-only / unknown / bad edge / bad region cannot become a simulation
+    bad = dict(p, nodes=[{"id":"x","service":"nope","az":1}], edges=[])
+    assert c.post("/api/projects", json=bad).status_code == 422
+    cat_only = next(s["id"] for s in c.get("/api/catalog").json()["services"] if s["depth"] != "playable")
+    bad = dict(p, nodes=[{"id":"x","service":cat_only,"az":1}], edges=[])
+    assert c.post("/api/projects", json=bad).status_code == 422
+    assert c.post("/api/projects", json=dict(p, edges=[["a","zzz"]])).status_code == 422
+    assert c.post("/api/projects", json=dict(p, region_a="moon")).status_code == 422
+    assert c.delete(f"/api/projects/{dup.json()['id']}").json()["deleted"] == dup.json()["id"]
+    assert c.get(f"/api/projects/{dup.json()['id']}").status_code == 404
+    # default hierarchy: MG -> Subscription -> RG, node rename + RG assignment
+    assert got["hierarchy"]["management_groups"][0]["name"] == "Tenant Root Group"
+    assert got["nodes"][1]["resource_group_id"] == "rg-app-prod"  # compute role default
+def test_project_hierarchy_rename_roundtrip():
+    hier = {"management_groups":[{"id":"mg1","name":"Contoso","parent_id":None},
+                                 {"id":"mg2","name":"Landing Zones","parent_id":"mg1"}],
+            "subscriptions":[{"id":"sub1","name":"Prod MY","management_group_id":"mg2"}],
+            "resource_groups":[{"id":"rg1","name":"rg-web-my","subscription_id":"sub1"}]}
+    p = {"name":"Real world","hierarchy":hier,
+         "nodes":[{"id":"a","service":"application-gateway-v2","az":1,
+                   "name":"appgw-prod-my-01","resource_group_id":"rg1"}],
+         "edges":[],"controls":{},"region_a":"southeastasia","region_b":"indonesiacentral"}
+    made = c.post("/api/projects", json=p); assert made.status_code == 201, made.text
+    got = c.get(f"/api/projects/{made.json()['id']}").json()
+    assert got["hierarchy"] == hier
+    assert got["nodes"][0]["name"] == "appgw-prod-my-01"
+    assert got["nodes"][0]["resource_group_id"] == "rg1"
+    dup = c.post(f"/api/projects/{made.json()['id']}/duplicate").json()
+    assert dup["hierarchy"] == hier and dup["nodes"][0]["name"] == "appgw-prod-my-01"
+    # broken references / cycle / blank rename cannot save
+    bad = dict(p, nodes=[dict(p["nodes"][0], resource_group_id="rg-nope")])
+    assert c.post("/api/projects", json=bad).status_code == 422
+    bad = dict(p, nodes=[dict(p["nodes"][0], name="  ")])
+    assert c.post("/api/projects", json=bad).status_code == 422
+    cyc = {"management_groups":[{"id":"a","name":"A","parent_id":"b"},
+                                {"id":"b","name":"B","parent_id":"a"}],
+           "subscriptions":[{"id":"s","name":"S","management_group_id":"a"}],
+           "resource_groups":[{"id":"r","name":"R","subscription_id":"s"}]}
+    assert c.post("/api/projects", json=dict(p, hierarchy=cyc)).status_code == 422

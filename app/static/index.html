@@ -221,6 +221,35 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 .wire span{background:#e8f1fb;border-radius:99px;padding:6px 10px}
 .wfacts{color:var(--mut);font-size:12px;line-height:1.55;margin-top:10px}
 @media(max-width:700px){.comm{grid-template-columns:1fr}.wire{min-width:0}#world{padding:8px;inset:54px 0 0}}
+.azcol.hot{border-color:var(--acc);background:rgba(11,92,173,.14)!important}
+#stage.dragover{outline:3px solid var(--acc);outline-offset:-3px}
+.node.dragging{z-index:6;cursor:grabbing}.node.dragging .ic{transform:scale(1.14);box-shadow:0 16px 32px rgba(14,34,56,.3);outline:3px solid var(--acc)}
+#ghost{position:fixed;z-index:60;width:64px;text-align:center;pointer-events:none;transform:translate(-50%,-60%);display:none;filter:drop-shadow(0 10px 18px rgba(14,34,56,.35))}
+#ghost img{width:52px;height:52px;object-fit:contain}#ghost small{display:block;font-size:10px;font-weight:800;color:var(--ink);text-shadow:0 1px 0 #fff,0 0 6px #fff}
+#trash{position:absolute;right:12px;bottom:12px;z-index:5;display:none;background:#fdecea;border:2px dashed var(--bad);color:var(--bad);
+ border-radius:16px;padding:14px 18px;font-weight:800;font-size:13px}
+#trash.hot{background:var(--bad);color:#fff}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:70;background:#0e2238;color:#fff;border-radius:99px;
+ padding:9px 10px 9px 18px;display:none;gap:12px;align-items:center;box-shadow:0 14px 36px rgba(10,29,51,.4);font-size:13px;max-width:92vw}
+#toast button{background:#fff;color:#0e2238;border:0;border-radius:99px;padding:6px 14px;font-weight:800;min-height:34px}
+.pbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.pbtns button{border:1px solid var(--line);background:#fff;border-radius:10px;min-height:38px;font-size:12.5px;font-weight:700}
+.pbtns button:hover{border-color:#9fc3e8;background:#f4f9fe}
+#projName{font-size:12px;color:var(--mut);margin-top:6px;min-height:16px}
+/* hierarchy tree */
+#hier{font-size:12px;line-height:1.35}
+.hrow{display:flex;align-items:center;gap:4px;padding:2px 0;min-height:26px}
+.hrow .hn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.hrow .hc{color:var(--mut);font-size:10.5px}
+.hrow button{border:0;background:transparent;cursor:pointer;font-size:11px;padding:3px 4px;border-radius:6px;min-height:24px}
+.hrow button:hover{background:#eaf2fb}
+.hadd{display:flex;gap:4px;margin-top:5px}
+.hadd button{flex:1;border:1px dashed var(--line);background:#fff;border-radius:8px;min-height:30px;font-size:11px;font-weight:700}
+.crumb{font-size:11px;color:var(--mut);background:#f4f9fe;border:1px solid var(--line);border-radius:8px;padding:5px 7px;margin:6px 0;word-break:break-word}
+#inspBody input[type=text],#inspBody select{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;
+ padding:7px 8px;font:inherit;font-size:13px;margin:2px 0 6px;background:#fff}
+#inspBody label.fl{font-size:10.5px;font-weight:800;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
+.node .svc{font-size:9px;color:var(--mut);line-height:1.1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.lab:hover,.dev:hover,.chip:hover,.play:hover{transform:none}}
 </style></head><body>
 <header>
@@ -228,7 +257,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <div class="hsub" id="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
  <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
- <button class="hbtn" onclick="saveDesign()">Save</button>
+ <button class="hbtn" onclick="saveProject()">Save project</button>
  <span title="Pi"><span class="dot"></span></span>
 </header>
 <div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Azure Lab… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
@@ -236,8 +265,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <aside id="rail">
   <h4>Labs</h4><div id="labs"></div>
   <h4 style="margin-top:14px">Free build</h4><div id="presets"></div>
-  <select id="saved" aria-label="Saved designs"></select>
-  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Palette badge: G = Global · R = Regional.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
+  <h4 style="margin-top:14px">My projects</h4>
+  <select id="projects" aria-label="My simulation projects" onchange="openProject(this.value)"></select>
+  <div id="projName">Unsaved design</div>
+  <div class="pbtns">
+   <button onclick="newProject()">＋ New</button><button onclick="saveProject()">💾 Save</button>
+   <button onclick="saveProjectAs()">Save as…</button><button onclick="duplicateProject()">Duplicate</button>
+   <button onclick="exportProject()">⬇ Export</button><button onclick="$('importFile').click()">⬆ Import</button>
+   <button onclick="deleteProject()" style="color:var(--bad)">🗑 Delete</button><button onclick="runFlow()">▶ Simulate</button>
+  </div>
+  <h4 style="margin-top:14px">Hierarchy</h4>
+  <div id="hier" aria-label="Management group subscription resource group hierarchy"></div>
+  <div class="hadd">
+   <button onclick="addHier('mg')" title="Add management group">＋ MG</button>
+   <button onclick="addHier('sub')" title="Add subscription">＋ Sub</button>
+   <button onclick="addHier('rg')" title="Add resource group">＋ RG</button>
+  </div>
+  <input type="file" id="importFile" accept="application/json,.json" hidden onchange="importProject(this)">
+  <select id="saved" aria-label="Saved designs" style="display:none"></select>
+  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Drag device in · drag node to 🗑 to detach.<br>Palette badge: G = Global · R = Regional.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
  </aside>
 
  <section id="center">
@@ -258,7 +304,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
   <div id="stage">
    <div class="region" id="regionLabel">INDONESIA CENTRAL · 3 AZ</div>
    <svg id="links"></svg><div id="packet"></div>
-   <div id="predict"></div>
+   <div id="predict"></div><div id="trash">🗑 Drop to detach</div>
   </div>
 
   <div id="scrubrow"><button onclick="stepTo(curStep-1)">◀</button>
@@ -277,13 +323,77 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  </aside>
 </main>
 <div id="world" role="dialog" aria-label="World regions"><div id="worldCard"></div></div>
-<div id="tip" role="tooltip"></div>
+<div id="tip" role="tooltip"></div><div id="ghost"></div><div id="toast"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
 let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
 let regions=[],regionA='indonesiacentral',regionB='southeastasia',availMap={},comm=null;
 const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
 const CL={waf:"WAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
+/* Management Group -> Subscription -> Resource Group -> resource (real-world model) */
+const defaultHierarchy=()=>JSON.parse(JSON.stringify({
+ management_groups:[{id:"mg-root",name:"Tenant Root Group",parent_id:null},
+  {id:"mg-platform",name:"Platform",parent_id:"mg-root"},
+  {id:"mg-landing-zones",name:"Landing Zones",parent_id:"mg-root"}],
+ subscriptions:[{id:"sub-platform",name:"Platform",management_group_id:"mg-platform"},
+  {id:"sub-production",name:"Production",management_group_id:"mg-landing-zones"}],
+ resource_groups:[{id:"rg-hub-network",name:"rg-hub-network",subscription_id:"sub-platform"},
+  {id:"rg-app-prod",name:"rg-app-prod",subscription_id:"sub-production"},
+  {id:"rg-data-prod",name:"rg-data-prod",subscription_id:"sub-production"}]}));
+let hierarchy=defaultHierarchy();
+const ROLE_RG={entry:"rg-hub-network",network:"rg-hub-network",security:"rg-hub-network",
+ ops:"rg-hub-network",compute:"rg-app-prod",messaging:"rg-app-prod",data:"rg-data-prod"};
+const rgOf=n=>hierarchy.resource_groups.find(r=>r.id===n.resource_group_id);
+const subOfRg=rg=>rg&&hierarchy.subscriptions.find(s=>s.id===rg.subscription_id);
+const mgChain=sub=>{const out=[];let cur=sub&&hierarchy.management_groups.find(m=>m.id===sub.management_group_id);
+ while(cur){out.unshift(cur);cur=hierarchy.management_groups.find(m=>m.id===cur.parent_id)}return out};
+const crumbOf=n=>{const rg=rgOf(n),sub=subOfRg(rg);
+ return [...mgChain(sub).map(m=>m.name),sub?sub.name:"?",rg?rg.name:"?"].join(" › ")};
+const nodeName=n=>n.name||short(svc(n.service).name);
+function ensureNodeScope(n){const s=svc(n.service);
+ if(!n.name)n.name=short(s.name);
+ if(!rgOf(n))n.resource_group_id=hierarchy.resource_groups.some(r=>r.id===ROLE_RG[s.role])
+  ?ROLE_RG[s.role]:hierarchy.resource_groups[0].id;
+ return n}
+function renderHierarchy(){
+ const el=$("hier");if(!el)return;
+ const count=rgid=>nodes.filter(n=>n.resource_group_id===rgid).length;
+ const row=(depth,icon,item,kind,extra="")=>`<div class="hrow" style="padding-left:${depth*13}px">
+  <span>${icon}</span><span class="hn" title="${esc(item.name)}">${esc(item.name)}</span>${extra}
+  <button onclick="renameHier('${kind}','${item.id}')" aria-label="Rename ${esc(item.name)}" title="Rename">✏️</button></div>`;
+ const mgHtml=(parentId,depth)=>hierarchy.management_groups.filter(m=>(m.parent_id||null)===parentId)
+  .map(m=>row(depth,"🏢",m,"mg")
+   +hierarchy.subscriptions.filter(s=>s.management_group_id===m.id).map(s=>
+     row(depth+1,"🔑",s,"sub")
+     +hierarchy.resource_groups.filter(r=>r.subscription_id===s.id).map(r=>
+       row(depth+2,"📦",r,"rg",`<span class="hc">${count(r.id)}</span>`)).join("")).join("")
+   +mgHtml(m.id,depth+1)).join("");
+ el.innerHTML=mgHtml(null,0)||"<p>—</p>";
+}
+function renameHier(kind,id){
+ const list={mg:"management_groups",sub:"subscriptions",rg:"resource_groups"}[kind];
+ const item=hierarchy[list].find(x=>x.id===id);if(!item)return;
+ const name=prompt("Rename",item.name);if(!name||!name.trim())return;
+ item.name=name.trim().slice(0,90);renderHierarchy();
+ const n=nodes.find(x=>String(x.uid)===String(sel));if(n)inspect(svc(n.service),n);
+ toast("Renamed: "+item.name);
+}
+function addHier(kind){
+ const stamp=Date.now().toString(36);
+ if(kind==="mg"){const name=prompt("Management group name","Workloads");if(!name)return;
+  hierarchy.management_groups.push({id:"mg-"+stamp,name:name.trim().slice(0,90),parent_id:"mg-root"})}
+ else if(kind==="sub"){const name=prompt("Subscription name","Non-Production");if(!name)return;
+  hierarchy.subscriptions.push({id:"sub-"+stamp,name:name.trim().slice(0,90),
+   management_group_id:hierarchy.management_groups.at(-1).id})}
+ else{const name=prompt("Resource group name","rg-new");if(!name)return;
+  hierarchy.resource_groups.push({id:"rg-"+stamp,name:name.trim().slice(0,90),
+   subscription_id:hierarchy.subscriptions.at(-1).id})}
+ renderHierarchy();toast("Added — Save project to keep it");
+}
+function renameNode(u,val){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ n.name=(val||"").trim().slice(0,80)||short(svc(n.service).name);renderCanvas();inspect(svc(n.service),n)}
+function setNodeRg(u,rgid){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ n.resource_group_id=rgid;renderHierarchy();inspect(svc(n.service),n);toast("Moved to "+(rgOf(n)||{}).name)}
 const $=id=>document.getElementById(id);
 const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const svc=id=>catalog.find(s=>s.id===id);
@@ -333,7 +443,7 @@ async function init(){
  const presets=(await (await fetch("/api/presets")).json()).presets;
  window._presets=presets;
  $("presets").innerHTML=presets.map(p=>`<button class="preset" onclick="loadPreset('${p.id}')">▸ ${esc(p.name.replace(" (AZ-700)",""))}</button>`).join("");
- renderCats();renderDevices();renderControls();refreshSaved();loadLabs();
+ renderCats();renderDevices();renderControls();renderHierarchy();refreshSaved();refreshProjects();loadLabs();
  loadPreset("web-3tier");
 }
 async function loadLabs(){
@@ -371,8 +481,7 @@ function renderDevices(){
  const q=($("q")?.value||"").toLowerCase();
  const rows=catalog.filter(s=>inCat(s)&&(!q||s.name.toLowerCase().includes(q)));
  $("devices").innerHTML=rows.map(s=>`<button class="dev ${s.depth!=="playable"?"cat":""}" style="--c:var(--${s.role})"
-   draggable="${s.depth==="playable"}" ondragstart="event.dataTransfer.setData('text/plain','${s.id}')"
-   onclick="addNode('${s.id}')" aria-label="${esc(s.name)} — ${SCOPE[scopeOf(s)][0]}. ${esc(s.purpose)}"
+   onclick="if(!window._dragged)addNode('${s.id}')" onpointerdown="palettePointer(event,'${s.id}')" aria-label="${esc(s.name)} — ${SCOPE[scopeOf(s)][0]}. ${esc(s.purpose)}"
    onmouseenter="showTip(this,'${s.id}')" onmouseleave="hideTip()" onfocus="showTip(this,'${s.id}')" onblur="hideTip()">
    <span class="avail ${availMap[s.id]?.status||"missing"}" title="${esc(availMap[s.id]?.label||"")}">${({global:"🌐",available:"✓",demand:"◐",check:"◐",missing:"?"})[availMap[s.id]?.status||"missing"]}</span>
    <span class="scope ${scopeOf(s)}">${scopeOf(s)==="global"?"G":scopeOf(s)==="regional"?"R":"?"}</span>
@@ -420,16 +529,18 @@ function renderCanvas(){
   const s=svc(n.service),d=document.createElement("div");
   d.className="node"+(String(sel)===String(n.uid)?" sel":"")+((az2down&&n.az===2)?" off":"");
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
-  d.innerHTML=`<div class="ic">${icon(s)}</div><div class="nm">${esc(short(s.name))}</div>
+  ensureNodeScope(n);
+  d.innerHTML=`<div class="ic">${icon(s)}</div><div class="nm">${esc(nodeName(n))}</div>
+   ${nodeName(n)!==short(s.name)?`<div class="svc">${esc(short(s.name))}</div>`:""}
    <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
   d.tabIndex=0;d.setAttribute("role","button");
-  d.setAttribute("aria-label",`${s.name} — ${SCOPE[scopeOf(s)][0]}. ${s.purpose}`);
+  d.setAttribute("aria-label",`${nodeName(n)} (${s.name}) — ${crumbOf(n)}. ${SCOPE[scopeOf(s)][0]}. ${s.purpose}`);
   d.onmouseenter=()=>showTip(d,s.id);d.onmouseleave=hideTip;
   d.onfocus=()=>showTip(d,s.id);d.onblur=hideTip;
   d.onpointerdown=e=>{hideTip();nodePointer(e,n)};
   st.appendChild(d);
  });
- renderLinks();renderScores();
+ renderLinks();renderScores();renderHierarchy();
 }
 function renderLinks(hotPair){
  const svg=$("links"),st=$("stage");
@@ -443,6 +554,45 @@ function renderLinks(hotPair){
  }).join("");
 }
 addEventListener("resize",()=>renderLinks());
+let undoState=null,toastTimer=null;
+function toast(msg,undo){
+ const t=$("toast");t.innerHTML=esc(msg)+(undo?' <button onclick="doUndo()">Undo</button>':"");
+ t.style.display="flex";clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>t.style.display="none",undo?6000:2600);
+}
+function doUndo(){if(!undoState)return;nodes=undoState.nodes;edges=undoState.edges;undoState=null;
+ $("toast").style.display="none";renderCanvas();validate()}
+function detachNode(n){
+ undoState={nodes:JSON.parse(JSON.stringify(nodes)),edges:JSON.parse(JSON.stringify(edges))};
+ nodes=nodes.filter(x=>String(x.uid)!==String(n.uid));
+ edges=edges.filter(([a,b])=>String(a)!==String(n.uid)&&String(b)!==String(n.uid));
+ sel=null;renderCanvas();validate();toast(short(svc(n.service).name)+" detached",true);
+}
+function palettePointer(e,id){
+ const s=svc(id);if(s.depth!=="playable")return;
+ const x0=e.clientX,y0=e.clientY,ghost=$("ghost");let drag=false;
+ const move=ev=>{
+  if(!drag&&Math.hypot(ev.clientX-x0,ev.clientY-y0)<9)return;
+  drag=true;window._dragged=true;hideTip();
+  ghost.innerHTML=`${icon(s)}<small>${esc(short(s.name))}</small>`;ghost.style.display="block";
+  ghost.style.left=ev.clientX+"px";ghost.style.top=ev.clientY+"px";
+  const r=$("stage").getBoundingClientRect(),over=ev.clientX>r.left&&ev.clientX<r.right&&ev.clientY>r.top&&ev.clientY<r.bottom;
+  $("stage").classList.toggle("dragover",over);
+  document.querySelectorAll(".azcol").forEach(c=>c.classList.toggle("hot",
+   over&&s.az_model.startsWith("nonregional")===false&&
+   +c.dataset.az===( (ev.clientX-r.left)/r.width*100<34?1:(ev.clientX-r.left)/r.width*100<67?2:3)));
+ };
+ const up=ev=>{
+  removeEventListener("pointermove",move);removeEventListener("pointerup",up);
+  ghost.style.display="none";$("stage").classList.remove("dragover");
+  document.querySelectorAll(".azcol").forEach(c=>c.classList.remove("hot"));
+  if(drag){const r=$("stage").getBoundingClientRect();
+   if(ev.clientX>r.left&&ev.clientX<r.right&&ev.clientY>r.top&&ev.clientY<r.bottom)
+    addNode(id,(ev.clientX-r.left)/r.width*100,(ev.clientY-r.top)/r.height*100);
+   setTimeout(()=>window._dragged=false,50);}
+ };
+ addEventListener("pointermove",move);addEventListener("pointerup",up);
+}
 function nodePointer(e,n){
  e.preventDefault();
  if(linkMode){
@@ -454,15 +604,28 @@ function nodePointer(e,n){
   linkFrom=null;renderCanvas();return;
  }
  selectNode(n.uid);
- const st=$("stage"),r=st.getBoundingClientRect();
+ const st=$("stage"),r=st.getBoundingClientRect(),trash=$("trash");
+ let moved=false;
  const move=ev=>{
+  moved=true;
+  const el=$("node-"+n.uid);if(el)el.classList.add("dragging");
+  trash.style.display="block";
+  const tr=trash.getBoundingClientRect();
+  trash.classList.toggle("hot",ev.clientX>tr.left&&ev.clientX<tr.right&&ev.clientY>tr.top&&ev.clientY<tr.bottom);
   n.x=Math.min(96,Math.max(4,(ev.clientX-r.left)/r.width*100));
   n.y=Math.min(95,Math.max(5,(ev.clientY-r.top)/r.height*100));
-  const el=$("node-"+n.uid);if(el){el.style.left=n.x+"%";el.style.top=n.y+"%"}
+  if(el){el.style.left=n.x+"%";el.style.top=n.y+"%"}
+  document.querySelectorAll(".azcol").forEach(c=>c.classList.toggle("hot",
+   n.az!==0&&+c.dataset.az===(n.x<34?1:n.x<67?2:3)));
   renderLinks();
  };
- const up=()=>{
+ const up=ev=>{
   removeEventListener("pointermove",move);removeEventListener("pointerup",up);
+  const tr=trash.getBoundingClientRect();
+  trash.style.display="none";trash.classList.remove("hot");
+  document.querySelectorAll(".azcol").forEach(c=>c.classList.remove("hot"));
+  if(moved&&ev.clientX>tr.left&&ev.clientX<tr.right&&ev.clientY>tr.top&&ev.clientY<tr.bottom){
+   detachNode(n);return}
   if(n.az!==0)n.az=n.x<34?1:n.x<67?2:3;
   renderCanvas();inspect(svc(n.service),n);validate();
  };
@@ -473,7 +636,9 @@ function addNode(id,x,y){
  if(s.depth!=="playable"){inspect(s);return}
  const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
  const az=s.az_model.startsWith("nonregional")?0:(x!=null?(x<34?1:x<67?2:3):counts.indexOf(Math.min(...counts))+1);
- const n={uid:++uid,service:id,az,x:x??null,y:y??null};
+ const same=nodes.filter(m=>m.service===id).length;
+ const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,
+  name:short(s.name)+(same?" "+(same+1):"")});
  nodes.push(n);autoEdges();renderCanvas();selectNode(n.uid);validate();
 }
 $("stage").ondragover=e=>e.preventDefault();
@@ -484,14 +649,23 @@ $("stage").ondrop=e=>{
 };
 function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));renderCanvas();if(n)inspect(svc(n.service),n)}
 function inspect(s,n){
+ if(n)ensureNodeScope(n);
  $("inspBody").innerHTML=`<div class="big" style="--c:var(--${s.role})">${icon(s)}</div>
-  <h3>${esc(s.name)}</h3>
+  <h3>${esc(n?nodeName(n):s.name)}</h3>
+  ${n?`<div class="crumb">🏢 ${esc(crumbOf(n))} › <b>${esc(nodeName(n))}</b></div>
+  <label class="fl" for="nodeName">Resource name</label>
+  <input type="text" id="nodeName" value="${esc(nodeName(n))}" maxlength="80"
+   onchange="renameNode('${n.uid}',this.value)" aria-label="Resource name">
+  <label class="fl" for="nodeRg">Resource group</label>
+  <select id="nodeRg" onchange="setNodeRg('${n.uid}',this.value)" aria-label="Resource group">
+   ${hierarchy.resource_groups.map(r=>`<option value="${r.id}" ${r.id===n.resource_group_id?"selected":""}>📦 ${esc(r.name)} · ${esc((subOfRg(r)||{}).name||"")}</option>`).join("")}
+  </select>`:`<p>${esc(s.name)}</p>`}
   <span class="tag">${SCOPE[scopeOf(s)][0]}</span><span class="tag">${esc(s.role)}</span><span class="tag">${esc(azLabel(s))}</span>
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
   <p>${esc(s.purpose)}</p>
   <p>${availMap[s.id]?esc(availMap[s.id].label)+" · "+esc(regionName(regionA))+"<br>"+esc(availMap[s.id].why)+"<br>":""}${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
   ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">AZ ${az}</button>`).join("")}
-  <button onclick="delNode('${n.uid}')" aria-label="Delete">🗑</button></div>`:""}`;
+  <button onclick="detachNode(nodes.find(x=>String(x.uid)==='${n.uid}'))" aria-label="Detach">🗑</button></div>`:""}`;
 }
 function moveNode(u,az){const n=nodes.find(x=>String(x.uid)===String(u));n.az=az;n.x=[0,17,50,83][az];renderCanvas();inspect(svc(n.service),n);validate()}
 function delNode(u){nodes=nodes.filter(n=>String(n.uid)!==String(u));
@@ -533,10 +707,12 @@ async function validate(){
 }
 /* presets / saved */
 function loadPreset(id){
+ projectId=null;projectName="";refreshProjects();
  scenario=null;$("predict").style.display="none";
  document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
  const p=window._presets.find(x=>x.id===id);
- nodes=p.nodes.map(n=>({uid:++uid,...n,x:null,y:null}));
+ hierarchy=defaultHierarchy();
+ nodes=p.nodes.map(n=>ensureNodeScope({uid:++uid,...n,x:null,y:null}));
  az2down=false;$("az2btn").classList.remove("on");
  autoEdges();renderCanvas();validate();clearEvents();
 }
@@ -558,6 +734,72 @@ $("saved").onchange=async()=>{
  scenario=null;$("predict").style.display="none";
  renderControls();autoEdges();renderCanvas();validate();
 };
+/* user simulation projects */
+let projectId=null,projectName="";
+function serializeProject(name){return{name,
+ nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,x:n.x,y:n.y,
+  name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id)})),
+ edges:edges.map(([a,b])=>[String(a),String(b)]),controls:{...controls},
+ region_a:regionA,region_b:regionB,down_zones:az2down?[2]:[],attack:$("attack").value,
+ hierarchy:JSON.parse(JSON.stringify(hierarchy))}}
+async function refreshProjects(){
+ const d=(await (await fetch("/api/projects")).json()).projects;
+ $("projects").innerHTML='<option value="">Open project…</option>'+d.map(x=>
+  `<option value="${x.id}" ${x.id===projectId?"selected":""}>${esc(x.name)}</option>`).join("");
+ $("projName").textContent=projectId?("📁 "+projectName):"Unsaved design";
+}
+async function applyProject(p){
+ projectId=p.id||null;projectName=p.name||"";
+ hierarchy=p.hierarchy&&p.hierarchy.resource_groups?.length?p.hierarchy:defaultHierarchy();
+ regionA=p.region_a||regionA;regionB=p.region_b||regionB;
+ await loadAvailability();
+ nodes=(p.nodes||[]).map(n=>ensureNodeScope({uid:n.id,service:n.service,az:n.az,
+  x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id}));
+ uid=Math.max(uid,...nodes.map(n=>parseInt(n.uid)||0));
+ edges=(p.edges||[]).map(([a,b])=>[String(a),String(b)]);
+ if(!edges.length&&nodes.length)autoEdges();
+ Object.assign(controls,{waf:false,private_endpoint:false,private_dns_linked:true,
+  managed_identity:false,ddos:false,backup:false},p.controls||{});
+ az2down=(p.down_zones||[]).includes(2);$("az2btn").classList.toggle("on",az2down);
+ if(p.attack)$("attack").value=p.attack;
+ scenario=null;$("predict").style.display="none";
+ document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
+ renderControls();renderDevices();renderCanvas();validate();clearEvents();refreshProjects();
+}
+async function openProject(id){if(!id)return;
+ applyProject(await (await fetch("/api/projects/"+id)).json())}
+function newProject(){projectId=null;projectName="";nodes=[];edges=[];sel=null;hierarchy=defaultHierarchy();
+ scenario=null;$("predict").style.display="none";az2down=false;$("az2btn").classList.remove("on");
+ renderCanvas();validate();clearEvents();refreshProjects();setMode("build");
+ toast("New project — drag devices in")}
+async function saveProjectAs(){const name=prompt("Project name",projectName||"My Azure simulation");
+ if(!name)return;projectId=null;projectName=name;saveProject()}
+async function saveProject(){
+ if(!projectName){saveProjectAs();return}
+ const body=serializeProject(projectName);
+ const r=await fetch(projectId?"/api/projects/"+projectId:"/api/projects",
+  {method:projectId?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(!r.ok){toast("Save failed: "+((await r.json()).detail||r.status));return}
+ const p=await r.json();projectId=p.id;projectName=p.name;
+ refreshProjects();toast("💾 Saved: "+p.name)}
+async function duplicateProject(){if(!projectId){toast("Save first, then duplicate");return}
+ const p=await (await fetch(`/api/projects/${projectId}/duplicate`,{method:"POST"})).json();
+ applyProject(p);toast("Duplicated: "+p.name)}
+async function deleteProject(){if(!projectId){toast("No saved project open");return}
+ if(!confirm("Delete project \""+projectName+"\"?"))return;
+ await fetch("/api/projects/"+projectId,{method:"DELETE"});
+ projectId=null;projectName="";refreshProjects();toast("Project deleted")}
+function exportProject(){
+ const blob=new Blob([JSON.stringify(serializeProject(projectName||"azure-simulation"),null,2)],
+  {type:"application/json"}),a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download=(projectName||"azure-simulation").replace(/[^a-z0-9-_]+/gi,"-")+".json";a.click();
+ URL.revokeObjectURL(a.href)}
+async function importProject(input){
+ const f=input.files[0];input.value="";if(!f)return;
+ try{const p=JSON.parse(await f.text());p.id=null;await applyProject(p);
+  toast("Imported — Save to keep it")}
+ catch(e){toast("Import failed: invalid JSON")}}
 /* simulation */
 async function apiSim(mode,attack){
  const r=await fetch("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -610,7 +852,8 @@ async function openLab(id){
  scenario=await (await fetch("/api/scenarios/"+id)).json();prediction=null;
  document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
  $("lab-"+id)?.classList.add("on");
- nodes=scenario.initialState.nodes.map(n=>({uid:n.id,service:n.service,
+ hierarchy=defaultHierarchy();
+ nodes=scenario.initialState.nodes.map(n=>ensureNodeScope({uid:n.id,service:n.service,
   az:n.zone==="global"?0:parseInt(String(n.zone).replace("az","")),x:null,y:null}));
  edges=(scenario.initialState.edges||[]).map(e=>[e.from,e.to]);
  if(!edges.length)autoEdges();

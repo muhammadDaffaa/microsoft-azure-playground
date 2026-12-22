@@ -37,6 +37,7 @@ class NodeInput(BaseModel):
     service: ServiceId
     az: int = Field(default=0, ge=0, le=3)
     id: str | None = Field(default=None, max_length=80)
+    config: dict = Field(default_factory=dict, max_length=24)
 
 
 class ControlsInput(BaseModel):

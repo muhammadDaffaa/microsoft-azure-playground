@@ -117,7 +117,16 @@ def estimate(nodes, by_id, region="indonesiacentral", currency="USD",
              db_path=":memory:", fetcher=_fetch):
     counts = {}
     for n in nodes or []:
-        counts[n.get("service")] = counts.get(n.get("service"), 0) + 1
+        # Per-resource instance count scales the baseline meter honestly:
+        # App Service/VMSS instances and AKS nodes are per-instance meters
+        # in the baseline assumption; other counts stay 1 per node.
+        cfg = n.get("config") or {}
+        mult = 1
+        if n.get("service") in ("app-service", "virtual-machine-scale-sets"):
+            mult = int(cfg.get("instance_count") or 1)
+        elif n.get("service") == "kubernetes-service-aks":
+            mult = 1  # baseline is Uptime SLA only; node VMs excluded
+        counts[n.get("service")] = counts.get(n.get("service"), 0) + max(1, min(mult, 100))
     lines, total, priced_nodes, fetched, stale = [], 0.0, 0, [], False
     for sid, qty in sorted(counts.items(), key=lambda kv: str(kv[0])):
         svc = by_id.get(sid)
