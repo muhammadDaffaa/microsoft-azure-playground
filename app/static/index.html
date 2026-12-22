@@ -1,228 +1,495 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Azure Architecture Playground</title>
+<title>Azure Lab — AZ-700</title>
 <style>
-:root{--bg:#f6f8fb;--card:#fff;--ink:#14213d;--mut:#5b6b82;--acc:#0b5cad;--ok:#0a7d4f;--bad:#c0392b;--warn:#b7791f;--line:#dbe4ef}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-h1{font-size:18px;margin:0}.sub{color:var(--mut);font-size:12px}
-main{display:grid;grid-template-columns:280px 1fr 300px;gap:12px;padding:12px}
-@media(max-width:900px){main{grid-template-columns:1fr}main>section:nth-child(2){order:-1}}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
-input,select,button{font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff}
-button{cursor:pointer;min-height:44px}button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
-button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
-.svc{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;margin:4px 0}
-.badge{font-size:10px;padding:2px 7px;border-radius:99px;background:#e8f1fb;color:var(--acc);white-space:nowrap;align-self:flex-start}
-.badge.cat{background:#eef1f5;color:var(--mut)}
-#palette{max-height:52vh;overflow:auto}
-.azgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.az{border:2px dashed var(--line);border-radius:14px;min-height:220px;padding:8px}
-.az.down{opacity:.45;border-color:var(--bad);background:#fdf0ef}
-.az h3{margin:2px 0 8px;font-size:13px;color:var(--mut)}
-.node{background:#eef5fd;border:1px solid #bcd6f2;border-radius:12px;padding:8px;margin:6px 0;cursor:pointer;position:relative;transition:.3s}
-.node.sel{outline:2px solid var(--acc)}
-.node.flow{outline:3px solid var(--ok);transform:scale(1.03)}
-.node.hit{outline:3px solid var(--bad);background:#fdecea}
-.node.blocked{outline:3px solid var(--ok);background:#e9f7f0}
-.node small{display:block;color:var(--mut)}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1}
-label.tgl{display:flex;gap:8px;align-items:center;padding:7px 0;font-size:14px}
-#log{background:#0e1b2c;color:#d7e7f7;border-radius:12px;padding:10px;font:12px/1.6 ui-monospace,monospace;min-height:110px;white-space:pre-wrap}
-.score{display:flex;gap:8px}.score div{flex:1;text-align:center;background:#f0f5fb;border-radius:12px;padding:8px}
-.score b{font-size:20px;display:block}
-a{color:var(--acc)} .mut{color:var(--mut);font-size:12px}
-.scenwrap{padding:12px 12px 0}.scengrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-@media(max-width:900px){.scengrid{grid-template-columns:1fr}}
-.scencard{text-align:left;height:100%}.scencard.sel{outline:2px solid var(--acc)}
-.opt{display:block;width:100%;text-align:left;margin:6px 0}.opt.sel{outline:2px solid var(--acc);background:#eef5fd}
-#twin{background:#f0f5fb;border-radius:12px;padding:10px;white-space:pre-wrap;font:12px/1.6 ui-monospace,monospace}
-input[type=range]{flex:3}details{margin-top:8px}summary{cursor:pointer;min-height:44px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+:root{--bg:#eef2f7;--card:#fff;--ink:#12233d;--mut:#63738c;--acc:#0b5cad;--ok:#0a7d4f;--bad:#c0392b;--warn:#b7791f;--line:#d7e1ee;
+--entry:#0b5cad;--network:#6d4fc2;--compute:#0a7d4f;--data:#b45f06;--security:#c0392b;--messaging:#0e7490;--ops:#5b6b82;--catalog:#9aa7ba}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+button,input,select{font:inherit}button{cursor:pointer}
+header{height:48px;background:#0e2238;color:#fff;display:flex;align-items:center;gap:14px;padding:0 14px;flex:none}
+.logo{font-weight:800;letter-spacing:.2px}.logo span{color:#5eb1ef}
+.hsub{color:#a9bfd6;font-size:12px}
+.seg{margin-left:auto;display:flex;background:#1b3654;border-radius:99px;padding:3px}
+.seg button{border:0;background:transparent;color:#cfe0f2;padding:6px 16px;border-radius:99px;min-height:32px}
+.seg button.on{background:#fff;color:#0e2238;font-weight:700}
+.hbtn{background:transparent;border:1px solid #35597e;color:#dbe9f7;border-radius:9px;padding:6px 12px;min-height:34px}
+.dot{width:9px;height:9px;border-radius:50%;background:#2ecc71;display:inline-block}
+main{flex:1;display:grid;grid-template-columns:204px 1fr 236px;min-height:0}
+/* left lab rail (Skill Builder style) */
+#rail{background:var(--card);border-right:1px solid var(--line);padding:12px 10px;overflow:auto}
+#rail h4,#insp h4{margin:4px 2px 8px;font-size:11px;letter-spacing:.12em;color:var(--mut);text-transform:uppercase}
+.lab{display:flex;gap:9px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px;margin:0 0 8px;min-height:48px}
+.lab.on{border-color:var(--acc);outline:2px solid #bcd6f2}
+.lab .n{flex:none;width:24px;height:24px;border-radius:50%;background:#e8f1fb;color:var(--acc);font-weight:800;display:grid;place-items:center;font-size:12px}
+.lab.done .n{background:var(--ok);color:#fff}
+.lab b{font-size:13px;display:block}.lab small{color:var(--mut);font-size:11px}
+.preset{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 9px;border-radius:9px;min-height:40px}
+.preset:hover{background:#eef5fd}
+#rail select{width:100%;padding:8px;border:1px solid var(--line);border-radius:9px;margin-top:4px}
+.fine{color:var(--mut);font-size:10.5px;line-height:1.5;margin-top:14px}
+/* center */
+#center{display:flex;flex-direction:column;min-width:0;min-height:0}
+#toolbar{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 11px;min-height:34px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+.chip .d{width:8px;height:8px;border-radius:50%;background:#c3cedd}
+.chip.on{border-color:var(--ok);color:var(--ok);font-weight:700}.chip.on .d{background:var(--ok)}
+.chip.warn.on{border-color:var(--bad);color:var(--bad)}.chip.warn.on .d{background:var(--bad)}
+.play{background:var(--acc);color:#fff;border:0;border-radius:99px;padding:7px 16px;min-height:36px;font-weight:700}
+.play.red{background:var(--bad)}
+#toolbar select{border:1px solid var(--line);border-radius:99px;padding:6px 9px;background:#fff;min-height:36px}
+.scores{margin-left:auto;display:flex;gap:6px}
+.scores div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px 10px;text-align:center;font-size:10px;color:var(--mut)}
+.scores b{display:block;font-size:16px;color:var(--ink);line-height:1.1}
+/* canvas (Packet Tracer style) */
+#stage{flex:1;position:relative;margin:0 10px;background:
+ radial-gradient(circle,#d3dfec 1px,transparent 1px) 0 0/22px 22px,#fbfcfe;
+ border:1px solid var(--line);border-radius:16px;overflow:hidden;min-height:340px;touch-action:none}
+.region{position:absolute;top:8px;left:12px;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--mut)}
+.azcol{position:absolute;top:13%;bottom:3%;border:2px dashed #c9d8ea;border-radius:14px}
+.azcol.down{border-color:var(--bad);background:rgba(192,57,43,.07)}
+.azcol label{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--mut)}
+.azcol.down label{color:var(--bad)}
+#links{position:absolute;inset:0;width:100%;height:100%}
+#links line{stroke:#8fb3d9;stroke-width:2}
+#links line.hot{stroke:var(--ok);stroke-width:3.5}
+#links line.dead{stroke:var(--bad);stroke-dasharray:5 5}
+.node{position:absolute;width:88px;transform:translate(-50%,-50%);text-align:center;cursor:grab;user-select:none;-webkit-user-select:none;z-index:2}
+.node .ic{width:46px;height:46px;margin:0 auto;border-radius:13px;background:#fff;border:2px solid var(--c,#999);display:grid;place-items:center;color:var(--c,#999);box-shadow:0 2px 7px rgba(18,35,61,.13)}
+.node .ic svg{width:26px;height:26px}
+.node .nm{font-size:11px;font-weight:700;line-height:1.15;margin-top:3px;text-shadow:0 1px 0 #fff,0 0 6px #fff}
+.node .az{font-size:9.5px;color:var(--mut);font-weight:700}
+.node.sel .ic{outline:3px solid var(--acc)}
+.node.flow .ic{outline:3px solid var(--ok);background:#e9f7f0}
+.node.hit .ic{outline:3px solid var(--bad);background:#fdecea}
+.node.blocked .ic{outline:3px solid var(--ok);background:#e9f7f0}
+.node.off{opacity:.38;filter:grayscale(.8)}
+#packet{position:absolute;width:14px;height:14px;border-radius:50%;background:var(--ok);border:2.5px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.35);transform:translate(-50%,-50%);z-index:3;display:none;transition:left .55s ease,top .55s ease}
+#packet.bad{background:var(--bad)}
+/* predict card */
+#predict{position:absolute;left:12px;bottom:12px;width:min(340px,calc(100% - 24px));background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 26px rgba(18,35,61,.16);padding:12px;z-index:4;display:none}
+#predict b.q{font-size:14px}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;margin:6px 0;min-height:40px}
+.opt.sel{border-color:var(--acc);background:#eef5fd;font-weight:700}
+#predict .row{display:flex;gap:8px;margin-top:8px}
+#predict .row button{flex:1;border-radius:10px;min-height:40px;border:1px solid var(--line);background:#fff}
+#predict .row .play{flex:1.4}
+#grade{font-size:12.5px;line-height:1.45;margin-top:8px}
+#grade .ok{color:var(--ok);font-weight:800}#grade .no{color:var(--bad);font-weight:800}
+details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;min-height:32px}
+/* event table */
+#events{margin:8px 10px 0;background:#0e1b2c;color:#d7e7f7;border-radius:12px;max-height:148px;overflow:auto;display:none}
+#events table{width:100%;border-collapse:collapse;font:12px ui-monospace,monospace}
+#events td{padding:5px 10px;border-bottom:1px solid #1d324d;vertical-align:top}
+#events tr.cur td{background:#173453}
+.st{font-weight:800}.st.ok{color:#4ade80}.st.bad{color:#f87171}.st.warn{color:#fbbf24}
+#scrubrow{display:none;gap:8px;align-items:center;margin:6px 10px 0;font-size:12px;color:var(--mut)}
+#scrubrow input{flex:1}
+#scrubrow button{border:1px solid var(--line);background:#fff;border-radius:8px;min-width:40px;min-height:36px}
+/* bottom device palette (Packet Tracer style) */
+#palette{background:var(--card);border-top:1px solid var(--line);margin-top:8px;padding:6px 10px 8px;flex:none}
+#cats{display:flex;gap:5px;align-items:center;overflow-x:auto;padding-bottom:5px}
+#cats button{border:0;background:none;padding:6px 11px;border-radius:99px;min-height:34px;color:var(--mut);font-weight:700;white-space:nowrap}
+#cats button.on{background:#e8f1fb;color:var(--acc)}
+#cats input{margin-left:auto;border:1px solid var(--line);border-radius:99px;padding:6px 12px;min-width:130px}
+#devices{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px}
+.dev{flex:none;width:78px;border:1px solid transparent;background:none;border-radius:12px;padding:6px 2px;text-align:center;min-height:74px}
+.dev:hover{border-color:var(--line);background:#f6f9fd}
+.dev .ic{width:38px;height:38px;margin:0 auto;border-radius:11px;background:#fff;border:2px solid var(--c);display:grid;place-items:center;color:var(--c)}
+.dev .ic svg{width:22px;height:22px}
+.dev small{display:block;font-size:10px;font-weight:700;line-height:1.15;margin-top:3px}
+.dev.cat{opacity:.55}
+/* inspector */
+#insp{background:var(--card);border-left:1px solid var(--line);padding:12px;overflow:auto}
+#insp .big{width:54px;height:54px;border-radius:15px;border:2px solid var(--c,#999);display:grid;place-items:center;color:var(--c,#999)}
+#insp .big svg{width:32px;height:32px}
+#insp h3{margin:8px 0 2px;font-size:16px}
+#insp p{color:var(--mut);font-size:12.5px;line-height:1.45;margin:6px 0}
+.tag{display:inline-block;background:#eef5fd;color:var(--acc);border-radius:99px;padding:2px 9px;font-size:11px;font-weight:700;margin:2px 3px 2px 0}
+.tag.grey{background:#eef1f5;color:var(--mut)}
+#insp .row{display:flex;gap:6px;margin-top:10px}
+#insp .row button{flex:1;border:1px solid var(--line);background:#fff;border-radius:9px;min-height:40px}
+#insp a{color:var(--acc);font-weight:700;text-decoration:none}
+.find{font-size:12px;padding:7px 9px;border-radius:9px;background:#fdf6e3;margin:6px 0;line-height:1.4}
+.find.high{background:#fdecea}
+@media(max-width:900px){
+ main{grid-template-columns:1fr;overflow:auto}
+ #rail{order:2;border:0}#insp{order:3;border:0}
+ #center{min-height:78vh}.hsub{display:none}
+ #labs{display:flex;gap:8px;overflow-x:auto}.lab{min-width:170px}
+}
+@media(prefers-reduced-motion:reduce){#packet{transition:none}}
 </style></head><body>
-<header><div><h1>Microsoft Azure — Architecture Playground</h1>
-<div class="sub">Independent learning tool, not endorsed by Microsoft · Region: Indonesia Central (3 AZ) · Catalog docs checked 22 Dec 2026 · Simulation = educational model, not real traffic/attack</div></div></header>
-<section class="scenwrap"><div class="panel">
-<h2>🎯 What-if scenarios — predict → reveal</h2>
-<p class="mut">Scenario-as-data + deterministic engine. Pilih skenario, prediksi dulu, baru reveal. Toggle control lalu re-run buat lihat outcome flip.</p>
-<div class="scengrid" id="scenarios"></div>
-<div id="scenarioPlay"></div>
-<details><summary><b>Prototype components</b> — apa aja isinya?</summary><div id="components" class="mut">Loading…</div></details>
-</div></section>
+<header>
+ <div class="logo">◆ Azure <span>Lab</span></div>
+ <div class="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
+ <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
+ <button class="hbtn" onclick="saveDesign()">Save</button>
+ <span title="Pi"><span class="dot"></span></span>
+</header>
 <main>
-<section class="panel"><h2>Catalog (AZ-700 playable first)</h2>
-<input id="q" placeholder="Search service / domain…" style="width:100%">
-<div class="row"><select id="preset"></select><button id="loadPreset">Load preset</button></div>
-<div id="palette"></div><p class="mut" id="catmeta"></p></section>
+ <aside id="rail">
+  <h4>Labs</h4><div id="labs"></div>
+  <h4 style="margin-top:14px">Free build</h4><div id="presets"></div>
+  <select id="saved" aria-label="Saved designs"></select>
+  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.</div>
+ </aside>
 
-<section class="panel"><h2>Region canvas</h2>
-<div class="azgrid" id="canvas"></div>
-<div class="row">
-<button class="primary" id="simFlow">▶ System flow simulation</button>
-<button id="azDown">Toggle AZ 2 down</button></div>
-<h3>🛡 Attack simulation (educational)</h3>
-<div class="row"><select id="attack">
-<option value="ddos">DDoS flood → entry</option>
-<option value="sqli">SQL injection / XSS → app → data</option>
-<option value="credential">Stolen secret / credential abuse</option>
-<option value="exfil">Data exfiltration from data tier</option>
-<option value="ransomware">Ransomware / destructive delete</option>
-</select><button class="danger" id="simAttack">▶ Run attack sim</button></div>
-<h3>Controls</h3><div id="controls"></div>
-<div class="score" id="scores"></div>
-<div class="row"><button id="validate">Validate design</button>
-<button id="save">Save design</button><select id="saved"></select><button id="loadSaved">Load</button></div>
-<div id="log">Ready. Add services from catalog, or load a preset.</div></section>
+ <section id="center">
+  <div id="toolbar">
+   <button class="play" onclick="runFlow()">▶ Flow</button>
+   <select id="attack" aria-label="Attack">
+    <option value="ddos">DDoS</option><option value="sqli">SQLi / XSS</option>
+    <option value="credential">Stolen secret</option><option value="exfil">Exfiltration</option>
+    <option value="ransomware">Ransomware</option>
+   </select>
+   <button class="play red" onclick="runAttack()">▶ Attack</button>
+   <span id="controls" style="display:contents"></span>
+   <button class="chip warn" id="az2btn" onclick="toggleAz2()"><span class="d"></span>AZ 2 down</button>
+   <button class="chip" id="linkbtn" onclick="toggleLink()"><span class="d"></span>Link</button>
+   <div class="scores"><div>Resilience<b id="scRes">–</b></div><div>Security<b id="scSec">–</b></div><div>Nodes<b id="scNodes">0</b></div></div>
+  </div>
 
-<aside class="panel"><h2>Inspector</h2><div id="inspector" class="mut">Select a node or catalog service. Every fact shows source + checked date; MISSING stays MISSING.</div></aside>
+  <div id="stage">
+   <div class="region">REGION · INDONESIA CENTRAL</div>
+   <svg id="links"></svg><div id="packet"></div>
+   <div id="predict"></div>
+  </div>
+
+  <div id="scrubrow"><button onclick="stepTo(curStep-1)">◀</button>
+   <input type="range" id="scrub" min="0" max="0" value="0" oninput="stepTo(+this.value)">
+   <button onclick="stepTo(curStep+1)">▶</button><span id="stepLabel"></span></div>
+  <div id="events"><table id="evTable"></table></div>
+
+  <div id="palette">
+   <div id="cats"></div><div id="devices"></div>
+  </div>
+ </section>
+
+ <aside id="insp"><h4>Inspector</h4><div id="inspBody"><p>Tap a device.</p></div>
+  <h4 style="margin-top:16px">Check</h4><div id="findings"><p>—</p></div>
+ </aside>
 </main>
 <script>
-let catalog=[],nodes=[],sel=null,az2down=false,uid=0;
+let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
+let scenario=null,prediction=null,lastLog=[],curStep=0,playTimer=null,cat="All",doneLabs=new Set();
 const controls={waf:true,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false};
-const CL={waf:"WAF on entry (Prevention)",private_endpoint:"Private Endpoint for data",private_dns_linked:"Private DNS zone linked to VNet",managed_identity:"Managed Identity (no secrets in config)",ddos:"DDoS Protection plan",backup:"Backup / soft-delete on data"};
-let scenario=null,prediction=null,lastRun=null,playTimer=null;
-const $=id=>document.getElementById(id), log=m=>{$("log").textContent=m};
+const CL={waf:"WAF",private_endpoint:"Private EP",private_dns_linked:"Private DNS",managed_identity:"Managed ID",ddos:"DDoS",backup:"Backup"};
+const $=id=>document.getElementById(id);
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const svc=id=>catalog.find(s=>s.id===id);
+const short=n=>n.replace(/^(Azure|Microsoft)\s+/,"").replace("Application Gateway","App Gateway")
+ .replace("Virtual Machines","VM").replace("Virtual Network","VNet").replace("Virtual WAN","vWAN")
+ .replace("Private Link Service","Private Link").replace("DNS Private Resolver","DNS Resolver")
+ .replace("Container Apps","Container Apps").replace("SQL Database","SQL DB");
+const ICONS={
+ entry:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+ network:'<rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 13h.01M11 13h.01M7 9V5M12 9V5M17 9V5"/>',
+ compute:'<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+ data:'<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+ security:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+ messaging:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+ ops:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+ catalog:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'};
+const icon=(role)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[role]||ICONS.catalog}</svg>`;
+const ROW={entry:30,network:46,security:46,compute:60,messaging:72,data:84,ops:92,catalog:60};
+const TIER_ORDER=["entry","network","compute","messaging","data"];
 async function init(){
  catalog=(await (await fetch("/api/catalog")).json()).services;
  const presets=(await (await fetch("/api/presets")).json()).presets;
- $("preset").innerHTML=presets.map(p=>`<option value="${p.id}">${p.name}</option>`).join("");
- window._presets=presets; renderPalette(); renderControls(); renderCanvas(); refreshSaved();
- loadPreset("web-3tier"); loadScenarios(); loadComponents();
+ window._presets=presets;
+ $("presets").innerHTML=presets.map(p=>`<button class="preset" onclick="loadPreset('${p.id}')">▸ ${esc(p.name.replace(" (AZ-700)",""))}</button>`).join("");
+ renderCats();renderDevices();renderControls();refreshSaved();loadLabs();
+ loadPreset("web-3tier");
 }
-function renderPalette(){
- const q=$("q").value.toLowerCase();
- const rows=catalog.filter(s=>!q||(s.name+s.category+s.az700_domain).toLowerCase().includes(q))
-   .sort((a,b)=>(a.depth==="playable"?0:1)-(b.depth==="playable"?0:1));
- $("palette").innerHTML=rows.slice(0,80).map(s=>
-  `<button class="svc" onclick="addNode('${s.id}')"><span>${s.name}<br><small class="mut">${s.category}${s.az700_domain?" · "+s.az700_domain:""}</small></span><span class="badge ${s.depth==="playable"?"":"cat"}">${s.depth}</span></button>`).join("");
- $("catmeta").textContent=`${catalog.filter(s=>s.depth==="playable").length} playable · ${catalog.filter(s=>s.depth!=="playable").length} catalog-only (simulation behaviour MISSING, not invented)`;
+async function loadLabs(){
+ const d=await (await fetch("/api/scenarios")).json();
+ $("labs").innerHTML=d.scenarios.map((s,i)=>`<button class="lab" id="lab-${s.id}" onclick="openLab('${s.id}')">
+  <span class="n">${i+1}</span><span><b>${esc(s.title)}</b><small>${esc(s.objective.replace("AZ-700 · ",""))}</small></span></button>`).join("");
 }
-$("q").oninput=renderPalette;
-function addNode(id){const s=svc(id); if(s.depth!=="playable"){inspect(s);log(s.name+": catalog-only — simulation behaviour MISSING until docs-validated. Not added to canvas.");return;}
- const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
- const az=s.az_model.startsWith("nonregional")?0:counts.indexOf(Math.min(...counts))+1;
- nodes.push({uid:++uid,service:id,az}); renderCanvas(); inspect(s);}
-function renderCanvas(){
- $("canvas").innerHTML=[1,2,3].map(az=>`<div class="az ${az===2&&az2down?"down":""}"><h3>Availability Zone ${az}${az===2&&az2down?" — DOWN":""}</h3>${
-  nodes.filter(n=>n.az===az).map(nodeHtml).join("")||'<p class="mut">empty</p>'}</div>`).join("")
-  +(nodes.some(n=>n.az===0)?`<div class="az" style="grid-column:1/-1;min-height:auto"><h3>Nonregional / global</h3>${nodes.filter(n=>n.az===0).map(nodeHtml).join("")}</div>`:"");
+function setMode(m){
+ $("mBuild").classList.toggle("on",m==="build");$("mSim").classList.toggle("on",m==="sim");
+ $("palette").style.display=m==="build"?"":"none";
+ if(m==="sim"&&lastLog.length)$("events").style.display="block";
+}
+function renderControls(){
+ $("controls").innerHTML=Object.keys(controls).map(k=>
+  `<button class="chip ${controls[k]?"on":""}" onclick="toggleControl('${k}')"><span class="d"></span>${CL[k]}</button>`).join("");
  renderScores();
 }
-const nodeHtml=n=>{const s=svc(n.service);return `<div class="node ${String(sel)===String(n.uid)?"sel":""}" id="node-${n.uid}" onclick="selectNode('${n.uid}')"><b>${s.name}</b><small>${s.role} · ${s.az_model}</small></div>`};
-function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));renderCanvas();inspect(svc(n.service),n)}
+function toggleControl(k){controls[k]=!controls[k];renderControls();validate()}
+function toggleAz2(){az2down=!az2down;$("az2btn").classList.toggle("on",az2down);renderCanvas();validate()}
+function toggleLink(){linkMode=!linkMode;linkFrom=null;$("linkbtn").classList.toggle("on",linkMode)}
+/* palette */
+function renderCats(){
+ const cats=["All","Networking","Compute","Data","Security","Ops","Catalog"];
+ $("cats").innerHTML=cats.map(c=>`<button class="${c===cat?"on":""}" onclick="cat='${c}';renderCats();renderDevices()">${c}</button>`).join("")
+  +`<input id="q" placeholder="Search…" oninput="renderDevices()">`;
+}
+function inCat(s){
+ if(cat==="All")return s.depth==="playable";
+ if(cat==="Catalog")return s.depth!=="playable";
+ if(cat==="Data")return s.role==="data"||s.role==="messaging";
+ if(cat==="Ops")return s.role==="ops";
+ return s.category===cat||(cat==="Compute"&&(s.role==="compute"||s.category==="Containers"||s.category==="Web"));
+}
+function renderDevices(){
+ const q=($("q")?.value||"").toLowerCase();
+ const rows=catalog.filter(s=>inCat(s)&&(!q||s.name.toLowerCase().includes(q)));
+ $("devices").innerHTML=rows.map(s=>`<button class="dev ${s.depth!=="playable"?"cat":""}" style="--c:var(--${s.role})"
+   draggable="${s.depth==="playable"}" ondragstart="event.dataTransfer.setData('text/plain','${s.id}')"
+   onclick="addNode('${s.id}')" title="${esc(s.name)}${s.depth!=="playable"?" — catalog-only":""}">
+   <span class="ic">${icon(s.role)}</span><small>${esc(short(s.name))}</small></button>`).join("")
+  ||'<span style="color:var(--mut);padding:14px">No match</span>';
+}
+/* canvas */
+function layout(){
+ const cells={};
+ nodes.forEach(n=>{
+  if(n.x!=null)return;
+  const s=svc(n.service);
+  if(n.az===0){const i=nodes.filter(m=>m.az===0).indexOf(n);n.x=18+i*20;n.y=7.5;return}
+  const key=n.az+"-"+s.role;cells[key]=(cells[key]||0)+1;
+  const colX=[0,17,50,83][n.az];
+  n.x=colX+(cells[key]-1)*11-((cells[key]-1)>0?5:0);
+  n.y=ROW[s.role]||60;
+ });
+}
+function autoEdges(){
+ edges=[];
+ const byRole=r=>nodes.filter(n=>svc(n.service).role===r);
+ let prev=byRole("entry");
+ for(const r of TIER_ORDER.slice(1)){
+  const cur=byRole(r);if(!cur.length)continue;
+  prev.forEach(a=>cur.forEach(b=>edges.push([a.uid,b.uid])));prev=cur;
+ }
+ const compute=byRole("compute")[0]||nodes[0];
+ if(compute)nodes.filter(n=>["security","ops"].includes(svc(n.service).role))
+   .forEach(n=>edges.push([compute.uid,n.uid]));
+}
+function renderCanvas(){
+ layout();
+ const st=$("stage");
+ st.querySelectorAll(".azcol,.node").forEach(e=>e.remove());
+ [1,2,3].forEach(az=>{
+  const d=document.createElement("div");
+  d.className="azcol"+(az===2&&az2down?" down":"");
+  d.style.left=`calc(${[0,2,35,68][az]}% )`;d.style.width="30%";
+  d.innerHTML=`<label>AZ ${az}${az===2&&az2down?" · DOWN":""}</label>`;
+  st.appendChild(d);
+ });
+ nodes.forEach(n=>{
+  const s=svc(n.service),d=document.createElement("div");
+  d.className="node"+(String(sel)===String(n.uid)?" sel":"")+((az2down&&n.az===2)?" off":"");
+  d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
+  d.innerHTML=`<div class="ic">${icon(s.role)}</div><div class="nm">${esc(short(s.name))}</div>
+   <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${esc(s.az_model.split("+")[0])}</div>`;
+  d.onpointerdown=e=>nodePointer(e,n);
+  st.appendChild(d);
+ });
+ renderLinks();renderScores();
+}
+function renderLinks(hotPair){
+ const svg=$("links"),st=$("stage");
+ svg.setAttribute("viewBox",`0 0 ${st.clientWidth} ${st.clientHeight}`);
+ svg.innerHTML=edges.map(([a,b])=>{
+  const na=nodes.find(n=>String(n.uid)===String(a)),nb=nodes.find(n=>String(n.uid)===String(b));
+  if(!na||!nb)return"";
+  const dead=az2down&&(na.az===2||nb.az===2);
+  const hot=hotPair&&String(hotPair[0])===String(a)&&String(hotPair[1])===String(b);
+  return `<line class="${hot?"hot":dead?"dead":""}" x1="${na.x/100*st.clientWidth}" y1="${na.y/100*st.clientHeight}" x2="${nb.x/100*st.clientWidth}" y2="${nb.y/100*st.clientHeight}"/>`;
+ }).join("");
+}
+addEventListener("resize",()=>renderLinks());
+function nodePointer(e,n){
+ e.preventDefault();
+ if(linkMode){
+  if(!linkFrom){linkFrom=n.uid;selectNode(n.uid);return}
+  if(String(linkFrom)!==String(n.uid)){
+   const i=edges.findIndex(([a,b])=>(String(a)===String(linkFrom)&&String(b)===String(n.uid))||(String(b)===String(linkFrom)&&String(a)===String(n.uid)));
+   if(i>=0)edges.splice(i,1);else edges.push([linkFrom,n.uid]);
+  }
+  linkFrom=null;renderCanvas();return;
+ }
+ selectNode(n.uid);
+ const st=$("stage"),r=st.getBoundingClientRect();
+ const move=ev=>{
+  n.x=Math.min(96,Math.max(4,(ev.clientX-r.left)/r.width*100));
+  n.y=Math.min(95,Math.max(5,(ev.clientY-r.top)/r.height*100));
+  const el=$("node-"+n.uid);if(el){el.style.left=n.x+"%";el.style.top=n.y+"%"}
+  renderLinks();
+ };
+ const up=()=>{
+  removeEventListener("pointermove",move);removeEventListener("pointerup",up);
+  if(n.az!==0)n.az=n.x<34?1:n.x<67?2:3;
+  renderCanvas();inspect(svc(n.service),n);validate();
+ };
+ addEventListener("pointermove",move);addEventListener("pointerup",up);
+}
+function addNode(id,x,y){
+ const s=svc(id);
+ if(s.depth!=="playable"){inspect(s);return}
+ const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
+ const az=s.az_model.startsWith("nonregional")?0:(x!=null?(x<34?1:x<67?2:3):counts.indexOf(Math.min(...counts))+1);
+ const n={uid:++uid,service:id,az,x:x??null,y:y??null};
+ nodes.push(n);autoEdges();renderCanvas();selectNode(n.uid);validate();
+}
+$("stage").ondragover=e=>e.preventDefault();
+$("stage").ondrop=e=>{
+ e.preventDefault();const id=e.dataTransfer.getData("text/plain");if(!id)return;
+ const r=$("stage").getBoundingClientRect();
+ addNode(id,(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100);
+};
+function selectNode(u){sel=u;const n=nodes.find(x=>String(x.uid)===String(u));renderCanvas();if(n)inspect(svc(n.service),n)}
 function inspect(s,n){
- $("inspector").innerHTML=`<h3 style="color:var(--ink)">${s.name}</h3><p>${s.purpose}</p>
- <p>Category: ${s.category}<br>Role: ${s.role}<br>AZ model: <b>${s.az_model}</b><br>Depth: ${s.depth}
- ${s.az700_domain?`<br>AZ-700: ${s.az700_domain}`:""}<br>Claim: ${s.claim_status} · checked ${s.checked_at}<br>
- Source: <a href="${s.source_url}" target="_blank" rel="noopener">Microsoft Learn</a></p>
- ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">→ AZ ${az}</button>`).join("")}</div>
- <button onclick="delNode('${n.uid}')">Remove node</button>`:""}`;
+ $("inspBody").innerHTML=`<div class="big" style="--c:var(--${s.role})">${icon(s.role)}</div>
+  <h3>${esc(s.name)}</h3>
+  <span class="tag">${esc(s.role)}</span><span class="tag">${esc(s.az_model)}</span>
+  <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
+  <p>${esc(s.purpose)}</p>
+  <p>${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
+  ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">AZ ${az}</button>`).join("")}
+  <button onclick="delNode('${n.uid}')" aria-label="Delete">🗑</button></div>`:""}`;
 }
-function moveNode(u,az){nodes.find(n=>String(n.uid)===String(u)).az=az;renderCanvas()}
-function delNode(u){nodes=nodes.filter(n=>String(n.uid)!==String(u));sel=null;renderCanvas()}
-function renderControls(){$("controls").innerHTML=Object.keys(controls).map(k=>
- `<label class="tgl"><input type="checkbox" ${controls[k]?"checked":""} onchange="controls.${k}=this.checked;renderScores()"> ${CL[k]}</label>`).join("")}
-function tier(role){return nodes.filter(n=>svc(n.service).role===role&&!(az2down&&n.az===2))}
+function moveNode(u,az){const n=nodes.find(x=>String(x.uid)===String(u));n.az=az;n.x=[0,17,50,83][az];renderCanvas();inspect(svc(n.service),n);validate()}
+function delNode(u){nodes=nodes.filter(n=>String(n.uid)!==String(u));
+ edges=edges.filter(([a,b])=>String(a)!==String(u)&&String(b)!==String(u));
+ sel=null;renderCanvas();validate()}
 function renderScores(){
- const roles=["entry","compute","data"];let res=0;
- roles.forEach(r=>{const azs=new Set(tier(r).map(n=>n.az));res+=azs.size>=2||tier(r).some(n=>svc(n.service).az_model.includes("zone-redundant")||n.az===0)?34:azs.size?15:0});
- const sec=Math.min(100,Object.values(controls).filter(Boolean).length*20);
- $("scores").innerHTML=`<div>Resilience<b>${Math.min(100,res)}</b></div><div>Security<b>${sec}</b></div><div>Nodes<b>${nodes.length}</b></div>`;
+ const live=r=>nodes.filter(n=>svc(n.service).role===r&&!(az2down&&n.az===2));
+ let res=0;
+ ["entry","compute","data"].forEach(r=>{
+  const azs=new Set(live(r).map(n=>n.az));
+  res+=azs.size>=2||live(r).some(n=>svc(n.service).az_model.includes("zone-redundant")||n.az===0)?34:azs.size?15:0;
+ });
+ $("scRes").textContent=Math.min(100,res);
+ $("scSec").textContent=Math.min(100,Object.values(controls).filter(Boolean).length*20);
+ $("scNodes").textContent=nodes.length;
 }
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function clearNodeFx(){document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"))}
-function showLog(log,upto=log.length){
- clearNodeFx();
- log.slice(0,upto).forEach(e=>{
-  const el=e.node_id&&$("node-"+e.node_id); if(!el)return;
-  el.classList.add(e.kind==="hit"?"hit":e.kind==="blocked"?"blocked":"flow");});
- logEl(log.slice(0,upto).map(e=>e.message).join("\n")||"Ready.");
- const tw=$("twin"); if(tw)tw.textContent=log.slice(0,upto).map(e=>`${e.step}. ${e.message}`).join("\n");
- const sc=$("scrub"); if(sc){sc.max=log.length;sc.value=upto}
- const sl=$("stepLabel"); if(sl)sl.textContent=`Step ${upto}/${log.length}`;
+async function validate(){
+ if(!nodes.length){$("findings").innerHTML="<p>—</p>";return}
+ const r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json();
+ $("findings").innerHTML=r.findings.length
+  ?r.findings.map(f=>`<div class="find ${f.severity}">${f.severity==="high"?"🔴":f.severity==="warn"?"🟠":"🔵"} ${esc(f.msg)}</div>`).join("")
+  :'<div class="find">🟢 No findings</div>';
 }
-function logEl(m){$("log").textContent=m}
-async function playLog(log){
- clearInterval(playTimer); let i=0; showLog(log,0);
- const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
- if(reduced){showLog(log,log.length);return}
- playTimer=setInterval(()=>{i++;showLog(log,i);if(i>=log.length)clearInterval(playTimer)},750);
+/* presets / saved */
+function loadPreset(id){
+ scenario=null;$("predict").style.display="none";
+ document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
+ const p=window._presets.find(x=>x.id===id);
+ nodes=p.nodes.map(n=>({uid:++uid,...n,x:null,y:null}));
+ az2down=false;$("az2btn").classList.remove("on");
+ autoEdges();renderCanvas();validate();clearEvents();
 }
+async function saveDesign(){
+ const name=prompt("Name","AZ-700 design");if(!name)return;
+ await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({name,graph:{nodes:nodes.map(n=>({service:n.service,az:n.az,x:n.x,y:n.y})),controls}})});
+ refreshSaved();
+}
+async function refreshSaved(){
+ const d=(await (await fetch("/api/designs")).json()).designs;
+ $("saved").innerHTML='<option value="">Saved…</option>'+d.map(x=>`<option value="${x.id}">#${x.id} ${esc(x.name)}</option>`).join("");
+}
+$("saved").onchange=async()=>{
+ if(!$("saved").value)return;
+ const d=await (await fetch("/api/designs/"+$("saved").value)).json();
+ nodes=d.graph.nodes.map(n=>({uid:++uid,x:null,y:null,...n}));
+ Object.assign(controls,d.graph.controls||{});
+ scenario=null;$("predict").style.display="none";
+ renderControls();autoEdges();renderCanvas();validate();
+};
+/* simulation */
 async function apiSim(mode,attack){
  const r=await fetch("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az})),
    controls,down_zones:az2down?[2]:[],mode,attack})});
  return r.json();
 }
-$("simFlow").onclick=async()=>{const r=await apiSim("flow");await playLog(r.log)};
-$("simAttack").onclick=async()=>{const r=await apiSim("attack",$("attack").value);await playLog(r.log)};
-async function loadComponents(){
- const d=await (await fetch("/api/components")).json();
- $("components").innerHTML="<ol>"+d.components.map(c=>`<li><b>${esc(c.name)}</b> — ${esc(c.role)}</li>`).join("")+"</ol>";
+async function runFlow(){setMode("sim");playLog((await apiSim("flow")).log)}
+async function runAttack(){setMode("sim");playLog((await apiSim("attack",$("attack").value)).log)}
+function clearEvents(){$("events").style.display="none";$("scrubrow").style.display="none";lastLog=[];$("packet").style.display="none"}
+function playLog(log){
+ lastLog=log;setMode("sim");
+ $("events").style.display="block";$("scrubrow").style.display="flex";
+ $("scrub").max=log.length;
+ const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ clearInterval(playTimer);
+ if(reduced){stepTo(log.length);return}
+ let i=0;stepTo(0);
+ playTimer=setInterval(()=>{i++;stepTo(i);if(i>=log.length)clearInterval(playTimer)},800);
 }
-async function loadScenarios(){
- const d=await (await fetch("/api/scenarios")).json();
- $("scenarios").innerHTML=d.scenarios.map(s=>
-  `<button class="scencard" id="scen-${s.id}" onclick="openScenario('${s.id}')"><b>${esc(s.title)}</b><br><span class="mut">${esc(s.question)}<br>${esc(s.objective)}</span></button>`).join("");
+function stepTo(i){
+ if(!lastLog.length)return;
+ curStep=Math.max(0,Math.min(lastLog.length,i));
+ $("scrub").value=curStep;$("stepLabel").textContent=`${curStep}/${lastLog.length}`;
+ document.querySelectorAll(".node").forEach(e=>e.classList.remove("flow","hit","blocked"));
+ let prev=null,packetNode=null;
+ lastLog.slice(0,curStep).forEach(e=>{
+  const el=e.node_id&&$("node-"+e.node_id);
+  if(el){el.classList.add(e.kind==="hit"?"hit":e.kind==="blocked"?"blocked":"flow");packetNode=e.node_id}
+ });
+ const cur=lastLog[curStep-1];
+ if(cur&&cur.node_id){
+  const n=nodes.find(x=>String(x.uid)===String(cur.node_id));
+  const pk=$("packet");
+  if(n){pk.style.display="block";pk.style.left=n.x+"%";pk.style.top=n.y+"%";
+   pk.className=cur.kind==="hit"?"bad":"";pk.id="packet"}
+  const seq=lastLog.slice(0,curStep).filter(e=>e.node_id).map(e=>e.node_id);
+  if(seq.length>1)renderLinks([seq[seq.length-2],seq[seq.length-1]]);
+ } else $("packet").style.display=packetNode?"block":"none";
+ $("evTable").innerHTML=lastLog.map((e,j)=>{
+  const st=e.kind==="hit"||e.kind==="broken"?'<span class="st bad">✕</span>'
+   :e.kind==="blocked"||e.kind==="survives"?'<span class="st ok">✓</span>'
+   :e.kind==="degraded"?'<span class="st warn">!</span>':'<span class="st">›</span>';
+  return `<tr class="${j===curStep-1?"cur":""}"><td>${e.step}</td><td>${st}</td><td>${esc(e.message)}</td></tr>`;
+ }).join("");
+ const curRow=$("evTable").querySelector("tr.cur");if(curRow)curRow.scrollIntoView({block:"nearest"});
 }
-async function openScenario(id){
- scenario=await (await fetch("/api/scenarios/"+id)).json(); prediction=null; lastRun=null;
- document.querySelectorAll(".scencard").forEach(e=>e.classList.remove("sel"));
- $("scen-"+id)?.classList.add("sel");
+/* labs */
+async function openLab(id){
+ scenario=await (await fetch("/api/scenarios/"+id)).json();prediction=null;
+ document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
+ $("lab-"+id)?.classList.add("on");
  nodes=scenario.initialState.nodes.map(n=>({uid:n.id,service:n.service,
-  az:n.zone==="global"?0:parseInt(String(n.zone).replace("az",""))}));
- Object.assign(controls,{waf:false,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false},scenario.initialState.controls||{});
- az2down=false; renderControls(); renderCanvas();
- const d=scenario.decisions[0];
- $("scenarioPlay").innerHTML=`<h3>${esc(scenario.title)}</h3><p>${esc(d.prompt)}</p>
-  ${d.options.map(o=>`<button class="opt" onclick="pickPrediction(this)" data-v="${esc(o)}">${esc(o)}</button>`).join("")}
-  <div class="row"><button class="primary" id="reveal" onclick="revealScenario()">Reveal simulation</button>
-  <button onclick="rerunScenario()">Re-run with current controls</button></div>
-  <div class="row"><button onclick="stepBack()">◀ Step</button><input type="range" id="scrub" min="0" max="0" value="0" oninput="scrubTo(this.value)"><button onclick="stepFwd()">Step ▶</button><span id="stepLabel" class="mut"></span></div>
-  <div id="grading"></div><h4>Text twin (same event log)</h4><div id="twin">Predict dulu, lalu Reveal.</div><div id="debrief"></div>`;
- logEl("Scenario loaded: "+scenario.title+" — prediksi dulu bro.");
+  az:n.zone==="global"?0:parseInt(String(n.zone).replace("az","")),x:null,y:null}));
+ edges=(scenario.initialState.edges||[]).map(e=>[e.from,e.to]);
+ if(!edges.length)autoEdges();
+ Object.assign(controls,{waf:false,private_endpoint:false,private_dns_linked:true,managed_identity:false,ddos:false,backup:false},
+  scenario.initialState.controls||{});
+ az2down=false;$("az2btn").classList.remove("on");
+ renderControls();renderCanvas();validate();clearEvents();
+ const d=scenario.decisions[0],p=$("predict");
+ p.style.display="block";
+ p.innerHTML=`<b class="q">${esc(scenario.title)}</b><div style="color:var(--mut);font-size:12.5px;margin:2px 0 4px">${esc(d.prompt)}</div>
+  ${d.options.map(o=>`<button class="opt" data-v="${esc(o)}" onclick="pick(this)">${esc(o)}</button>`).join("")}
+  <div class="row"><button class="play" onclick="reveal()">▶ Reveal</button>
+  <button onclick="rerun()">Re-run</button>
+  <button onclick="$('predict').style.display='none'" aria-label="Close">✕</button></div>
+  <div id="grade"></div>`;
 }
-function pickPrediction(el){prediction=el.dataset.v;
- document.querySelectorAll(".opt").forEach(e=>e.classList.remove("sel"));el.classList.add("sel")}
-async function runScenario(){
- const r=await fetch(`/api/scenarios/${scenario.id}/run`,{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({prediction,controls})});
- lastRun=await r.json();
- az2down=lastRun.state.down_zones.includes(2); renderCanvas();
- await playLog(lastRun.log);
- const g=lastRun.grading;
- $("grading").innerHTML=g?`<p><b>${g.correct?"✅ Prediksi benar":"❌ Prediksi meleset"}</b> — outcome: <b>${esc(lastRun.outcome_key)}</b>${g.weak_area?` · weak area: ${esc(g.weak_area)}`:""}<br>${esc(g.explanation)} <a href="${esc(g.source_url)}" target="_blank" rel="noopener">Microsoft Learn</a></p>
- <p class="mut">Facts: ${lastRun.facts.map(f=>`${esc(f.claim)} [${esc(f.status)}${f.checkedDate?" "+esc(f.checkedDate):""}]`).join(" · ")}</p>`:"";
- const db=lastRun.debrief||{};
- $("debrief").innerHTML=`<h4>Debrief</h4>${(db.quiz||[]).map((q,i)=>`<p>${esc(q.q)}<br>${q.options.map(o=>`<button class="opt" onclick="this.textContent+=this.dataset.v==='${esc(q.correct)}'?' ✅':' ❌'" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</p>`).join("")}
- <p><b>Teach-back:</b> ${esc(db.teachBack||"")}</p><p class="mut">Run #${lastRun.run_id} tersimpan di SQLite Pi · seed ${lastRun.seed} · deterministic</p>`;
+function pick(el){prediction=el.dataset.v;
+ document.querySelectorAll("#predict .opt").forEach(e=>e.classList.remove("sel"));el.classList.add("sel")}
+async function reveal(){if(!prediction){$("grade").innerHTML='<span class="no">Pick A / B / C first.</span>';return}runLab()}
+async function rerun(){if(scenario)runLab()}
+async function runLab(){
+ const r=await fetch(`/api/scenarios/${scenario.id}/run`,{method:"POST",
+  headers:{"Content-Type":"application/json"},body:JSON.stringify({prediction,controls})});
+ const run=await r.json();
+ az2down=run.state.down_zones.includes(2);
+ $("az2btn").classList.toggle("on",az2down);
+ renderCanvas();playLog(run.log);
+ const g=run.grading;
+ if(g&&g.correct){doneLabs.add(scenario.id);$("lab-"+scenario.id)?.classList.add("done")}
+ $("grade").innerHTML=g?`<span class="${g.correct?"ok":"no"}">${g.correct?"✓ Correct":"✕ Not quite"}</span>
+  <b>${esc(run.outcome_key)}</b>${g.weak_area?` · ${esc(g.weak_area)}`:""}
+  <details><summary>Why</summary>${esc(g.explanation)}
+  <a href="${esc(g.source_url)}" target="_blank" rel="noopener">Docs ↗</a></details>
+  <details><summary>Check</summary>${(run.debrief.quiz||[]).map(q=>`<div style="margin:6px 0">${esc(q.q)}
+   ${q.options.map(o=>`<button class="opt" data-v="${esc(o)}" data-c="${esc(q.correct)}"
+     onclick="this.textContent+=this.dataset.v===this.dataset.c?' ✓':' ✕'">${esc(o)}</button>`).join("")}</div>`).join("")}
+   <i>${esc(run.debrief.teachBack||"")}</i></details>`:"";
 }
-async function revealScenario(){if(!prediction){logEl("Pilih prediksi A/B/C dulu bro.");return}await runScenario()}
-async function rerunScenario(){if(!scenario)return;await runScenario()}
-function scrubTo(v){if(lastRun){clearInterval(playTimer);showLog(lastRun.log,parseInt(v))}}
-function stepBack(){scrubTo(Math.max(0,parseInt($("scrub").value)-1))}
-function stepFwd(){scrubTo(Math.min(lastRun?lastRun.log.length:0,parseInt($("scrub").value)+1))}
-$("azDown").onclick=()=>{az2down=!az2down;renderCanvas();log(az2down?"AZ 2 DOWN. Run system flow to see reroute/break.":"AZ 2 restored.")};
-function loadPreset(id){const p=window._presets.find(x=>x.id===id);nodes=p.nodes.map(n=>({uid:++uid,...n}));az2down=false;renderCanvas();log("Preset loaded: "+p.name)}
-$("loadPreset").onclick=()=>loadPreset($("preset").value);
-$("validate").onclick=async()=>{
- const r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json();
- log(r.findings.length?r.findings.map(f=>`[${f.severity}] ${f.msg}`).join("\n"):"No findings. (Rules over validated metadata only.)");
-};
-$("save").onclick=async()=>{
- const name=prompt("Design name","AZ-700 design "+new Date().toISOString().slice(0,10));if(!name)return;
- const r=await (await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({name,graph:{nodes:nodes.map(n=>({service:n.service,az:n.az})),controls}})})).json();
- log("Saved design #"+r.id+" — "+r.name);refreshSaved();
-};
-async function refreshSaved(){const d=(await (await fetch("/api/designs")).json()).designs;
- $("saved").innerHTML=d.map(x=>`<option value="${x.id}">#${x.id} ${x.name}</option>`).join("")||'<option value="">no saved designs</option>'}
-$("loadSaved").onclick=async()=>{if(!$("saved").value)return;
- const d=await (await fetch("/api/designs/"+$("saved").value)).json();
- nodes=d.graph.nodes.map(n=>({uid:++uid,...n}));Object.assign(controls,d.graph.controls||{});
- renderControls();renderCanvas();log("Loaded design #"+d.id+" — "+d.name)};
 init();
 </script></body></html>

@@ -1,1 +1,114 @@
-{"controlsAvailable":["waf","private_endpoint","private_dns_linked","managed_identity","ddos","backup"],"debrief":{"quiz":[{"correct":"Log saja, request diteruskan","options":["Block request","Log saja, request diteruskan","Shutdown backend"],"q":"WAF Detection mode saat payload cocok rule?"},{"correct":"Tidak — layer tambahan, code tetap harus aman","options":["Ya, jaminan","Tidak — layer tambahan, code tetap harus aman","Ya kalau SKU besar"],"q":"WAF on = SQLi mustahil?"}],"teachBack":"Jelaskan beda Detection vs Prevention, dan kenapa WAF bukan pengganti parameterized query."},"decisions":[{"correct":"B. Lolos ke app/data — tidak ada control yang memblokir","explanation":"Azure WAF on Application Gateway protects against SQL injection/XSS, but only Prevention mode blocks; Detection mode only logs. With WAF off in this model nothing blocks the payload. After reveal, toggle WAF on and re-run to see the blocked path. WAF is one layer — parameterized queries still required.","options":["A. Diblokir otomatis oleh Application Gateway","B. Lolos ke app/data — tidak ada control yang memblokir","C. Berhenti di DNS"],"outcomeOptions":{"blocked":"A. Diblokir otomatis oleh Application Gateway","impact":"B. Lolos ke app/data — tidak ada control yang memblokir"},"prompt":"Payload SQLi masuk, WAF off. Prediksi…","sourceUrl":"https://learn.microsoft.com/en-us/azure/networking/security/zero-trust-application-gateway-waf"}],"facts":[{"checkedDate":"2026-12-22","claim":"Application Gateway WAF protects regional web apps from SQL injection/XSS; Detection mode logs but forwards, Prevention mode blocks.","sourceUrl":"https://learn.microsoft.com/en-us/azure/networking/security/zero-trust-application-gateway-waf","status":"PASS"},{"claim":"Whether a specific real payload would be blocked by a specific ruleset version.","status":"MISSING"}],"id":"sqli-waf","initialState":{"controls":{"managed_identity":true,"private_dns_linked":true,"private_endpoint":true,"waf":false},"edges":[{"from":"appgw","kind":"traffic","to":"app"},{"from":"app","kind":"data","to":"sql"}],"nodes":[{"id":"appgw","service":"application-gateway-v2","tier":"entry","zone":"az1"},{"id":"app","service":"app-service","tier":"compute","zone":"az1"},{"id":"sql","service":"sql-database","tier":"data","zone":"az2"}]},"injects":[{"attack":"sqli","kind":"attack"}],"objective":"AZ-700 · Secure networking (Application Gateway / WAF)","question":"What happens if a SQL injection payload hits an entry tier without WAF?","seed":42,"title":"SQL injection datang — WAF mati","weakArea":"WAF Prevention vs Detection mode"}
+{
+ "controlsAvailable": [
+  "waf",
+  "private_endpoint",
+  "private_dns_linked",
+  "managed_identity",
+  "ddos",
+  "backup"
+ ],
+ "debrief": {
+  "quiz": [
+   {
+    "q": "WAF Detection mode, payload matches?",
+    "options": [
+     "Blocks it",
+     "Logs only, forwards",
+     "Shuts down backend"
+    ],
+    "correct": "Logs only, forwards"
+   },
+   {
+    "q": "WAF on = SQLi impossible?",
+    "options": [
+     "Yes, guaranteed",
+     "No — one layer; code must stay safe",
+     "Yes, on big SKUs"
+    ],
+    "correct": "No — one layer; code must stay safe"
+   }
+  ],
+  "teachBack": "Explain: Detection vs Prevention. Why WAF ≠ parameterized queries."
+ },
+ "decisions": [
+  {
+   "correct": "B. Reaches app/data — nothing blocks it",
+   "explanation": "Azure WAF on Application Gateway protects against SQL injection/XSS, but only Prevention mode blocks; Detection mode only logs. With WAF off in this model nothing blocks the payload. After reveal, toggle WAF on and re-run to see the blocked path. WAF is one layer — parameterized queries still required.",
+   "options": [
+    "A. Blocked by Application Gateway",
+    "B. Reaches app/data — nothing blocks it",
+    "C. Stops at DNS"
+   ],
+   "outcomeOptions": {
+    "blocked": "A. Blocked by Application Gateway",
+    "impact": "B. Reaches app/data — nothing blocks it"
+   },
+   "prompt": "SQLi payload in, WAF off. Your prediction?",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/networking/security/zero-trust-application-gateway-waf"
+  }
+ ],
+ "facts": [
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "Application Gateway WAF protects regional web apps from SQL injection/XSS; Detection mode logs but forwards, Prevention mode blocks.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/networking/security/zero-trust-application-gateway-waf",
+   "status": "PASS"
+  },
+  {
+   "claim": "Whether a specific real payload would be blocked by a specific ruleset version.",
+   "status": "MISSING"
+  }
+ ],
+ "id": "sqli-waf",
+ "initialState": {
+  "controls": {
+   "managed_identity": true,
+   "private_dns_linked": true,
+   "private_endpoint": true,
+   "waf": false
+  },
+  "edges": [
+   {
+    "from": "appgw",
+    "kind": "traffic",
+    "to": "app"
+   },
+   {
+    "from": "app",
+    "kind": "data",
+    "to": "sql"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "appgw",
+    "service": "application-gateway-v2",
+    "tier": "entry",
+    "zone": "az1"
+   },
+   {
+    "id": "app",
+    "service": "app-service",
+    "tier": "compute",
+    "zone": "az1"
+   },
+   {
+    "id": "sql",
+    "service": "sql-database",
+    "tier": "data",
+    "zone": "az2"
+   }
+  ]
+ },
+ "injects": [
+  {
+   "attack": "sqli",
+   "kind": "attack"
+  }
+ ],
+ "objective": "AZ-700 · Secure networking (Application Gateway / WAF)",
+ "question": "SQLi hits the entry tier. WAF is off.",
+ "seed": 42,
+ "title": "SQLi, no WAF",
+ "weakArea": "WAF Prevention vs Detection mode"
+}

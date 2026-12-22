@@ -50,7 +50,7 @@ def db():
 def health():
     return {"status":"ok","catalog":len(CATALOG),
             "playable":sum(1 for s in CATALOG if s["depth"]=="playable"),
-            "scenarios":len(SCENARIOS),"engine":"dynamic-v1",
+            "scenarios":len(SCENARIOS),"engine":"dynamic-v2",
             "checked_at":"2026-12-22"}
 
 @app.get("/api/catalog")
@@ -128,7 +128,7 @@ def components():
         {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable AZ-700; catalog-only behaviour MISSING"},
         {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
         {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
-        {"id":"canvas","name":"Region/AZ canvas","role":"Drag-free tap-to-move nodes across AZ 1-3 + global lane; animation is a view over the log"},
+        {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},
         {"id":"controls","name":"Control toggles","role":"WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
         {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
         {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},

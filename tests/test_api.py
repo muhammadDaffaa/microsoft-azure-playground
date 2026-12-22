@@ -16,7 +16,7 @@ def test_design_roundtrip_and_validate():
     f = c.post("/api/validate", json=g).json()["findings"]
     assert any("single AZ" in x["msg"] for x in f)
 def test_scenarios_components_runs():
-    h = c.get("/health").json(); assert h["scenarios"] == 3 and h["engine"] == "dynamic-v1"
+    h = c.get("/health").json(); assert h["scenarios"] == 3 and h["engine"] == "dynamic-v2"
     assert len(c.get("/api/components").json()["components"]) == 8
     scn = c.get("/api/scenarios/az2-down-web").json()
     assert "correct" not in scn["decisions"][0]  # no answer leak pre-prediction

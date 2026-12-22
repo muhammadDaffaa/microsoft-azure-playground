@@ -3,6 +3,9 @@ FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.1
 Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
 
+## UI v2 (22 Dec 2026) — English, icon-first
+Packet Tracer style canvas (drag devices from bottom palette, link tool, packet animation, event table) + AWS Skill Builder style lab rail (3 labs, predict → reveal → check). Minimal text; detail in inspector / Why / Check.
+
 ## Prototype components (dynamic-v1, 22 Dec 2026)
 1. **Docs-validated catalog** (`app/catalog.json`) — role + AZ model + source + checked date per service.
 2. **Scenario-as-data** (`app/scenarios/*.json`) — what-if question, initial state, injects, predict A/B/C, facts+provenance, debrief. New scenario = new JSON, no engine change. Validate with expert-dynamic-web-programming `scenario_check.py`.
