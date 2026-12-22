@@ -49,10 +49,36 @@ main{flex:1;display:grid;grid-template-columns:204px 1fr 236px;min-height:0}
 .azcol.down{border-color:var(--bad);background:rgba(192,57,43,.07)}
 .azcol label{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--mut)}
 .azcol.down label{color:var(--bad)}
-#links{position:absolute;inset:0;width:100%;height:100%}
-#links line{stroke:#8fb3d9;stroke-width:2}
-#links line.hot{stroke:var(--ok);stroke-width:3.5}
-#links line.dead{stroke:var(--bad);stroke-dasharray:5 5}
+#links{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#links path{fill:none;stroke:#8fb3d9;stroke-width:2;stroke-linecap:round;opacity:.84}
+#links .pulse{stroke:#5b9bd5;stroke-width:3;stroke-dasharray:.035 .16;opacity:.5;animation:linkPulse 2.8s linear infinite}
+#links .born .base{stroke-dasharray:1;stroke-dashoffset:1;animation:linkDraw .68s cubic-bezier(.22,.8,.24,1) forwards}
+#links .born .pulse,#links .born .end{opacity:0;animation:linkArrive .3s ease .58s forwards}
+#links .born .pulse{animation:linkArrive .3s ease .58s forwards,linkPulse 2.8s linear .68s infinite}
+#links .end{fill:#5b9bd5;stroke:#fff;stroke-width:1.5}
+#links .hot .base{stroke:var(--ok);stroke-width:3.5;opacity:1}
+#links .hot .pulse{stroke:var(--ok);opacity:.85}
+#links .hot .end{fill:var(--ok)}
+#links .dead .base{stroke:var(--bad);stroke-dasharray:.045 .035;opacity:.72}
+#links .dead .pulse{stroke:var(--bad);opacity:.28;animation-duration:5s}
+#links .dead .end{fill:var(--bad)}
+#links .dying .base{stroke-dasharray:1;animation:linkRetract .38s ease forwards}
+#links .dying .pulse,#links .dying .end{animation:linkVanish .3s ease forwards}
+#links #linkPreview{stroke:var(--acc);stroke-width:2.5;stroke-dasharray:.045 .03;opacity:.9;animation:linkPulse 1.1s linear infinite}
+#links #linkPreviewEnd{fill:#fff;stroke:var(--acc);stroke-width:2.5}
+@keyframes linkDraw{to{stroke-dashoffset:0}}
+@keyframes linkRetract{from{stroke-dashoffset:0;opacity:.84}to{stroke-dashoffset:1;opacity:0}}
+@keyframes linkPulse{to{stroke-dashoffset:-.195}}
+@keyframes linkArrive{to{opacity:.5}}
+@keyframes linkVanish{to{opacity:0}}
+.node.linksrc .ic{outline:3px dashed var(--acc);background:#e8f1fb;animation:linkSource 1s ease-in-out infinite alternate}
+@keyframes linkSource{from{transform:scale(1)}to{transform:scale(1.07)}}
+@media(prefers-reduced-motion:reduce){
+ #links .pulse,#links .born .base,#links .born .pulse,#links .born .end,
+ #links .dying .base,#links .dying .pulse,#links .dying .end,#links #linkPreview,
+ .node.linksrc .ic{animation:none!important}
+ #links .born .base{stroke-dashoffset:0}#links .born .pulse{opacity:.5}#links .born .end{opacity:1}
+}
 .node{position:absolute;width:88px;transform:translate(-50%,-50%);text-align:center;cursor:grab;user-select:none;-webkit-user-select:none;z-index:2}
 .node .ic{width:48px;height:48px;margin:0 auto;border-radius:12px;display:grid;place-items:center;color:var(--c,#999)}
 .node .ic svg{width:26px;height:26px}.node .ic img{width:44px;height:44px;object-fit:contain;pointer-events:none}
@@ -121,6 +147,33 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
 #insp a{color:var(--acc);font-weight:700;text-decoration:none}
 .find{font-size:12px;padding:7px 9px;border-radius:9px;background:#fdf6e3;margin:6px 0;line-height:1.4}
 .find.high{background:#fdecea}
+/* per-resource config */
+.cfg{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.cfg h5{margin:0 0 4px;font-size:12px;letter-spacing:.06em;color:var(--mut)}
+.cfg .hint{font-size:11px;color:var(--mut);margin:0 0 8px}
+.cfg label{display:block;font-size:11.5px;font-weight:700;color:var(--mut);margin:9px 0 3px}
+.cfg select,.cfg input[type=text],.cfg input[type=number]{width:100%;border:1px solid var(--line);border-radius:9px;
+ padding:8px 10px;min-height:38px;background:#fff;font:inherit;font-size:13px;color:var(--ink)}
+.cfg .tgl{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0 0}
+.cfg .tgl span{font-size:12.5px;font-weight:600}
+.cfg .tgl input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.cfg .reset{margin-top:12px;width:100%;border:1px solid var(--line);background:#fff;border-radius:9px;min-height:38px;font-weight:700}
+.node .cfgdot{position:absolute;top:-7px;left:50%;margin-left:-8px;background:var(--acc);color:#fff;border-radius:50%;
+ width:17px;height:17px;font-size:10px;display:grid;place-items:center;box-shadow:0 2px 6px rgba(14,34,56,.3);z-index:3}
+/* corner + / - on every resource (Alex 22 Dec 2026): + adds another, - detaches (undo) */
+.node .pm{position:absolute;top:-6px;z-index:4;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line);
+ background:rgba(255,255,255,.96);font-size:13px;font-weight:800;line-height:1;display:grid;place-items:center;
+ padding:0;box-shadow:0 2px 6px rgba(14,34,56,.2);transition:transform .14s ease,background .14s ease,color .14s ease}
+.node .pm::after{content:"";position:absolute;inset:-7px;border-radius:50%}
+.node .pm.plus{left:-4px;color:var(--ok);border-color:#bfe3d2}
+.node .pm.minus{right:-4px;color:var(--bad);border-color:#f2c9c4}
+.node .pm:hover{transform:scale(1.14)}
+.node .pm.plus:hover{background:var(--ok);color:#fff}
+.node .pm.minus:hover{background:var(--bad);color:#fff}
+.node .pm:active{transform:scale(.94)}
+.node.dragging .pm{display:none}
+.node.global .pm{top:1px}
+@media(max-width:900px){.node .pm{width:22px;height:22px;top:-7px;font-size:14px}}
 @media(max-width:900px){
  main{grid-template-columns:1fr;overflow:auto}
  #rail{order:2;border:0}#insp{order:3;border:0}
@@ -236,6 +289,32 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 .pbtns button{border:1px solid var(--line);background:#fff;border-radius:10px;min-height:38px;font-size:12.5px;font-weight:700}
 .pbtns button:hover{border-color:#9fc3e8;background:#f4f9fe}
 #projName{font-size:12px;color:var(--mut);margin-top:6px;min-height:16px}
+/* visual management group / landing zone */
+#alz{position:fixed;inset:54px 0 0;background:rgba(10,29,51,.45);z-index:41;display:none;padding:14px}
+#alzCard{background:#fff;border-radius:20px;max-width:1180px;margin:0 auto;max-height:100%;overflow:auto;padding:16px;box-shadow:0 24px 60px rgba(10,29,51,.35)}
+.mgbox{border:2px solid #b9d2ee;border-radius:18px;padding:10px;background:linear-gradient(180deg,#f4f9fe,#fff)}
+.mgbox.platform{border-color:#8fb8e8;background:linear-gradient(180deg,#eaf3fd,#fff)}
+.mgbox.landing{border-color:#9fd8c0;background:linear-gradient(180deg,#ecf8f2,#fff)}
+.mgbox.sandbox{border-color:#e8d9ae;background:linear-gradient(180deg,#fff9ea,#fff)}
+.mghead{display:flex;align-items:center;gap:7px;font-weight:800;font-size:14px}
+.mghead small{color:var(--mut);font-weight:700}
+.mghead button,.subhead button,.rghead button{border:0;background:transparent;cursor:pointer;border-radius:6px;min-height:26px;padding:2px 5px}
+.mghead button:hover,.subhead button:hover,.rghead button:hover{background:#eaf2fb}
+.mgkids{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:9px}
+.subbox{border:1.5px dashed #a9c6e6;border-radius:14px;padding:9px;background:#fff}
+.subhead{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px}
+.rgbox{border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px;background:#fbfdff}
+.rghead{display:flex;align-items:center;gap:6px;font-weight:700;font-size:12.5px}
+.rghead .hc{margin-left:auto;color:var(--mut);font-size:11px}
+.reschips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.reschip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:99px;
+ padding:3px 10px 3px 4px;font-size:11.5px;font-weight:700;min-height:32px;cursor:pointer}
+.reschip:hover{border-color:#9fc3e8;background:#f4f9fe;transform:translateY(-1px)}
+.reschip img{width:22px;height:22px;object-fit:contain}
+.resempty{color:var(--mut);font-size:11.5px}
+.inherit{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
+.inherit span{background:#e8f1fb;border-radius:99px;padding:5px 11px;font-size:11.5px;font-weight:800;color:var(--acc)}
+@media(max-width:700px){#alz{padding:8px;inset:54px 0 0}.mgkids{grid-template-columns:1fr}}
 /* hierarchy tree */
 #hier{font-size:12px;line-height:1.35}
 .hrow{display:flex;align-items:center;gap:4px;padding:2px 0;min-height:26px}
@@ -257,6 +336,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <div class="hsub" id="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
  <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
+ <button class="hbtn" onclick="toggleAlz()">🏛 Landing Zone</button>
  <button class="hbtn" onclick="saveProject()">Save project</button>
  <span title="Pi"><span class="dot"></span></span>
 </header>
@@ -265,6 +345,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <aside id="rail">
   <h4>Labs</h4><div id="labs"></div>
   <h4 style="margin-top:14px">Free build</h4><div id="presets"></div>
+  <h4 style="margin-top:14px">Hierarchy</h4>
+  <div id="hier" aria-label="Management group subscription resource group hierarchy"></div>
+  <div class="hadd">
+   <button onclick="addHier('mg')" title="Add management group">＋ MG</button>
+   <button onclick="addHier('sub')" title="Add subscription">＋ Sub</button>
+   <button onclick="addHier('rg')" title="Add resource group">＋ RG</button>
+  </div>
   <h4 style="margin-top:14px">My projects</h4>
   <select id="projects" aria-label="My simulation projects" onchange="openProject(this.value)"></select>
   <div id="projName">Unsaved design</div>
@@ -274,16 +361,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
    <button onclick="exportProject()">⬇ Export</button><button onclick="$('importFile').click()">⬆ Import</button>
    <button onclick="deleteProject()" style="color:var(--bad)">🗑 Delete</button><button onclick="runFlow()">▶ Simulate</button>
   </div>
-  <h4 style="margin-top:14px">Hierarchy</h4>
-  <div id="hier" aria-label="Management group subscription resource group hierarchy"></div>
-  <div class="hadd">
-   <button onclick="addHier('mg')" title="Add management group">＋ MG</button>
-   <button onclick="addHier('sub')" title="Add subscription">＋ Sub</button>
-   <button onclick="addHier('rg')" title="Add resource group">＋ RG</button>
-  </div>
   <input type="file" id="importFile" accept="application/json,.json" hidden onchange="importProject(this)">
   <select id="saved" aria-label="Saved designs" style="display:none"></select>
-  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Drag device in · drag node to 🗑 to detach.<br>Palette badge: G = Global · R = Regional.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
+  <div class="fine">Independent lab — not Microsoft.<br>Docs checked 22 Dec 2026.<br>Catalog-only = behaviour MISSING.<br>Drag device in · <b>+</b> add another · <b>−</b> detach (undo).<br>Palette badge: G = Global · R = Regional.<br>Service icons © Microsoft, Azure Architecture Center — diagrams/training use, unmodified.</div>
  </aside>
 
  <section id="center">
@@ -323,6 +403,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  </aside>
 </main>
 <div id="world" role="dialog" aria-label="World regions"><div id="worldCard"></div></div>
+<div id="alz" role="dialog" aria-label="Management group and Azure Landing Zone hierarchy"><div id="alzCard"></div></div>
 <div id="tip" role="tooltip"></div><div id="ghost"></div><div id="toast"></div>
 <script>
 let catalog=[],nodes=[],edges=[],sel=null,uid=0,az2down=false,linkMode=false,linkFrom=null;
@@ -369,7 +450,61 @@ function renderHierarchy(){
        row(depth+2,"📦",r,"rg",`<span class="hc">${count(r.id)}</span>`)).join("")).join("")
    +mgHtml(m.id,depth+1)).join("");
  el.innerHTML=mgHtml(null,0)||"<p>—</p>";
+ if($("alz")&&$("alz").style.display==="block")renderAlz();
 }
+
+/* Visual Management Group / Azure Landing Zone (nested boxes, live state) */
+function toggleAlz(){const w=$("alz");w.style.display=w.style.display==="block"?"none":"block";
+ if(w.style.display==="block")renderAlz()}
+function alzClass(m){const n=(m.name+" "+m.id).toLowerCase();
+ return n.includes("platform")?"platform":n.includes("landing")||n.includes("corp")||n.includes("online")?"landing":
+ n.includes("sandbox")?"sandbox":""}
+function applyAlzTemplate(){
+ const mg=(id,name,parent_id)=>{if(!hierarchy.management_groups.some(m=>m.id===id))
+  hierarchy.management_groups.push({id,name,parent_id})};
+ const sub=(id,name,management_group_id)=>{if(!hierarchy.subscriptions.some(s=>s.id===id))
+  hierarchy.subscriptions.push({id,name,management_group_id})};
+ const rg=(id,name,subscription_id)=>{if(!hierarchy.resource_groups.some(r=>r.id===id))
+  hierarchy.resource_groups.push({id,name,subscription_id})};
+ mg("mg-platform","Platform","mg-root");mg("mg-landing-zones","Landing Zones","mg-root");
+ mg("mg-corp","Corp","mg-landing-zones");mg("mg-online","Online","mg-landing-zones");
+ mg("mg-sandbox","Sandbox","mg-root");mg("mg-decommissioned","Decommissioned","mg-root");
+ sub("sub-identity","Identity","mg-platform");sub("sub-management","Management","mg-platform");
+ sub("sub-connectivity","Connectivity","mg-platform");
+ rg("rg-identity","rg-identity","sub-identity");rg("rg-management","rg-management","sub-management");
+ rg("rg-connectivity-hub","rg-connectivity-hub","sub-connectivity");
+ renderHierarchy();toast("ALZ template applied — Save project to keep it");
+}
+function renderAlz(){
+ const resChips=rgid=>{const list=nodes.filter(n=>n.resource_group_id===rgid);
+  return list.length?list.map(n=>{const s=svc(n.service);return `<button class="reschip"
+   onclick="toggleAlz();selectNode('${n.uid}')" title="${esc(crumbOf(n))}">${icon(s)}${esc(nodeName(n))}</button>`}).join("")
+  :'<span class="resempty">empty</span>'};
+ const rgHtml=r=>`<div class="rgbox"><div class="rghead">📦 ${esc(r.name)}
+   <button onclick="renameHier('rg','${r.id}')" aria-label="Rename ${esc(r.name)}" title="Rename">✏️</button>
+   <span class="hc">${nodes.filter(n=>n.resource_group_id===r.id).length} res</span></div>
+   <div class="reschips">${resChips(r.id)}</div></div>`;
+ const subHtml=s=>`<div class="subbox"><div class="subhead">🔑 ${esc(s.name)}
+   <button onclick="renameHier('sub','${s.id}')" aria-label="Rename ${esc(s.name)}" title="Rename">✏️</button></div>
+   ${hierarchy.resource_groups.filter(r=>r.subscription_id===s.id).map(rgHtml).join("")||'<p class="resempty">No resource group</p>'}</div>`;
+ const mgHtml=m=>{const kids=hierarchy.management_groups.filter(x=>x.parent_id===m.id);
+   const subs=hierarchy.subscriptions.filter(s=>s.management_group_id===m.id);
+   return `<div class="mgbox ${alzClass(m)}"><div class="mghead">🏢 ${esc(m.name)}
+    <small>Management Group</small>
+    <button onclick="renameHier('mg','${m.id}')" aria-label="Rename ${esc(m.name)}" title="Rename">✏️</button></div>
+    <div class="mgkids">${kids.map(mgHtml).join("")}${subs.map(subHtml).join("")}</div></div>`};
+ const roots=hierarchy.management_groups.filter(m=>!m.parent_id);
+ $("alzCard").innerHTML=`<div class="wrow"><h3 style="margin-right:auto">🏛 Management Groups · Azure Landing Zone</h3>
+  <button class="chip" onclick="applyAlzTemplate()">＋ ALZ template</button>
+  <button class="chip" onclick="toggleAlz()">✕ Close</button></div>
+  <div class="inherit"><span>Azure Policy ↓ inherit</span><span>RBAC ↓ inherit</span>
+  <span>Platform = shared services</span><span>Landing Zones = workloads</span></div>
+  ${roots.map(mgHtml).join("")}
+  <p class="wfacts">Tap a resource chip to inspect it on canvas · ✏️ rename · exact hierarchy is yours to edit,
+  template follows CAF platform / landing-zone split · <a href="https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/"
+  target="_blank" rel="noopener">CAF Landing Zone ↗</a> checked 22 Dec 2026</p>`;
+}
+document.getElementById("alz").onclick=e=>{if(e.target.id==="alz")toggleAlz()};
 function renameHier(kind,id){
  const list={mg:"management_groups",sub:"subscriptions",rg:"resource_groups"}[kind];
  const item=hierarchy[list].find(x=>x.id===id);if(!item)return;
@@ -407,6 +542,41 @@ const SCOPE={global:["🌐 Global","Nonregional — not pinned to an AZ"],
  missing:["? Scope MISSING","Not validated yet"]};
 const azLabel=s=>({"nonregional-global":"Nonregional","zone-redundant":"Zone-redundant",
  "zone-redundant+zonal":"Zone-redundant / zonal","zonal":"Zonal · single AZ","see-source":"AZ model MISSING"})[s.az_model]||s.az_model;
+let configSchemas={};
+const cfgSchema=id=>configSchemas[id]||[];
+const defaultConfig=id=>Object.fromEntries(cfgSchema(id).map(f=>[f.key,f.default]));
+const nodeConfig=n=>({...defaultConfig(n.service),...(n.config||{})});
+const cfgChanged=n=>cfgSchema(n.service).some(f=>nodeConfig(n)[f.key]!==f.default);
+function setConfig(u,key,el){
+ const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ const f=cfgSchema(n.service).find(x=>x.key===key);if(!f)return;
+ n.config=n.config||{};
+ n.config[key]=f.type==="bool"?el.checked:f.type==="number"?Number(el.value):el.value;
+ if(n.config[key]===f.default)delete n.config[key];
+ renderCanvas();validate();
+}
+function resetConfig(u){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ n.config={};renderCanvas();inspect(svc(n.service),n);validate();toast("Config reset to defaults")}
+function configForm(s,n){
+ const fields=cfgSchema(s.id);if(!fields.length)return"";
+ const cfg=nodeConfig(n);
+ const field=f=>{
+  const id=`cfg-${f.key}`,v=cfg[f.key];
+  if(f.type==="bool")return`<div class="tgl"><span>${esc(f.label)}</span>
+   <input type="checkbox" id="${id}" ${v?"checked":""} onchange="setConfig('${n.uid}','${f.key}',this)"
+    aria-label="${esc(f.label)}"></div>`;
+  if(f.type==="select")return`<label for="${id}">${esc(f.label)}</label>
+   <select id="${id}" onchange="setConfig('${n.uid}','${f.key}',this)">
+   ${f.options.map(o=>`<option value="${esc(o)}" ${o===v?"selected":""}>${esc(o==="inherit"?"Inherit global control":o)}</option>`).join("")}</select>`;
+  return`<label for="${id}">${esc(f.label)}</label>
+   <input type="${f.type}" id="${id}" value="${esc(v)}" ${f.type==="number"?`min="${f.min}" max="${f.max}"`:`maxlength="64" placeholder="${esc(f.placeholder||"")}"`}
+    onchange="setConfig('${n.uid}','${f.key}',this)">`;
+ };
+ return`<div class="cfg"><h5>⚙ CONFIGURE</h5>
+  <p class="hint">Per-resource settings. Overrides the global chips in simulation.</p>
+  ${fields.map(field).join("")}
+  <button class="reset" onclick="resetConfig('${n.uid}')">Reset config</button></div>`;
+}
 function showTip(el,id){
  const s=svc(id);if(!s)return;const sc=scopeOf(s),tip=$("tip");
  tip.innerHTML=`<b>${esc(s.name)}</b><p>${esc(s.purpose)}</p>
@@ -438,6 +608,7 @@ const ROW={entry:30,network:46,security:46,compute:60,messaging:72,data:84,ops:9
 const TIER_ORDER=["entry","network","compute","messaging","data"];
 async function init(){
  catalog=(await (await fetch("/api/catalog")).json()).services;
+ configSchemas=(await (await fetch("/api/config-schemas")).json()).schemas||{};
  regions=(await (await fetch("/api/regions")).json()).regions;
  await loadAvailability();
  const presets=(await (await fetch("/api/presets")).json()).presets;
@@ -463,7 +634,33 @@ function renderControls(){
 }
 function toggleControl(k){controls[k]=!controls[k];renderControls();validate()}
 function toggleAz2(){az2down=!az2down;$("az2btn").classList.toggle("on",az2down);renderCanvas();validate()}
-function toggleLink(){linkMode=!linkMode;linkFrom=null;$("linkbtn").classList.toggle("on",linkMode)}
+let linkPointer=null;
+function toggleLink(){linkMode=!linkMode;linkFrom=null;linkPointer=null;
+ $("linkbtn").classList.toggle("on",linkMode);renderCanvas()}
+function connectNodes(a,b){
+ if(String(a)===String(b))return;
+ const i=edges.findIndex(([x,y])=>(String(x)===String(a)&&String(y)===String(b))||
+  (String(y)===String(a)&&String(x)===String(b)));
+ if(i>=0)edges.splice(i,1);else edges.push([a,b]);
+ linkFrom=null;linkPointer=null;renderCanvas();
+}
+addEventListener("pointermove",e=>{
+ if(!linkMode||!linkFrom)return;
+ const r=$("stage").getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
+ linkPointer={x:(e.clientX-r.left)/r.width*100,y:(e.clientY-r.top)/r.height*100};
+ renderLinks();
+});
+addEventListener("pointerup",e=>{
+ if(!linkMode||!linkFrom)return;
+ const el=document.elementFromPoint(e.clientX,e.clientY)?.closest?.(".node");
+ if(!el||!el.id.startsWith("node-"))return;
+ const target=el.id.slice(5),src=nodes.find(n=>String(n.uid)===String(linkFrom));
+ const r=$("stage").getBoundingClientRect();
+ if(src&&String(target)!==String(linkFrom)&&
+    Math.hypot(e.clientX-(r.left+src.x/100*r.width),e.clientY-(r.top+src.y/100*r.height))>28)
+  connectNodes(linkFrom,target);
+});
 /* palette */
 function renderCats(){
  const cats=["All","Networking","Compute","Data","Security","Ops","Catalog"];
@@ -527,10 +724,17 @@ function renderCanvas(){
  });
  nodes.forEach(n=>{
   const s=svc(n.service),d=document.createElement("div");
-  d.className="node"+(String(sel)===String(n.uid)?" sel":"")+((az2down&&n.az===2)?" off":"");
+  d.className="node"+(n.az===0?" global":"")+(String(sel)===String(n.uid)?" sel":"")+
+   (linkMode&&String(linkFrom)===String(n.uid)?" linksrc":"")+((az2down&&n.az===2)?" off":"");
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
   ensureNodeScope(n);
-  d.innerHTML=`<div class="ic">${icon(s)}</div><div class="nm">${esc(nodeName(n))}</div>
+  d.innerHTML=`<button class="pm plus" title="Add another ${esc(short(s.name))}" aria-label="Add another ${esc(nodeName(n))}"
+    onpointerdown="event.stopPropagation()" onmouseenter="hideTip()"
+    onclick="event.stopPropagation();duplicateNode('${n.uid}')">+</button>
+   <button class="pm minus" title="Detach ${esc(nodeName(n))}" aria-label="Detach ${esc(nodeName(n))}"
+    onpointerdown="event.stopPropagation()" onmouseenter="hideTip()"
+    onclick="event.stopPropagation();detachNode(nodes.find(x=>String(x.uid)==='${n.uid}'))">−</button>
+   ${cfgChanged(n)?'<span class="cfgdot" title="Configured">⚙</span>':""}<div class="ic">${icon(s)}</div><div class="nm">${esc(nodeName(n))}</div>
    ${nodeName(n)!==short(s.name)?`<div class="svc">${esc(short(s.name))}</div>`:""}
    <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
   d.tabIndex=0;d.setAttribute("role","button");
@@ -542,16 +746,116 @@ function renderCanvas(){
  });
  renderLinks();renderScores();renderHierarchy();
 }
+/* Dynamic connection web: link DOM is preserved (never rebuilt wholesale),
+   new links draw source->target, removed links retract, curves spring while
+   nodes move, and a dashed rubber band previews Link mode before connecting. */
+const linkState=new Map();let linkRaf=0;
+const linkKey=(a,b)=>[String(a),String(b)].sort().join("↔");
+const reducedMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
+function curveTarget(a,b,key){
+ const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dx=b.x-a.x,dy=b.y-a.y;
+ const dist=Math.hypot(dx,dy)||1;
+ let hash=0;for(const ch of key)hash=(hash*31+ch.charCodeAt(0))>>>0;
+ const sign=hash%2?1:-1,bend=Math.min(7,Math.max(1.2,dist*.13))*sign;
+ return{x:mx-dy/dist*bend,y:my+dx/dist*bend};
+}
+function pathD(st,w,h){
+ return `M ${st.ax/100*w} ${st.ay/100*h} Q ${st.cx/100*w} ${st.cy/100*h} ${st.bx/100*w} ${st.by/100*h}`;
+}
+function paintLink(st){
+ const svg=$("links"),w=svg.clientWidth,h=svg.clientHeight,d=pathD(st,w,h);
+ st.base.setAttribute("d",d);st.pulse.setAttribute("d",d);
+ st.end.setAttribute("cx",st.bx/100*w);st.end.setAttribute("cy",st.by/100*h);
+}
+function springLinks(){
+ linkRaf=0;let moving=false;
+ linkState.forEach(st=>{
+  if(st.dying)return;
+  const dx=st.tx-st.cx,dy=st.ty-st.cy;
+  if(reducedMotion()){st.cx=st.tx;st.cy=st.ty;st.vx=st.vy=0}
+  else{
+   st.vx=(st.vx+dx*.14)*.66;st.vy=(st.vy+dy*.14)*.66;
+   st.cx+=st.vx;st.cy+=st.vy;
+   if(Math.abs(dx)>.04||Math.abs(dy)>.04||Math.abs(st.vx)>.04||Math.abs(st.vy)>.04)moving=true;
+   else{st.cx=st.tx;st.cy=st.ty;st.vx=st.vy=0}
+  }
+  paintLink(st);
+ });
+ if(moving)linkRaf=requestAnimationFrame(springLinks);
+}
+function scheduleSpring(){if(!linkRaf)linkRaf=requestAnimationFrame(springLinks)}
 function renderLinks(hotPair){
- const svg=$("links"),st=$("stage");
- svg.setAttribute("viewBox",`0 0 ${st.clientWidth} ${st.clientHeight}`);
- svg.innerHTML=edges.map(([a,b])=>{
+ const svg=$("links"),stg=$("stage"),w=stg.clientWidth,h=stg.clientHeight;
+ if(!w||!h)return;
+ svg.setAttribute("viewBox",`0 0 ${w} ${h}`);
+ const desired=new Map();
+ edges.forEach(([a,b])=>{
   const na=nodes.find(n=>String(n.uid)===String(a)),nb=nodes.find(n=>String(n.uid)===String(b));
-  if(!na||!nb)return"";
+  if(na&&nb)desired.set(linkKey(a,b),{a,b,na,nb});
+ });
+ /* Removed links retract instead of vanishing. */
+ linkState.forEach((st,key)=>{
+  if(desired.has(key)||st.dying)return;
+  st.dying=true;[st.base,st.pulse,st.end].forEach(el=>el.style.animationDelay="0ms");
+  st.group.classList.remove("born","hot");
+  st.group.classList.add("dying");
+  st.timer=setTimeout(()=>{st.group.remove();linkState.delete(key)},
+   reducedMotion()?0:400);
+ });
+ let bornIndex=0;
+ desired.forEach(({a,b,na,nb},key)=>{
+  let st=linkState.get(key);
+  if(!st){
+   const ns="http://www.w3.org/2000/svg",group=document.createElementNS(ns,"g");
+   const base=document.createElementNS(ns,"path"),pulse=document.createElementNS(ns,"path");
+   const end=document.createElementNS(ns,"circle");
+   base.setAttribute("class","base");base.setAttribute("pathLength","1");
+   pulse.setAttribute("class","pulse");pulse.setAttribute("pathLength","1");
+   end.setAttribute("class","end");end.setAttribute("r","3.5");
+   group.dataset.key=key;group.classList.add("born");
+   const delay=reducedMotion()?0:Math.min(bornIndex++*55,700);
+   [base,pulse,end].forEach(el=>el.style.animationDelay=delay+"ms");
+   group.append(base,pulse,end);svg.appendChild(group);
+   const c=curveTarget(na,nb,key);
+   st={group,base,pulse,end,cx:c.x,cy:c.y,tx:c.x,ty:c.y,vx:0,vy:0,dying:false};
+   linkState.set(key,st);
+   setTimeout(()=>group.classList.remove("born"),delay+750);
+  }else if(st.dying){
+   clearTimeout(st.timer);st.dying=false;
+   [st.base,st.pulse,st.end].forEach(el=>el.style.animationDelay="0ms");
+   st.group.classList.remove("dying");
+   st.group.classList.add("born");
+   setTimeout(()=>st.group.classList.remove("born"),750);
+  }
+  st.ax=na.x;st.ay=na.y;st.bx=nb.x;st.by=nb.y;
+  const c=curveTarget(na,nb,key);st.tx=c.x;st.ty=c.y;
   const dead=az2down&&(na.az===2||nb.az===2);
-  const hot=hotPair&&String(hotPair[0])===String(a)&&String(hotPair[1])===String(b);
-  return `<line class="${hot?"hot":dead?"dead":""}" x1="${na.x/100*st.clientWidth}" y1="${na.y/100*st.clientHeight}" x2="${nb.x/100*st.clientWidth}" y2="${nb.y/100*st.clientHeight}"/>`;
- }).join("");
+  const hot=hotPair&&((String(hotPair[0])===String(a)&&String(hotPair[1])===String(b))||
+   (String(hotPair[0])===String(b)&&String(hotPair[1])===String(a)));
+  st.group.classList.toggle("dead",!!dead);
+  st.group.classList.toggle("hot",!!hot);
+  paintLink(st);
+ });
+ /* Rubber-band preview while choosing the second Link-mode node. */
+ let preview=svg.querySelector("#linkPreview"),previewEnd=svg.querySelector("#linkPreviewEnd");
+ const src=linkMode&&linkFrom&&linkPointer?
+  nodes.find(n=>String(n.uid)===String(linkFrom)):null;
+ if(src){
+  const ns="http://www.w3.org/2000/svg";
+  if(!preview){
+   preview=document.createElementNS(ns,"path");preview.id="linkPreview";
+   preview.setAttribute("pathLength","1");svg.appendChild(preview);
+   previewEnd=document.createElementNS(ns,"circle");previewEnd.id="linkPreviewEnd";
+   previewEnd.setAttribute("r","5");svg.appendChild(previewEnd);
+  }
+  const c=curveTarget(src,linkPointer,"preview");
+  preview.setAttribute("d",pathD({ax:src.x,ay:src.y,bx:linkPointer.x,by:linkPointer.y,
+   cx:c.x,cy:c.y},w,h));
+  previewEnd.setAttribute("cx",linkPointer.x/100*w);
+  previewEnd.setAttribute("cy",linkPointer.y/100*h);
+  svg.append(preview,previewEnd);
+ }else{preview?.remove();previewEnd?.remove()}
+ scheduleSpring();
 }
 addEventListener("resize",()=>renderLinks());
 let undoState=null,toastTimer=null;
@@ -567,6 +871,20 @@ function detachNode(n){
  nodes=nodes.filter(x=>String(x.uid)!==String(n.uid));
  edges=edges.filter(([a,b])=>String(a)!==String(n.uid)&&String(b)!==String(n.uid));
  sel=null;renderCanvas();validate();toast(short(svc(n.service).name)+" detached",true);
+}
+function duplicateNode(u){
+ const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ const s=svc(n.service),copy=JSON.parse(JSON.stringify(n));
+ copy.uid=++uid;
+ const base=short(s.name),taken=new Set(nodes.map(m=>nodeName(m)));
+ let name=base+" "+(nodes.filter(m=>m.service===n.service).length+1);
+ if(taken.has(name)){let i=2;while(taken.has(base+" "+i))i++;name=base+" "+i}
+ copy.name=name;
+ copy.x=Math.min(93,(n.x??50)+12);copy.y=Math.min(91,(n.y??50)+8);
+ if(copy.az!==0)copy.az=copy.x<34?1:copy.x<67?2:3;
+ nodes.push(ensureNodeScope(copy));
+ sel=copy.uid;renderCanvas();inspect(s,copy);validate();
+ toast(name+" added — Link tool to connect it");
 }
 function palettePointer(e,id){
  const s=svc(id);if(s.depth!=="playable")return;
@@ -596,12 +914,9 @@ function palettePointer(e,id){
 function nodePointer(e,n){
  e.preventDefault();
  if(linkMode){
-  if(!linkFrom){linkFrom=n.uid;selectNode(n.uid);return}
-  if(String(linkFrom)!==String(n.uid)){
-   const i=edges.findIndex(([a,b])=>(String(a)===String(linkFrom)&&String(b)===String(n.uid))||(String(b)===String(linkFrom)&&String(a)===String(n.uid)));
-   if(i>=0)edges.splice(i,1);else edges.push([linkFrom,n.uid]);
-  }
-  linkFrom=null;renderCanvas();return;
+  if(!linkFrom){linkFrom=n.uid;linkPointer={x:n.x,y:n.y};selectNode(n.uid);return}
+  if(String(linkFrom)===String(n.uid)){linkFrom=null;linkPointer=null;renderCanvas();return}
+  connectNodes(linkFrom,n.uid);return;
  }
  selectNode(n.uid);
  const st=$("stage"),r=st.getBoundingClientRect(),trash=$("trash");
@@ -631,15 +946,41 @@ function nodePointer(e,n){
  };
  addEventListener("pointermove",move);addEventListener("pointerup",up);
 }
+/* Connect only the new node (nearest neighbours in adjacent tiers), preserving
+   manual links instead of rebuilding the whole web on every add. */
+function connectNewNode(n){
+ const role=svc(n.service).role,others=nodes.filter(m=>String(m.uid)!==String(n.uid));
+ if(!others.length)return;
+ const nearest=list=>list.slice().sort((a,b)=>
+  ((a.az===n.az?0:1)-(b.az===n.az?0:1))||
+  Math.hypot(a.x-n.x,a.y-n.y)-Math.hypot(b.x-n.x,b.y-n.y)).slice(0,2);
+ const add=(a,b)=>{if(!edges.some(([x,y])=>
+   (String(x)===String(a)&&String(y)===String(b))||
+   (String(y)===String(a)&&String(x)===String(b))))edges.push([a,b])};
+ const tier=TIER_ORDER.indexOf(role);
+ if(tier>=0){
+  for(let i=tier-1;i>=0;i--){
+   const prev=others.filter(m=>svc(m.service).role===TIER_ORDER[i]);
+   if(prev.length){nearest(prev).forEach(m=>add(m.uid,n.uid));break}
+  }
+  for(let i=tier+1;i<TIER_ORDER.length;i++){
+   const next=others.filter(m=>svc(m.service).role===TIER_ORDER[i]);
+   if(next.length){nearest(next).forEach(m=>add(n.uid,m.uid));break}
+  }
+ }else{
+  const compute=others.filter(m=>svc(m.service).role==="compute");
+  nearest(compute.length?compute:others).slice(0,1).forEach(m=>add(m.uid,n.uid));
+ }
+}
 function addNode(id,x,y){
  const s=svc(id);
  if(s.depth!=="playable"){inspect(s);return}
  const counts=[1,2,3].map(az=>nodes.filter(n=>n.az===az).length);
  const az=s.az_model.startsWith("nonregional")?0:(x!=null?(x<34?1:x<67?2:3):counts.indexOf(Math.min(...counts))+1);
  const same=nodes.filter(m=>m.service===id).length;
- const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,
+ const n=ensureNodeScope({uid:++uid,service:id,az,x:x??null,y:y??null,config:{},
   name:short(s.name)+(same?" "+(same+1):"")});
- nodes.push(n);autoEdges();renderCanvas();selectNode(n.uid);validate();
+ nodes.push(n);layout();connectNewNode(n);renderCanvas();selectNode(n.uid);validate();
 }
 $("stage").ondragover=e=>e.preventDefault();
 $("stage").ondrop=e=>{
@@ -664,6 +1005,7 @@ function inspect(s,n){
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
   <p>${esc(s.purpose)}</p>
   <p>${availMap[s.id]?esc(availMap[s.id].label)+" · "+esc(regionName(regionA))+"<br>"+esc(availMap[s.id].why)+"<br>":""}${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
+  ${n?configForm(s,n):""}
   ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">AZ ${az}</button>`).join("")}
   <button onclick="detachNode(nodes.find(x=>String(x.uid)==='${n.uid}'))" aria-label="Detach">🗑</button></div>`:""}`;
 }
@@ -687,7 +1029,7 @@ function refreshCost(){clearTimeout(costTimer);costTimer=setTimeout(async()=>{
  if(!nodes.length){$("scCost").textContent="–";$("costBody").innerHTML="<p>—</p>";return}
  try{
   const r=await (await fetch("/api/cost",{method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({nodes:nodes.map(n=>({service:n.service})),region:regionA})})).json();
+   body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,config:n.config||{}})),region:regionA})})).json();
   $("scCost").textContent="$"+r.monthly_total.toLocaleString("en-US",{maximumFractionDigits:0});
   $("scCost").parentElement.title=`ESTIMATE ${r.currency}/month · ${r.basis} · priced ${r.priced_nodes}/${r.total_nodes} nodes`;
   $("costBody").innerHTML=r.lines.map(l=>l.status==="priced"
@@ -700,7 +1042,7 @@ async function validate(){
  refreshCost();
  if(!nodes.length){$("findings").innerHTML="<p>—</p>";return}
  let r;try{r=await (await fetch("/api/validate",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az})),controls})})).json()}catch(e){$("findings").innerHTML="<p>Validation MISSING — API unreachable.</p>";return}
+  body:JSON.stringify({nodes:nodes.map(n=>({service:n.service,az:n.az,config:n.config||{}})),controls})})).json()}catch(e){$("findings").innerHTML="<p>Validation MISSING — API unreachable.</p>";return}
  $("findings").innerHTML=(r.findings||[]).length
   ?r.findings.map(f=>`<div class="find ${f.severity}">${f.severity==="high"?"🔴":f.severity==="warn"?"🟠":"🔵"} ${esc(f.msg)}</div>`).join("")
   :'<div class="find ok">🟢 No findings</div>';
@@ -712,7 +1054,11 @@ function loadPreset(id){
  document.querySelectorAll(".lab").forEach(e=>e.classList.remove("on"));
  const p=window._presets.find(x=>x.id===id);
  hierarchy=defaultHierarchy();
- nodes=p.nodes.map(n=>ensureNodeScope({uid:++uid,...n,x:null,y:null}));
+ const seen={};
+ nodes=p.nodes.map(n=>{const s=svc(n.service);seen[n.service]=(seen[n.service]||0)+1;
+  const total=p.nodes.filter(m=>m.service===n.service).length;
+  return ensureNodeScope({uid:++uid,...n,x:null,y:null,
+   name:short(s.name)+(total>1?" "+seen[n.service]:"")})});
  az2down=false;$("az2btn").classList.remove("on");
  autoEdges();renderCanvas();validate();clearEvents();
 }
@@ -738,7 +1084,7 @@ $("saved").onchange=async()=>{
 let projectId=null,projectName="";
 function serializeProject(name){return{name,
  nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,x:n.x,y:n.y,
-  name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id)})),
+  name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id),config:n.config||{}})),
  edges:edges.map(([a,b])=>[String(a),String(b)]),controls:{...controls},
  region_a:regionA,region_b:regionB,down_zones:az2down?[2]:[],attack:$("attack").value,
  hierarchy:JSON.parse(JSON.stringify(hierarchy))}}
@@ -754,7 +1100,7 @@ async function applyProject(p){
  regionA=p.region_a||regionA;regionB=p.region_b||regionB;
  await loadAvailability();
  nodes=(p.nodes||[]).map(n=>ensureNodeScope({uid:n.id,service:n.service,az:n.az,
-  x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id}));
+  x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id,config:n.config||{}}));
  uid=Math.max(uid,...nodes.map(n=>parseInt(n.uid)||0));
  edges=(p.edges||[]).map(([a,b])=>[String(a),String(b)]);
  if(!edges.length&&nodes.length)autoEdges();
@@ -803,7 +1149,7 @@ async function importProject(input){
 /* simulation */
 async function apiSim(mode,attack){
  const r=await fetch("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az})),
+  body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,config:n.config||{}})),
    controls,down_zones:az2down?[2]:[],mode,attack})});
  return r.json();
 }

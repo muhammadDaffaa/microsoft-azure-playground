@@ -284,8 +284,12 @@ def clean_project(p: Project) -> dict:
         if rg not in rg_ids: rg = hierarchy["resource_groups"][0]["id"]
         if n.get("resource_group_id") and str(n["resource_group_id"]) not in rg_ids:
             raise HTTPException(422, f"resource group {n['resource_group_id']} MISSING in hierarchy")
+        try:
+            cfg = clean_config(svc["id"], n.get("config") or {})
+        except ValueError as e:
+            raise HTTPException(422, f"{svc['name']} config: {e}")
         node = {"id": nid, "service": svc["id"], "az": az,
-                "name": rname, "resource_group_id": rg}
+                "name": rname, "resource_group_id": rg, "config": cfg}
         for k in ("x", "y"):
             if isinstance(n.get(k), (int, float)): node[k] = max(0.0, min(100.0, float(n[k])))
         nodes.append(node)

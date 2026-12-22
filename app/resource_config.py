@@ -455,7 +455,7 @@ def config_findings(nodes, by_id) -> list[dict]:
         if raw.get("waf_mode") in ("Off", "Detection"):
             findings.append({"severity": "warn",
                              "msg": f"{name}: WAF {raw['waf_mode']} — Detection logs, only Prevention blocks"})
-        if raw.get("sku") == "Standard_v2" and svc["id"] == "application-gateway-v2" \
+        if cfg.get("sku") == "Standard_v2" and svc["id"] == "application-gateway-v2" \
                 and raw.get("waf_mode") == "Prevention":
             findings.append({"severity": "high",
                              "msg": "App Gateway Standard_v2 has no WAF — use WAF_v2 for Prevention mode"})

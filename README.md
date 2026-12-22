@@ -3,6 +3,34 @@ FastAPI + SQLite + static canvas. LAN/Tailscale only (192.168.1.6:8030, 100.72.1
 Playable = AZ-700 scope first (47 of 93 catalog), catalog-only rows labelled, simulation behaviour MISSING not invented.
 Catalog AZ models verified 22 Dec 2026 vs Microsoft Learn (see scripts/build_catalog.py).
 
+## Dynamic connection web (22 Dec 2026)
+Links are curved SVG paths whose DOM is preserved across renders: new links
+draw progressively source -> target (staggered on preset/project/lab load),
+removed links retract, curve control points spring while nodes are dragged,
+and a subtle pulse shows direction. Link mode shows a dashed rubber-band
+preview following the pointer before the second node is chosen (click-click
+or drag-release both connect). Adding a device connects only that node to
+nearest adjacent-tier neighbours and preserves manual links instead of
+rebuilding the whole web. `prefers-reduced-motion` disables draw/spring/pulse.
+
+## Per-resource config (22 Dec 2026)
+Tap a node -> inspector **⚙ Configure**: real-world settings per resource for
+all 47 playable services (`app/resource_config.py`, `GET /api/config-schemas`).
+Network: VNet address space/subnet CIDR (validated, overlap = finding), DNS,
+Firewall SKU/threat-intel, App Gateway SKU + WAF mode + capacity, VPN SKU/
+active-active/BGP, Bastion SKU, NAT/public IP/LB/Front Door options.
+App Service: plan SKU, runtime, instances, HTTPS only, public network access,
+VNet integration, managed identity, zone redundancy. Data/messaging/ops:
+public access, redundancy/backup, HA mode, tiers, soft delete/purge protection.
+Defaults are simulation-neutral (`inherit` = global control chip); an explicit
+per-resource setting overrides the chip in flow/attack simulation (WAF
+Prevention blocks SQLi, Detection does not; public access Disabled blocks
+exfil; managed identity blocks stolen-secret; zone-redundancy Disabled makes
+the node zonal). Config is validated server-side (unknown key/value/CIDR ->
+422), stored in user projects (export/import included), accepted by REST +
+MCP node inputs, and App Service/VMSS instance count scales the cost baseline.
+Configured nodes show a ⚙ badge on canvas. Educational model, not a template.
+
 ## MCP + API (22 Dec 2026)
 REST/OpenAPI: `/api/*`, docs at `/docs`, schema at `/openapi.json`.
 MCP: Streamable HTTP at `/mcp` (official Python SDK `mcp>=2.4,<3`, stateless
@@ -84,3 +112,14 @@ Palette badge ✓/◐/?/🌐 per selected region; hover + inspector show label/w
 Lab `multi-region` + preset `multi-region`; API `/api/regions`,
 `/api/regions/{id}/availability`, `/api/regions/{a}/communication/{b}`.
 Runtime stays local-only: snapshot data, no network, 0 token.
+
+## Visual Management Group / Landing Zone (22 Dec 2026)
+Header **🏛 Landing Zone** opens a nested-box visual of the live hierarchy:
+Tenant Root Group -> Management Groups (Platform blue / Landing Zones green /
+Sandbox amber) -> Subscriptions (dashed) -> Resource Groups -> resource icon
+chips (tap a chip to inspect it on canvas, ✏️ renames in place). Policy/RBAC
+inheritance chips on top. **＋ ALZ template** idempotently adds the CAF split
+(Platform: Identity/Management/Connectivity subscriptions + RGs; Landing
+Zones: Corp/Online; Sandbox; Decommissioned) without touching existing
+nodes/hierarchy — Save project persists it. English, icon-first, runtime
+still 0-token.
