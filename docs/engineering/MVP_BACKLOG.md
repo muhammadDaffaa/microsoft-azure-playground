@@ -157,3 +157,14 @@ application security groups in simcore (`simcore-0.4.0`: NIC `asg_ids`,
 NSG rule `source_asg_ids`/`destination_asg_ids`, same-VNet validation,
 registry type `azure.applicationSecurityGroup`) + eighth lab
 `application-security-groups` with guided NIC-to-ASG membership control.
+
+Done after MVP (owner "Go selesaikan" 23 Dec 2026, simcore-0.5.0):
+Azure Firewall network-rule evaluation + lab
+`azure-firewall-default-deny` (9 labs), Private Endpoint/DNS depth,
+Application Gateway/Load Balancer health behaviour, service-tag UDRs
+(modelled prefixes only; VirtualNetwork/Internet/AzureLoadBalancer tags
+rejected in UDRs per Microsoft Learn), IPv6 dual-stack, Bicep export,
+PNG export, official Azure service icons on workspace canvas/palette,
+classic UI removed entirely (`/classic` 404, workspace-only at `/`).
+Remaining after-MVP: accounts/sharing, connected read-only Azure mode,
+additional providers — each still needs its own approval.
