@@ -21,12 +21,13 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
   Host/Origin allowlist covers Pi LAN/Tailscale/localhost only, so the public
   host is rejected unless `MCP_ALLOWED_HOSTS`/`MCP_ALLOWED_ORIGINS` are set
   deliberately (wildcards refused). MCP tools stay read/simulate-only.
-- **UNVERIFIED / open reconciliation**: the deployed site's catalog
-  (103 rows / 53 playable, observed 23 Dec 2026) is ahead of this repo
-  (93 / 47), and the live VM's actual compose/env are not in this repo.
-  Evidence needed to close: the deployed source committed here (or a
-  redeploy from this repo) plus the VM compose/env names. Until then this
-  repo is not proven to reproduce the live build.
+- **Production source recovered (B0, 23 Dec 2026)**: production source
+  tree (153 files, data disk `/mnt/azure-playground/app`) is SHA-256
+  identical to repo HEAD `f82edcc`; catalog 93 / playable 47 both sides.
+  `/openapi.json` 404 in production is intentional Caddy edge policy
+  (`/docs`, `/redoc`, `/openapi.json` blocked), not a build difference.
+  Evidence: `docs/audit/B0_PRODUCTION_SOURCE_RECOVERY_20261223.md`.
+  This repo is the production source of truth.
 - **Public guards**: request bodies > 512 KiB -> 413 (`MAX_BODY_BYTES`);
   rate limits per IP+session, sliding 60 s: writes 300/min
   (`RATE_LIMIT_WRITE_PER_MIN`), simulate/cost/scenario-run 120/min
@@ -205,11 +206,10 @@ Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`, `azure-landing-zo
 API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
 Next: see docs/engineering/MVP_BACKLOG.md (Phase 0 + simcore slice approved 23 Dec 2026).
-GitHub: `muhammadDaffaa/microsoft-azure-playground` (snapshot pushes; no CI
-workflow — removed 23 Dec 2026 because the Muse GitHub App lacks workflows
-permission, which blocked every push containing `.github/workflows/`).
-Tests run locally (`pytest tests/`); deployment is manual/approved
-(public VM or private Pi profile).
+GitHub: `muhammadDaffaa/microsoft-azure-playground` (snapshot pushes).
+CI: `.github/workflows/ci.yml` (pytest + JSON validation + Docker build,
+no deploy); `scripts/ci.sh` mirrors the same gate locally. Deployment is
+manual/approved (public VM or private Pi profile).
 
 ## World regions + multi-region lab (22 Dec 2026)
 🌍 World view: all 60 public-cloud regions (Learn regions list snapshot in

@@ -9,10 +9,13 @@ with tests + docs citation + capability-status update, or it does not ship.
 - [x] M0.1 README/deployment docs reconciled with public VM reality; VM compose
   profile versioned as template (`docker-compose.public.yml`, no secrets);
   MCP exposure decided: private by default (allowlist), documented in README.
-  OPEN: deployed source (catalog 103) vs repo (93) reconciliation — evidence
-  needed: deployed source committed here or redeploy from repo + VM env names.
+  CLOSED 23 Dec 2026 (B0): production source recovered via Pi->VM,
+  153/153 files SHA-256 identical to repo HEAD `f82edcc`, catalog 93/47
+  both sides, env names recorded; evidence
+  `docs/audit/B0_PRODUCTION_SOURCE_RECOVERY_20261223.md`.
 - [x] M0.2 `requirements.lock` pinned; non-root container + healthcheck; CI
-  installs from the lock.
+  installs from the lock. B0 23 Dec 2026: `.github/workflows/ci.yml`
+  restored + `scripts/ci.sh` local mirror of the same gate.
 - [x] M0.3 Project `schema_version` (current 2) + validation + legacy upgrade
   (edges → visual connections with findings), API-compatible.
 - [x] M0.4 Registry skeleton (`app/registry.py`, `GET /api/registry`): 93
