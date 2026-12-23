@@ -21,12 +21,14 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
   Host/Origin allowlist covers Pi LAN/Tailscale/localhost only, so the public
   host is rejected unless `MCP_ALLOWED_HOSTS`/`MCP_ALLOWED_ORIGINS` are set
   deliberately (wildcards refused). MCP tools stay read/simulate-only.
-- **UNVERIFIED / open reconciliation**: the deployed site's catalog
-  (103 rows / 53 playable, observed 23 Dec 2026) is ahead of this repo
-  (93 / 47), and the live VM's actual compose/env are not in this repo.
-  Evidence needed to close: the deployed source committed here (or a
-  redeploy from this repo) plus the VM compose/env names. Until then this
-  repo is not proven to reproduce the live build.
+- **Production source recovered (B0, 23 Dec 2026)**: production source
+  tree (153 files, data disk `/mnt/azure-playground/app`) is SHA-256
+  identical to repo HEAD `f82edcc`; catalog 93 / playable 47 both sides.
+  `/openapi.json` 404 in production is intentional Caddy edge policy
+  (`/docs`, `/redoc`, `/openapi.json` blocked), not a build difference.
+  Evidence: `docs/audit/B0_PRODUCTION_SOURCE_RECOVERY_20261223.md`.
+  This repo is the production source of truth; later deploys (B1–B3,
+  parity, labs, cutover) shipped from it the same day.
 - **Public guards**: request bodies > 512 KiB -> 413 (`MAX_BODY_BYTES`);
   rate limits per IP+session, sliding 60 s: writes 300/min
   (`RATE_LIMIT_WRITE_PER_MIN`), simulate/cost/scenario-run 120/min
@@ -34,10 +36,12 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
   container); multi-replica needs edge limiting.
 - **Dependencies**: `requirements.lock` pins exact versions (regenerate
   instructions in its header); Docker image runs non-root with a healthcheck.
-- **Project schema**: documents carry `schema_version` (current 2). Legacy
-  v1 node/edge projects upgrade on save/read: edges become typed `visual`
-  connections with a finding — explicitly non-semantic, never reinterpreted
-  as network connectivity.
+- **Project schema**: documents carry `schema_version` (current 3).
+  Schema v3 stores the nested simcore topology (`resources[]` +
+  `connections[]` + layout, parent_id preserved); legacy v1/v2 projects
+  still load as v2, edges becoming typed `visual` connections with a
+  finding — explicitly non-semantic, never reinterpreted as network
+  connectivity.
 - **Registry + simcore**: `GET /api/registry` lists resource types with
   capability status (VISUAL/CONFIGURABLE/CONNECTABLE/SIMULATABLE/DEPLOYABLE)
   at honest status; `app/simcore/` is the pure IPAM/routing/NSG core
