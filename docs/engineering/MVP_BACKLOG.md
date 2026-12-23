@@ -90,10 +90,11 @@ with tests + docs citation + capability-status update, or it does not ship.
   (with labelled limitation), regions PASS, cost PASS, projects PASS,
   import/export PASS, session isolation PASS, 390px+desktop PASS,
   console clean PASS. Cutover DONE 23 Dec 2026 (owner approved):
-  / serves the workspace bundle, /workspace/ kept for existing links.
+  / serves the workspace bundle.
   Classic UI removed entirely later the same day (23 Dec 2026, owner
-  decision): app/static/index.html deleted, no classic fallback in /,
-  /classic returns an explicit 404 JSON. / is workspace-only.
+  decision): app/static/index.html deleted, no classic fallback in /;
+  legacy /classic and /workspace page URLs redirect to / (assets stay
+  under /workspace/assets/*). / is workspace-only.
   app/static/icons/ + NOTICE.txt kept (official Azure icons, served at
   /static/icons/ for the workspace frontend).
 
@@ -165,6 +166,7 @@ Application Gateway/Load Balancer health behaviour, service-tag UDRs
 (modelled prefixes only; VirtualNetwork/Internet/AzureLoadBalancer tags
 rejected in UDRs per Microsoft Learn), IPv6 dual-stack, Bicep export,
 PNG export, official Azure service icons on workspace canvas/palette,
-classic UI removed entirely (`/classic` 404, workspace-only at `/`).
+classic UI removed entirely (legacy `/classic` + `/workspace` redirect
+to workspace-only `/`).
 Remaining after-MVP: accounts/sharing, connected read-only Azure mode,
 additional providers — each still needs its own approval.

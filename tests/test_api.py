@@ -143,16 +143,19 @@ def test_project_landing_zone_setup_and_awaf():
         "subscription_id":"sub-production","resource_group_id":"rg-app-prod",
         "awaf_mode":"Prevention"}
 
-def test_cutover_root_workspace_only_classic_removed():
+def test_cutover_root_workspace_only_legacy_urls_redirect():
     # frontend/dist exists in repo checkout; root must serve workspace bundle
     r = c.get("/")
     assert r.status_code == 200 and "/workspace/assets/" in r.text
-    r = c.get("/workspace/")
-    assert r.status_code == 200 and "/workspace/assets/" in r.text
-    # Classic UI removed 23 Dec 2026 (owner decision): explicit 404 JSON,
-    # never the MCP mount or a static fallback.
-    r = c.get("/classic")
+    # Legacy page URLs redirect to the current UI at / (owner decision
+    # 23 Dec 2026), with or without a trailing slash.
+    for path in ("/classic", "/classic/", "/workspace", "/workspace/"):
+        r = c.get(path, follow_redirects=False)
+        assert r.status_code == 307, path
+        assert r.headers["location"] == "/", path
+    # The asset mount must survive: root bundle loads /workspace/assets/*,
+    # so asset paths are served (404 here), never redirected.
+    r = c.get("/workspace/assets/does-not-exist.js", follow_redirects=False)
     assert r.status_code == 404
-    assert r.json() == {"detail": "Classic UI removed; use / instead."}
     # Official icons stay served for the workspace frontend.
     assert c.get("/static/icons/NOTICE.txt").status_code == 200

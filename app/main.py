@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.mcp_api import (ControlsInput, NodeInput, build_mcp_server,
@@ -1101,8 +1101,9 @@ def cost(r: CostRequest):
                          db_path=str(DB))
 
 # Cutover (23 Dec 2026, owner approved): workspace is the only UI surface
-# at /. Classic UI removed 23 Dec 2026 (owner decision); /classic is an
-# explicit 404. /workspace/ kept for old links.
+# at /. Classic UI removed 23 Dec 2026 (owner decision). Legacy page URLs
+# /classic and /workspace redirect to /; /workspace/assets/* stays mounted
+# below because the root bundle references those asset URLs.
 _ws = BASE / "static" / "workspace"
 if not (_ws / "index.html").exists():
     _dev = BASE.parent / "frontend" / "dist"
@@ -1118,9 +1119,11 @@ def index():
     return FileResponse(page, headers={"Cache-Control": "no-cache"})
 
 @app.get("/classic")
-def classic():
-    return JSONResponse(
-        {"detail": "Classic UI removed; use / instead."}, status_code=404)
+@app.get("/classic/")
+@app.get("/workspace")
+@app.get("/workspace/")
+def legacy_ui_redirect():
+    return RedirectResponse(url="/", status_code=307)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 if (_ws / "index.html").exists():
     app.mount("/workspace", StaticFiles(directory=_ws, html=True), name="workspace")
