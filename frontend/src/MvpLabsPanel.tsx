@@ -73,6 +73,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
     try {
       const r = await validateMvpLab(detail.id, topology, buildNsgAnswers(nsgAnswer));
       setResult(r);
+      s.setLatestLab({ kind: 'mvp', title: detail.title, result: r });
       if (r.passed) {
         setCompleted((prev) => {
           const next = [...new Set([...prev, detail.id])];

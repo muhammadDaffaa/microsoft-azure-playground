@@ -109,7 +109,15 @@ completion_report}`, persisted as a `simulation_runs` row with
 kind `lab-validation`. Validator reuses simcore only (fresh simulation +
 topology findings + effective routes); invalid topologies grade as
 failed checks with an `invalid-configuration` simulation and findings,
-not a crash — the CIDR-overlap lab starts invalid on purpose.
+not a crash — the CIDR-overlap lab starts invalid on purpose. Lab
+resources are resolved in the submitted topology by initial-topology
+structure (type, name, private IP, parent subnet/VNet CIDR, role via
+parent/children/references/connections), not by exact resource id:
+renaming or recreating resources on the canvas (new ids, changed names)
+validates with the same score, the request and ID-based checks are
+remapped to the resolved resources before the fresh simulation, and a
+missing or ambiguous endpoint grades as failed checks rather than
+guessing or crashing.
 
 - [x] 1. `basic-vnet` — two VMs, two subnets, ping journey (delivered).
 - [x] 2. `nsg-blocking` — denied by a named NSG rule; answers must
@@ -130,7 +138,8 @@ not a crash — the CIDR-overlap lab starts invalid on purpose.
 Each lab: objective, tasks, hints, initial state, intentional mistake
 where applicable (internal only), validator over topology + fresh
 simulation, scoring (100 points/lab), completion report. Initial and
-solved states for all seven are covered in
+solved states for all seven, renamed-id/name variants, and
+missing/ambiguous-endpoint grading are covered in
 `tests/test_simulation_runs_labs.py`.
 
 ## Explicitly after MVP

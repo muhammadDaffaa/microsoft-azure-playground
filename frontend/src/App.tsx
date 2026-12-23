@@ -5,7 +5,8 @@ import {
   type Node, type Edge, type Connection,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { selectStale, useStore, type Mode } from './store';
+import { selectCostStale, selectStale, useStore, type Mode } from './store';
+import { designToMarkdown, markdownFilename } from './markdownExport';
 import {
   deleteProject, duplicateProject, fetchCatalog, getProject, listProjects,
   runDiagnostic, saveProject, updateProject,
@@ -288,16 +289,39 @@ function Workspace() {
     }
   }
 
-  function onExport() {
-    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources, s.meta);
-    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+  function download(filename: string, content: string, type: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${doc.name.replace(/[^\w-]+/g, '-').toLowerCase()}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function onExport() {
+    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources, s.meta);
+    download(
+      `${doc.name.replace(/[^\w-]+/g, '-').toLowerCase()}.json`,
+      JSON.stringify(doc, null, 2), 'application/json',
+    );
     s.setNotice('Exported project JSON (schema v3)');
+  }
+
+  function onExportMarkdown() {
+    const generatedAt = new Date();
+    const name = s.projectName.trim() || 'Basic VNet lab';
+    const markdown = designToMarkdown({
+      projectName: name,
+      projectId: s.projectId,
+      resources: s.resources,
+      meta: s.meta,
+      generatedAt,
+      cost: s.cost ? { ...s.cost, stale: selectCostStale(s) } : null,
+      simulation: s.result ? { result: s.result, stale } : null,
+      lab: s.latestLab,
+    });
+    download(markdownFilename(name, generatedAt), markdown, 'text/markdown');
+    s.setNotice('Exported design summary (Markdown)');
   }
 
   async function onImport(file: File) {
@@ -332,7 +356,8 @@ function Workspace() {
           s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
           setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
         }}>New</button>
-        <button onClick={onExport}>Export</button>
+        <button onClick={onExport}>Export JSON</button>
+        <button onClick={onExportMarkdown}>Export Markdown</button>
         <button onClick={() => fileRef.current?.click()}>Import</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />

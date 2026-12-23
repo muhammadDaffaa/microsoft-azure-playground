@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useStore } from './store';
+import { costFingerprint, useStore } from './store';
 import {
   fetchAvailability, fetchCommunication, fetchCost, fetchRegions,
 } from './api';
 import type {
-  AwafMode, CostEstimate, Hierarchy, Region, RegionAvailability,
-  RegionCommunication,
+  AwafMode, Hierarchy, Region, RegionAvailability, RegionCommunication,
 } from './parity';
 
 // M2.6 parity panel: ① hierarchy setup (MG -> Subscription -> RG + AWAF),
@@ -19,7 +18,8 @@ export function ParityPanel() {
   const [regions, setRegions] = useState<Region[]>([]);
   const [avail, setAvail] = useState<RegionAvailability | null>(null);
   const [comm, setComm] = useState<RegionCommunication | null>(null);
-  const [cost, setCost] = useState<{ estimate: CostEstimate; unpriced: number } | null>(null);
+  // Held in the store so Markdown export can include it (with staleness).
+  const cost = s.cost;
   const [costBusy, setCostBusy] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -44,7 +44,8 @@ export function ParityPanel() {
   async function onCost() {
     setCostBusy(true); s.setError(null);
     try {
-      setCost(await fetchCost(s.resources, regionA));
+      const held = await fetchCost(s.resources, regionA);
+      s.setCost({ ...held, fingerprint: costFingerprint(s.resources, regionA) });
     } catch (e) {
       s.setError(`Cost estimate failed — ${e instanceof Error ? e.message : String(e)}`);
     } finally { setCostBusy(false); }

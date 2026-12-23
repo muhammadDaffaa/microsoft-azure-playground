@@ -53,6 +53,31 @@ def by_id(topology, rid):
     return next(r for r in topology["resources"] if r["id"] == rid)
 
 
+def renamed_topology(topology):
+    """Same topology with every resource id AND name changed, as a canvas
+    rename/recreate produces; references and connections follow."""
+    renamed = copy.deepcopy(topology)
+    mapping = {r["id"]: f"res-{i}"
+               for i, r in enumerate(renamed["resources"])}
+    for i, resource in enumerate(renamed["resources"]):
+        resource["id"] = mapping[resource["id"]]
+        resource["name"] = f"renamed-{i}"
+        if resource.get("parent_id") in mapping:
+            resource["parent_id"] = mapping[resource["parent_id"]]
+        for key, value in list(resource["config"].items()):
+            if isinstance(value, str) and value in mapping:
+                resource["config"][key] = mapping[value]
+            elif isinstance(value, list):
+                resource["config"][key] = [
+                    mapping.get(entry, entry) if isinstance(entry, str)
+                    else entry for entry in value]
+    for conn in renamed.get("connections") or []:
+        conn["from"] = mapping.get(conn["from"], conn["from"])
+        conn["to"] = mapping.get(conn["to"], conn["to"])
+        conn["id"] = f"conn-{conn['id']}"
+    return renamed
+
+
 def checks_by_id(result):
     return {c["id"]: c for c in result["checks"]}
 
@@ -243,6 +268,152 @@ def test_lab_validate_invalid_topology_grades_not_crashes():
         assert result["simulation"]["outcome"] == "invalid-configuration"
         assert result["run_id"] >= 1
         assert all(not ch["passed"] for ch in result["checks"])
+
+
+def test_lab_renamed_ids_and_names_basic_vnet():
+    c = client()
+    detail = lab_detail(c, "basic-vnet")
+    result = validate(c, "basic-vnet",
+                      renamed_topology(detail["initial_topology"]))
+    assert result["passed"] is True and result["score"] == 100
+    assert result["simulation"]["outcome"] == "delivered"
+    # Request was remapped onto the renamed endpoints, not vm-a/vm-b.
+    request = result["simulation"]["request"]
+    assert request["source"] != "vm-a"
+    assert request["destination"] != "vm-b"
+
+
+def test_lab_renamed_ids_and_names_route_table_and_hub_spoke():
+    c = client()
+    # Route-table UDR solved, then every id/name changed: the appliance
+    # hop and effective-route checks resolve structurally.
+    detail = lab_detail(c, "route-table-udr")
+    fixed = copy.deepcopy(detail["initial_topology"])
+    by_id(fixed, "rt-1")["config"]["routes"] = [
+        {"name": "ViaNva", "prefix": "10.0.2.0/24",
+         "next_hop_type": "VirtualAppliance", "next_hop_ip": "10.0.3.4"}]
+    by_id(fixed, "sn-web")["config"]["route_table_id"] = "rt-1"
+    result = validate(c, "route-table-udr", renamed_topology(fixed))
+    assert result["passed"] is True and result["score"] == 100
+    assert checks_by_id(result)["via-appliance"]["passed"] is True
+    assert checks_by_id(result)["effective-route-udr"]["passed"] is True
+    # Hub-spoke: intentional mistake still fails renamed, solved passes.
+    detail = lab_detail(c, "hub-spoke")
+    initial = validate(c, "hub-spoke",
+                       renamed_topology(detail["initial_topology"]))
+    assert initial["simulation"]["outcome"] == "no-route"
+    assert initial["passed"] is False
+    fixed = copy.deepcopy(detail["initial_topology"])
+    for rt, subnet, prefix in (("rt-a", "sn-a", "10.2.0.0/16"),
+                               ("rt-b", "sn-b", "10.1.0.0/16")):
+        fixed["resources"].append(
+            {"id": rt, "type": "azure.routeTable", "parent_id": None,
+             "config": {"routes": [
+                 {"name": "ViaHub", "prefix": prefix,
+                  "next_hop_type": "VirtualAppliance",
+                  "next_hop_ip": "10.0.1.10"}]}})
+        by_id(fixed, subnet)["config"]["route_table_id"] = rt
+    result = validate(c, "hub-spoke", renamed_topology(fixed))
+    assert result["passed"] is True and result["score"] == 100
+    assert checks_by_id(result)["via-hub-appliance"]["passed"] is True
+
+
+def test_lab_renamed_ids_and_names_hybrid_vpn_and_cidr_overlap():
+    c = client()
+    # Hybrid VPN: renamed initial still no-route; solved (LNG prefix
+    # restored) passes with tunnel + gateway-route checks resolved.
+    detail = lab_detail(c, "hybrid-vpn")
+    initial = validate(c, "hybrid-vpn",
+                       renamed_topology(detail["initial_topology"]))
+    assert initial["simulation"]["outcome"] == "no-route"
+    assert initial["passed"] is False
+    fixed = copy.deepcopy(detail["initial_topology"])
+    by_id(fixed, "lng-1")["config"]["address_prefixes"] = ["192.168.10.0/24"]
+    result = validate(c, "hybrid-vpn", renamed_topology(fixed))
+    assert result["passed"] is True and result["score"] == 100
+    assert checks_by_id(result)["tunnel-event"]["passed"] is True
+    assert checks_by_id(result)["gateway-route"]["passed"] is True
+    # CIDR overlap solved by renumbering vnet-b, then renamed: the
+    # renumbered side resolves via its peering/parent structure even
+    # though its CIDRs and NIC address all changed.
+    detail = lab_detail(c, "cidr-overlap")
+    fixed = copy.deepcopy(detail["initial_topology"])
+    by_id(fixed, "vnet-b")["config"]["address_spaces"] = ["10.1.0.0/16"]
+    by_id(fixed, "sn-b")["config"]["prefix"] = "10.1.1.0/24"
+    by_id(fixed, "nic-b")["config"]["private_ip"] = "10.1.1.4"
+    result = validate(c, "cidr-overlap", renamed_topology(fixed))
+    assert result["passed"] is True and result["score"] == 100
+    assert checks_by_id(result)["peering-present"]["passed"] is True
+
+
+def test_lab_renamed_nsg_blocking_still_identifies_rule():
+    c = client()
+    detail = lab_detail(c, "nsg-blocking")
+    result = validate(c, "nsg-blocking",
+                      renamed_topology(detail["initial_topology"]),
+                      {"rule_name": "DenyPingFromWeb", "priority": 200,
+                       "scope": "subnet"})
+    assert result["simulation"]["outcome"] == "denied"
+    assert result["passed"] is True and result["score"] == 100
+
+
+def test_lab_missing_or_ambiguous_endpoint_fails_honestly():
+    c = client()
+    detail = lab_detail(c, "basic-vnet")
+    renamed = renamed_topology(detail["initial_topology"])
+    destination = next(r for r in renamed["resources"]
+                       if r["type"] == "azure.virtualMachine"
+                       and r["config"].get("nic_id")
+                       and by_id(renamed, r["config"]["nic_id"])
+                       ["config"]["private_ip"] == "10.0.2.4")
+    destination_nic = by_id(renamed, destination["config"]["nic_id"])
+    # Missing endpoint: destination VM+NIC deleted. Grades as failed
+    # checks with the topology's own partial credit, not a crash.
+    missing = copy.deepcopy(renamed)
+    missing["resources"] = [
+        r for r in missing["resources"]
+        if r["id"] not in (destination["id"], destination_nic["id"])]
+    result = validate(c, "basic-vnet", missing)
+    assert result["passed"] is False and result["score"] == 25
+    assert result["simulation"]["outcome"] == "invalid-configuration"
+    assert "could not uniquely identify" in \
+        result["simulation"]["explanation"]
+    assert checks_by_id(result)["ping-delivered"]["passed"] is False
+    assert checks_by_id(result)["topology-valid"]["passed"] is True
+    # Ambiguous endpoint: two indistinguishable destination VMs in the
+    # app subnet (same name/parent, neither at the initial address).
+    ambiguous = copy.deepcopy(renamed)
+    by_id(ambiguous, destination_nic["id"])["config"]["private_ip"] = \
+        "10.0.2.5"
+    ambiguous["resources"] += [
+        {"id": "nic-clone", "type": "azure.networkInterface",
+         "parent_id": destination["parent_id"], "name": "clone-nic",
+         "config": {"private_ip": "10.0.2.6"}},
+        {"id": "vm-clone", "type": "azure.virtualMachine",
+         "parent_id": destination["parent_id"],
+         "name": destination["name"], "config": {"nic_id": "nic-clone"}}]
+    result = validate(c, "basic-vnet", ambiguous)
+    assert result["passed"] is False and result["score"] == 25
+    assert result["simulation"]["outcome"] == "invalid-configuration"
+    assert "could not uniquely identify" in \
+        result["simulation"]["explanation"]
+    assert checks_by_id(result)["ping-delivered"]["passed"] is False
+    # A replacement VM in the wrong (source) subnet is not the lab
+    # destination, however deliverable a ping to it would be.
+    wrong_subnet = copy.deepcopy(missing)
+    source_subnet = next(r["parent_id"] for r in renamed["resources"]
+                         if r["type"] == "azure.virtualMachine"
+                         and r["id"] != destination["id"])
+    wrong_subnet["resources"] += [
+        {"id": "nic-other", "type": "azure.networkInterface",
+         "parent_id": source_subnet, "name": "other-nic",
+         "config": {"private_ip": "10.0.1.5"}},
+        {"id": "vm-other", "type": "azure.virtualMachine",
+         "parent_id": source_subnet, "name": "other-vm",
+         "config": {"nic_id": "nic-other"}}]
+    result = validate(c, "basic-vnet", wrong_subnet)
+    assert result["passed"] is False
+    assert checks_by_id(result)["ping-delivered"]["passed"] is False
 
 
 # --- Diagnostics persistence (M1.4) -----------------------------------------

@@ -1,10 +1,21 @@
 import { create } from 'zustand';
 import type { LabResource, NsgRule, ResourceKind, SimResult } from './types';
-import { defaultDenyRule, defaultLab, isResultStale, nextId } from './topology';
+import {
+  defaultDenyRule, defaultLab, isResultStale, nextId, topologyFingerprint,
+} from './topology';
 import {
   cloneMeta, defaultMeta, repairSetup, withAlzTemplate,
-  type Hierarchy, type ProjectMeta, type Setup,
+  type CostEstimate, type Hierarchy, type ProjectMeta, type Setup,
 } from './parity';
+import type { LatestLabResult } from './markdownExport';
+
+/** Cost estimate held for display + Markdown export. `fingerprint` is the
+ *  topology+Region A it was computed from, so exports can mark it STALE. */
+export interface HeldCost {
+  estimate: CostEstimate;
+  unpriced: number;
+  fingerprint: string;
+}
 
 export type Mode = 'Build' | 'Configure' | 'Simulate' | 'Troubleshoot' | 'Labs';
 
@@ -20,6 +31,10 @@ interface State {
   result: SimResult | null;
   /** Fingerprint of the topology the current result was computed from. */
   runFingerprint: string | null;
+  /** Latest cost estimate run this session (Markdown export source). */
+  cost: HeldCost | null;
+  /** Latest lab result run this session (Markdown export source). */
+  latestLab: LatestLabResult | null;
   playhead: number; // index of current event, -1 = none
   playing: boolean;
   speed: number; // events per second
@@ -44,6 +59,8 @@ interface State {
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
   setResult: (r: SimResult | null, fingerprint?: string | null) => void;
+  setCost: (c: HeldCost | null) => void;
+  setLatestLab: (l: LatestLabResult | null) => void;
   setPlayhead: (i: number) => void;
   step: () => void;
   setPlaying: (p: boolean) => void;
@@ -62,6 +79,8 @@ export const useStore = create<State>((set, get) => ({
   meta: cloneMeta(defaultMeta),
   result: null,
   runFingerprint: null,
+  cost: null,
+  latestLab: null,
   playhead: -1,
   playing: false,
   speed: 1,
@@ -125,7 +144,9 @@ export const useStore = create<State>((set, get) => ({
       ...(name ? { projectName: name } : {}),
       meta: meta ? cloneMeta(meta) : cloneMeta(defaultMeta),
       selectedId: resources.find((r) => r.kind === 'vm')?.id ?? resources[0]?.id ?? null,
-      result: null, runFingerprint: null, playhead: -1, playing: false, error: null, projectId: null,
+      // A different design invalidates held run/estimate/lab evidence.
+      result: null, runFingerprint: null, cost: null, latestLab: null,
+      playhead: -1, playing: false, error: null, projectId: null,
     }),
   setSetup: (patch) => {
     const meta = cloneMeta(get().meta);
@@ -194,6 +215,8 @@ export const useStore = create<State>((set, get) => ({
   },
   setResult: (result, fingerprint = null) =>
     set({ result, runFingerprint: result ? fingerprint : null, playhead: result ? 0 : -1, playing: !!result }),
+  setCost: (cost) => set({ cost }),
+  setLatestLab: (latestLab) => set({ latestLab }),
   setPlayhead: (playhead) => set({ playhead }),
   step: () => {
     const { result, playhead } = get();
@@ -206,6 +229,18 @@ export const useStore = create<State>((set, get) => ({
   setError: (error) => set({ error }),
   setNotice: (notice) => set({ notice }),
 }));
+
+/** Fingerprint a cost estimate is computed from (topology + Region A). */
+export function costFingerprint(resources: LabResource[], regionA: string): string {
+  return `${topologyFingerprint(resources)}|${regionA}`;
+}
+
+/** True when a held cost estimate no longer matches design/Region A. */
+export function selectCostStale(
+  s: Pick<State, 'resources' | 'meta' | 'cost'>,
+): boolean {
+  return !!s.cost && s.cost.fingerprint !== costFingerprint(s.resources, s.meta.regionA);
+}
 
 /** True when a result exists but the topology changed since it was computed. */
 export function selectStale(s: Pick<State, 'resources' | 'result' | 'runFingerprint'>): boolean {
