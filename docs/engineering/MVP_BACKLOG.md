@@ -35,8 +35,18 @@ with tests + docs citation + capability-status update, or it does not ship.
   stateful return, evaluation trace.
 - [x] M1.4 Traffic (23 Dec 2026): ICMP + TCP + DNS + HTTP requests, hop
   events, outcomes, loop/hop bounds, snapshot hash, deterministic replay.
-  Run persistence to SQLite still pending (results carry snapshot hash +
-  engine version; storing runs is a later slice).
+  Run persistence done 23 Dec 2026: every successful
+  `POST /api/diagnostics/*` result and every lab validation persists to
+  SQLite `simulation_runs` (kind, request fields, topology, full result,
+  snapshot hash, engine version, outcome, created_at), session-owner
+  scoped like projects/designs, capped at the latest 100 runs/session,
+  response gains `run_id`. `GET /api/simulation-runs?limit=` lists
+  summaries, `GET /api/simulation-runs/{id}` returns detail incl.
+  topology/request/result (404 for another session),
+  `POST /api/simulation-runs/{id}/replay` re-executes the stored
+  diagnostic/lab validation deterministically, persists the replay as a
+  new run, and reports `replay_of` + `matches_original`
+  (hash/outcome/events/checks/full result).
 - [x] M1.5 Registry MVP types (B1/B2, simcore-0.3.0) (VNet, Subnet, NIC, VM, Public IP, NSG, Route Table,
   Peering, VPN Gateway, LNG, VPN Connection, on-prem network/router/host,
   virtual appliance, Internet) with schemas/validation.
@@ -86,16 +96,42 @@ with tests + docs citation + capability-status update, or it does not ship.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 
-1. Basic VNet connectivity — two VMs, two subnets, ping journey.
-2. NSG blocking — deny rule identified by name/priority/scope.
-3. NSG troubleshooting — fix rule, re-run, delivered; before/after snapshots.
-4. Route table — UDR via appliance, route selection explained.
-5. CIDR overlap — peering/VPN rejected with overlap shown.
-6. Hub-and-spoke — non-transitive failure, then UDR+appliance success.
-7. Hybrid VPN — tunnel state + gateway route propagation, prefix removal failure.
+Done 23 Dec 2026 (`app/labs.py` + API + workspace Labs UI with
+run-history/replay; the classic 5 predict-reveal scenarios in Labs
+mode are unchanged). `GET /api/mvp-labs` summaries,
+`GET /api/mvp-labs/{id}` detail (objective, tasks, hints,
+initial_topology, request, check labels/points; intentional mistake and
+expected answers never exposed),
+`POST /api/mvp-labs/{id}/validate {topology, answers?}` →
+`{lab_id, passed, score, max_score, checks[{id,label,passed,detail,
+points}], simulation, run_id, snapshot_hash, engine_version,
+completion_report}`, persisted as a `simulation_runs` row with
+kind `lab-validation`. Validator reuses simcore only (fresh simulation +
+topology findings + effective routes); invalid topologies grade as
+failed checks with an `invalid-configuration` simulation and findings,
+not a crash — the CIDR-overlap lab starts invalid on purpose.
 
-Each lab: objective, initial state, intentional mistake where applicable,
-hints, validator over topology + fresh simulation, scoring, completion report.
+- [x] 1. `basic-vnet` — two VMs, two subnets, ping journey (delivered).
+- [x] 2. `nsg-blocking` — denied by a named NSG rule; answers must
+  identify rule name/priority/scope (compared against the fresh
+  simulation trace, never stored/leaked).
+- [x] 3. `nsg-troubleshooting` — same deny initially; passes when the
+  fix delivers the ping.
+- [x] 4. `route-table-udr` — appliance exists, UDR missing/unassociated;
+  passes delivered via appliance + effective route is the UDR.
+- [x] 5. `cidr-overlap` — overlapping peered VNets initially; passes
+  when renumbered, peering valid, ping delivered.
+- [x] 6. `hub-spoke` — non-transitive failure initially; passes
+  delivered via hub appliance UDRs in both spokes.
+- [x] 7. `hybrid-vpn` — tunnel connected, LNG prefix missing initially;
+  passes delivered to the on-premises host with tunnel event + gateway
+  route.
+
+Each lab: objective, tasks, hints, initial state, intentional mistake
+where applicable (internal only), validator over topology + fresh
+simulation, scoring (100 points/lab), completion report. Initial and
+solved states for all seven are covered in
+`tests/test_simulation_runs_labs.py`.
 
 ## Explicitly after MVP
 

@@ -44,6 +44,8 @@ export interface SimEvent {
 }
 
 export interface SimResult {
+  /** M1.4: persisted simulation-run id, when the backend records the run. */
+  run_id?: number;
   outcome: string;
   explanation: string;
   events: SimEvent[];

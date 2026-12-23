@@ -63,3 +63,21 @@ test('mobile 390px labs: no horizontal overflow', async ({ page }) => {
   }));
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 });
+
+test('MVP labs: validate basic VNet, run history replay matches', async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  page.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await page.goto('/workspace/');
+  await page.getByRole('button', { name: 'Labs', exact: true }).click();
+  await expect(page.getByText(/MVP networking labs \(7\)/)).toBeVisible();
+  await page.getByRole('button', { name: /Basic VNet connectivity/ }).first().click();
+  await expect(page.getByText(/Lab topology \(\d+ resources\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await expect(page.getByText(/✓ Passed — 100\/100 pts/)).toBeVisible();
+  await expect(page.getByText(/Simulation: delivered/)).toBeVisible();
+  await expect(page.getByText('Simulation run history')).toBeVisible();
+  await page.getByRole('button', { name: 'Replay' }).first().click();
+  await expect(page.getByText(/✓ matches original/)).toBeVisible();
+  expect(consoleErrors).toEqual([]);
+});

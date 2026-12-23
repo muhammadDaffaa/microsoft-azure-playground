@@ -60,6 +60,7 @@ FastAPI backend (Docker) ---- SQLite (projects, designs, runs, price cache)
    |-- resource_config.py per-resource config schemas (47/47 playable)
    |-- registry.py        resource type registry (capabilities/ports, honest status)
    |-- simcore/           pure network core: IPAM + routing + NSG (headless)
+   |-- labs.py            seven MVP networking labs + simcore validator
    |-- pricing.py        Azure Retail Prices baseline ESTIMATE, 24h cache
    `-- mcp_api.py        MCP Streamable HTTP, read/simulate-only tools
 ```
@@ -95,8 +96,20 @@ python -m pytest tests/ -q     # test suite
 ```
 
 API docs at `/docs`, MCP at `/mcp`, health at `/health`.
-Diagnostics (simcore, read/simulate-only): `POST /api/diagnostics/ping|traceroute|tcp|http|dns|effective-routes|nsg-trace`
-with a topology dict; invalid topology returns 422 findings. Product name is
+Diagnostics (simcore): `POST /api/diagnostics/ping|traceroute|tcp|http|dns|effective-routes|nsg-trace`
+with a topology dict; invalid topology returns 422 findings. Every
+successful diagnostics result (and every MVP lab validation) persists
+as a session-scoped simulation run (latest 100/session) and the
+response gains `run_id`: `GET /api/simulation-runs?limit=` summaries,
+`GET /api/simulation-runs/{id}` detail incl. topology/request/result,
+`POST /api/simulation-runs/{id}/replay` deterministic re-execution
+persisted as a new run with `replay_of` + `matches_original`.
+MVP labs (Milestone 3, backend API; `app/labs.py`): `GET /api/mvp-labs`,
+`GET /api/mvp-labs/{id}` (objective/tasks/hints/initial topology/
+request/checks), `POST /api/mvp-labs/{id}/validate {topology, answers?}`
+scored validator over a fresh simcore simulation — seven labs:
+basic-vnet, nsg-blocking, nsg-troubleshooting, route-table-udr,
+cidr-overlap, hub-spoke, hybrid-vpn. Product name is
 exactly **Azure Playground** (title/OG/Twitter metadata; independent lab, not
 Microsoft).
 
@@ -203,10 +216,10 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 5. **Control toggles** — WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup.
 6. **Event log + text twin** — numbered steps from the same log (accessibility/shareable).
 7. **Predict → reveal → debrief** — grading vs simulated outcome, quiz, teach-back, weak-area tag.
-8. **SQLite persistence** — user simulation projects (`/api/projects`: nodes+edges+controls+regions+sim setup, duplicate/export/import JSON) + saved designs + scenario runs (`/api/runs`). Drag device from palette into an AZ (touch+mouse), drag node to 🗑 to detach (undo toast).
+8. **SQLite persistence** — user simulation projects (`/api/projects`: nodes+edges+controls+regions+sim setup, duplicate/export/import JSON) + saved designs + scenario runs (`/api/runs`) + simulation runs (`/api/simulation-runs`: persisted diagnostics/lab validations, replayable, latest 100/session). Drag device from palette into an AZ (touch+mouse), drag node to 🗑 to detach (undo toast).
 
 Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`, `azure-landing-zone`, `multi-region`.
-API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost`.
+API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost` `/api/diagnostics/{ping|traceroute|tcp|http|dns|effective-routes|nsg-trace}` `/api/simulation-runs[/{id}[/replay]]` `/api/mvp-labs[/{id}[/validate]]`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
 Next: see docs/engineering/MVP_BACKLOG.md (Phase 0 + simcore slice approved 23 Dec 2026).
 GitHub: `muhammadDaffaa/microsoft-azure-playground` (snapshot pushes; no CI

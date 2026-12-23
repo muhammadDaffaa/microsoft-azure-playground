@@ -8,7 +8,7 @@ MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
 import hashlib, json, os, re, secrets, sqlite3, time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,10 +19,13 @@ from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scena
 from app.regions import REGIONS, communication, region_availability
 from app.pricing import estimate as cost_estimate
 from app.registry import build_registry
-from app.simcore import (dns_lookup as _dns_lookup,
+from app.labs import get_lab, list_labs, public_lab, validate_lab
+from app.simcore import (ENGINE_VERSION as _ENGINE_VERSION,
+                         dns_lookup as _dns_lookup,
                          effective_routes_view as _effective_routes_view,
                          http_test as _http_test, nsg_trace as _nsg_trace,
-                         ping as _ping, tcp_test as _tcp_test,
+                         ping as _ping, snapshot_hash as _snapshot_hash,
+                         tcp_test as _tcp_test,
                          traceroute as _traceroute, validate_topology as _validate_topology)
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
@@ -152,7 +155,9 @@ def _rate_limit(request: Request):
     path, method = request.url.path, request.method
     if not path.startswith("/api/"):
         return None
-    if path in ("/api/simulate", "/api/cost") or path.startswith("/api/diagnostics/") or path.endswith("/run"):
+    if path in ("/api/simulate", "/api/cost") or path.startswith("/api/diagnostics/") or path.endswith("/run") \
+            or (path.startswith("/api/mvp-labs/") and path.endswith("/validate")) \
+            or (path.startswith("/api/simulation-runs/") and path.endswith("/replay")):
         return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
     if method in ("POST", "PUT", "DELETE"):
         return "write", int(os.environ.get("RATE_LIMIT_WRITE_PER_MIN", "300"))
@@ -203,10 +208,17 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS designs(id INTEGER PRIMARY KEY,name TEXT,graph_json TEXT,created_at REAL,updated_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,project_json TEXT,created_at REAL,updated_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS scenario_runs(id INTEGER PRIMARY KEY,scenario_id TEXT,prediction TEXT,correct INTEGER,outcome_key TEXT,weak_area TEXT,log_json TEXT,created_at REAL)")
+    # M1.4: persisted diagnostics + lab-validation runs, session-scoped.
+    c.execute("CREATE TABLE IF NOT EXISTS simulation_runs(id INTEGER PRIMARY KEY,owner TEXT,kind TEXT,lab_id TEXT,request_json TEXT,topology_json TEXT,result_json TEXT,snapshot_hash TEXT,engine_version TEXT,outcome TEXT,replay_of INTEGER,created_at REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS simulation_runs_owner_id ON simulation_runs(owner,id)")
     for table in ("designs", "projects", "scenario_runs"):
         cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         if "owner" not in cols:  # anonymous-session isolation migration
-            c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+            try:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):
+                    raise  # concurrent first requests can race the migration
     return c
 
 def _check_cap(c, table, request):
@@ -215,6 +227,56 @@ def _check_cap(c, table, request):
     if n >= MAX_PER_SESSION:
         raise HTTPException(409, f"Limit {MAX_PER_SESSION} saved items per "
                                  "browser session; delete one first")
+
+# --- Simulation run persistence (M1.4) ------------------------------------
+# Every successful diagnostics result and every lab validation is stored
+# session-owner scoped (same owner logic as projects/designs), capped at
+# the latest MAX_SIMULATION_RUNS per session. The stored result is the
+# full result without run_id/replay metadata, so replay can compare a
+# fresh deterministic re-execution against it exactly.
+MAX_SIMULATION_RUNS = 100
+
+def _run_outcome(kind, result):
+    if kind == "lab-validation":
+        return "passed" if result.get("passed") else "failed"
+    # nsg-trace reports decision; effective-routes has neither -> "ok".
+    return result.get("outcome") or result.get("decision") or "ok"
+
+def _persist_run(request, kind, topology, request_fields, result,
+                 lab_id=None, replay_of=None):
+    snapshot = result.get("snapshot_hash") or _snapshot_hash(
+        topology, {"kind": kind, **(request_fields or {})})
+    engine = result.get("engine_version") or _ENGINE_VERSION
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO simulation_runs(owner,kind,lab_id,request_json,"
+            "topology_json,result_json,snapshot_hash,engine_version,"
+            "outcome,replay_of,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (_owner(request), kind, lab_id, json.dumps(request_fields),
+             json.dumps(topology), json.dumps(result), snapshot, engine,
+             _run_outcome(kind, result), replay_of, time.time()))
+        run_id = cur.lastrowid
+        where, params = _owner_where(request)  # keep latest 100/session
+        c.execute(f"DELETE FROM simulation_runs WHERE {where} AND id NOT IN "
+                  f"(SELECT id FROM simulation_runs WHERE {where} "
+                  f"ORDER BY id DESC LIMIT {MAX_SIMULATION_RUNS})",
+                  (*params, *params))
+    return run_id
+
+def _run_summary(row):
+    return {"id": row["id"], "kind": row["kind"], "lab_id": row["lab_id"],
+            "request": json.loads(row["request_json"]),
+            "snapshot_hash": row["snapshot_hash"],
+            "engine_version": row["engine_version"],
+            "outcome": row["outcome"], "replay_of": row["replay_of"],
+            "created_at": row["created_at"]}
+
+def _get_run(request, run_id):
+    where, params = _owner_where(request)
+    with db() as c:
+        return c.execute(
+            f"SELECT * FROM simulation_runs WHERE id=? AND {where}",
+            (run_id, *params)).fetchone()
 
 @app.get("/health")
 def health():
@@ -812,9 +874,10 @@ def simulate_endpoint(r: Simulate):
     except ValueError as e:
         raise HTTPException(422, str(e))
 
-# --- Diagnostics API (simcore views; read/simulate-only, bounded) ----------
+# --- Diagnostics API (simcore views; bounded) -----------------------------
 # All endpoints are views over app.simcore; invalid topology -> 422 with
-# findings. Rate-limited in the simulate bucket (see guards above).
+# findings. Successful results persist as simulation runs (M1.4 below).
+# Rate-limited in the simulate bucket (see guards above).
 class DiagnosticRequest(BaseModel):
     topology: dict
     source: str | None = Field(default=None, max_length=128)
@@ -828,8 +891,8 @@ class DiagnosticRequest(BaseModel):
     packet: dict | None = None
     scheme: Literal["http", "https"] = "http"
 
-def _diagnostic_topology(r: DiagnosticRequest) -> dict:
-    topo = r.topology or {}
+def _checked_topology(topology) -> dict:
+    topo = topology or {}
     resources = topo.get("resources") or []
     connections = topo.get("connections") or []
     if not isinstance(resources, list) or len(resources) > 200:
@@ -841,47 +904,184 @@ def _diagnostic_topology(r: DiagnosticRequest) -> dict:
         raise HTTPException(422, {"findings": findings})
     return topo
 
+def _execute_diagnostic(kind, topology, f):
+    """Run one diagnostic over simcore. Shared by the endpoints and by
+    simulation-run replay, so replay is the same computation, not a copy.
+    f = request fields (everything except topology)."""
+    if kind == "tcp" and f.get("destination_port") is None:
+        raise HTTPException(422, "destination_port is required for tcp test")
+    topo = _checked_topology(topology)
+    if kind == "ping":
+        return _ping(topo, f.get("source"), f.get("destination"),
+                     f.get("destination_host"))
+    if kind == "traceroute":
+        return _traceroute(topo, f.get("source"), f.get("destination"),
+                           f.get("destination_host"))
+    if kind == "tcp":
+        return _tcp_test(topo, f.get("source"), f.get("destination"),
+                         f.get("destination_port"), f.get("destination_host"))
+    if kind == "http":
+        return _http_test(topo, f.get("source"), f.get("destination_host"),
+                          f.get("scheme") or "http")
+    if kind == "dns":
+        return _dns_lookup(topo, f.get("source"),
+                           f.get("destination_host") or f.get("destination"))
+    if kind == "effective-routes":
+        try:
+            return _effective_routes_view(topo, f.get("subnet_id"),
+                                          f.get("destination_ip"))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+    if kind == "nsg-trace":
+        if not f.get("packet"):
+            raise HTTPException(422, "packet is required for nsg-trace")
+        try:
+            return _nsg_trace(topo, f.get("endpoint_id"),
+                              f.get("direction") or "inbound", f["packet"])
+        except (ValueError, KeyError) as e:
+            raise HTTPException(422, f"nsg-trace: {e}")
+    raise HTTPException(404, f"unknown diagnostic kind {kind!r}")
+
+def _diagnostic(kind, r: DiagnosticRequest, request: Request):
+    """Successful diagnostics persist as simulation runs (M1.4) and the
+    response gains run_id; 422s persist nothing."""
+    fields = r.model_dump(exclude={"topology"})
+    result = _execute_diagnostic(kind, r.topology, fields)
+    run_id = _persist_run(request, kind, r.topology, fields, result)
+    return {**result, "run_id": run_id}
+
 @app.post("/api/diagnostics/ping")
-def diagnostics_ping(r: DiagnosticRequest):
-    return _ping(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+def diagnostics_ping(r: DiagnosticRequest, request: Request):
+    return _diagnostic("ping", r, request)
 
 @app.post("/api/diagnostics/traceroute")
-def diagnostics_traceroute(r: DiagnosticRequest):
-    return _traceroute(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+def diagnostics_traceroute(r: DiagnosticRequest, request: Request):
+    return _diagnostic("traceroute", r, request)
 
 @app.post("/api/diagnostics/tcp")
-def diagnostics_tcp(r: DiagnosticRequest):
-    if r.destination_port is None:
-        raise HTTPException(422, "destination_port is required for tcp test")
-    return _tcp_test(_diagnostic_topology(r), r.source, r.destination,
-                     r.destination_port, r.destination_host)
+def diagnostics_tcp(r: DiagnosticRequest, request: Request):
+    return _diagnostic("tcp", r, request)
 
 @app.post("/api/diagnostics/http")
-def diagnostics_http(r: DiagnosticRequest):
-    return _http_test(_diagnostic_topology(r), r.source, r.destination_host, r.scheme)
+def diagnostics_http(r: DiagnosticRequest, request: Request):
+    return _diagnostic("http", r, request)
 
 @app.post("/api/diagnostics/dns")
-def diagnostics_dns(r: DiagnosticRequest):
-    topo = _diagnostic_topology(r)
-    return _dns_lookup(topo, r.source, r.destination_host or r.destination)
+def diagnostics_dns(r: DiagnosticRequest, request: Request):
+    return _diagnostic("dns", r, request)
 
 @app.post("/api/diagnostics/effective-routes")
-def diagnostics_effective_routes(r: DiagnosticRequest):
-    topo = _diagnostic_topology(r)
-    try:
-        return _effective_routes_view(topo, r.subnet_id, r.destination_ip)
-    except ValueError as e:
-        raise HTTPException(422, str(e))
+def diagnostics_effective_routes(r: DiagnosticRequest, request: Request):
+    return _diagnostic("effective-routes", r, request)
 
 @app.post("/api/diagnostics/nsg-trace")
-def diagnostics_nsg_trace(r: DiagnosticRequest):
-    topo = _diagnostic_topology(r)
-    if not r.packet:
-        raise HTTPException(422, "packet is required for nsg-trace")
-    try:
-        return _nsg_trace(topo, r.endpoint_id, r.direction, r.packet)
-    except (ValueError, KeyError) as e:
-        raise HTTPException(422, f"nsg-trace: {e}")
+def diagnostics_nsg_trace(r: DiagnosticRequest, request: Request):
+    return _diagnostic("nsg-trace", r, request)
+
+# --- Simulation runs (M1.4): list/detail/replay, session-scoped -----------
+@app.get("/api/simulation-runs")
+def list_simulation_runs(request: Request, limit: int = 50):
+    where, params = _owner_where(request)
+    with db() as c:
+        rows = c.execute(
+            "SELECT id,kind,lab_id,request_json,snapshot_hash,"
+            "engine_version,outcome,replay_of,created_at "
+            f"FROM simulation_runs WHERE {where} ORDER BY id DESC LIMIT ?",
+            (*params, max(1, min(limit, MAX_SIMULATION_RUNS)))).fetchall()
+    runs = [_run_summary(r) for r in rows]
+    return {"runs": runs, "count": len(runs)}
+
+@app.get("/api/simulation-runs/{run_id}")
+def get_simulation_run(run_id: int, request: Request):
+    row = _get_run(request, run_id)
+    if not row:
+        raise HTTPException(404, "simulation run not found")
+    return {**_run_summary(row),
+            "topology": json.loads(row["topology_json"]),
+            "result": json.loads(row["result_json"])}
+
+@app.post("/api/simulation-runs/{run_id}/replay")
+def replay_simulation_run(run_id: int, request: Request):
+    """Re-execute the stored diagnostic/lab validation deterministically,
+    persist the replay as a new run, and report whether it matches the
+    original (snapshot hash, outcome, events/checks, full result)."""
+    row = _get_run(request, run_id)
+    if not row:
+        raise HTTPException(404, "simulation run not found")
+    kind = row["kind"]
+    topology = json.loads(row["topology_json"])
+    fields = json.loads(row["request_json"])
+    stored = json.loads(row["result_json"])
+    for key in ("run_id", "replay_of", "matches_original",
+                "replay_comparison"):
+        stored.pop(key, None)
+    if kind == "lab-validation":
+        lab_id = row["lab_id"] or fields.get("lab_id")
+        if get_lab(lab_id) is None:
+            raise HTTPException(404, "lab not found (MISSING)")
+        fresh = validate_lab(lab_id, topology, fields.get("answers"))
+    else:
+        try:
+            fresh = _execute_diagnostic(kind, topology, fields)
+        except Exception as e:
+            # Stored run no longer executes (e.g. engine/topology rules
+            # changed): replay still persists, matches_original=false.
+            detail = e.detail if isinstance(e, HTTPException) else str(e)
+            fresh = {"outcome": "invalid-configuration",
+                     "explanation": f"replay could not re-execute the "
+                                    f"stored {kind} run: {detail}",
+                     "events": [], "findings": detail,
+                     "snapshot_hash": _snapshot_hash(
+                         topology, {"kind": kind, **fields}),
+                     "engine_version": _ENGINE_VERSION}
+    comparison = {
+        "snapshot_hash": fresh.get("snapshot_hash")
+                         == row["snapshot_hash"],
+        "outcome": _run_outcome(kind, fresh) == row["outcome"],
+        "result": fresh == stored,
+    }
+    if "events" in fresh or "events" in stored:
+        comparison["events"] = fresh.get("events") == stored.get("events")
+    if "checks" in fresh or "checks" in stored:
+        comparison["checks"] = fresh.get("checks") == stored.get("checks")
+        comparison["score"] = fresh.get("score") == stored.get("score") \
+            and fresh.get("passed") == stored.get("passed")
+    matches = all(comparison.values())
+    new_run_id = _persist_run(request, kind, topology, fields, fresh,
+                              lab_id=row["lab_id"], replay_of=run_id)
+    return {**fresh, "run_id": new_run_id, "replay_of": run_id,
+            "matches_original": matches, "replay_comparison": comparison}
+
+# --- MVP labs (Milestone 3): seven simcore labs + validator ---------------
+@app.get("/api/mvp-labs")
+def mvp_labs():
+    labs = list_labs()
+    return {"labs": labs, "count": len(labs)}
+
+@app.get("/api/mvp-labs/{lab_id}")
+def mvp_lab(lab_id: str):
+    lab = get_lab(lab_id)
+    if lab is None:
+        raise HTTPException(404, "lab not found (MISSING)")
+    return public_lab(lab)
+
+class LabValidateRequest(BaseModel):
+    # Any, not dict: an invalid topology must grade as failed checks with
+    # findings, not a generic 422 (cidr-overlap starts invalid on purpose).
+    topology: Any = None
+    answers: Any = None
+
+@app.post("/api/mvp-labs/{lab_id}/validate")
+def mvp_lab_validate(lab_id: str, r: LabValidateRequest, request: Request):
+    lab = get_lab(lab_id)
+    if lab is None:
+        raise HTTPException(404, "lab not found (MISSING)")
+    result = validate_lab(lab_id, r.topology, r.answers)
+    fields = {"lab_id": lab_id, "answers": r.answers,
+              "simulation_request": lab["request"]}
+    run_id = _persist_run(request, "lab-validation", r.topology, fields,
+                          result, lab_id=lab_id)
+    return {**result, "run_id": run_id}
 
 class CostRequest(BaseModel):
     nodes: list = Field(max_length=100)

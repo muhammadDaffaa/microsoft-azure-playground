@@ -9,6 +9,7 @@ import {
   scenarioCanvasResources, unmappedNodeCount,
   type ScenarioDetail, type ScenarioRunResult, type ScenarioSummary,
 } from './labs';
+import { MvpLabsPanel, RunHistoryPanel } from './MvpLabsPanel';
 
 /** Labs mode (M2.6 parity): the classic 5 predict-reveal scenarios, run by
  *  the same backend scenario engine as the classic UI. Scenario nodes are
@@ -26,6 +27,7 @@ export function LabsPanel() {
   const [runCounts, setRunCounts] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [runsRefresh, setRunsRefresh] = useState(0);
 
   useEffect(() => {
     fetchScenarios().then(setList).catch((e) =>
@@ -88,6 +90,9 @@ export function LabsPanel() {
 
   return (
     <div className="labs">
+      <MvpLabsPanel onValidated={() => setRunsRefresh((n) => n + 1)} />
+      <RunHistoryPanel refreshKey={runsRefresh} />
+
       <div className="lab-card">
         <strong>Lab: Basic VNet connectivity</strong>
         <p className="muted">

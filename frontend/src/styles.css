@@ -93,3 +93,7 @@ h3, h4 { margin: 4px 0 8px; }
 .lab-control input { width: auto; margin-top: 2px; flex: none; }
 .lab-log { margin: 6px 0; padding-left: 20px; font-size: 12.5px; }
 .lab-log li { padding: 2px 0; }
+.mvp-labs .row, .run-history .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.run-history { border-top: 1px solid #d5dbe1; margin-top: 12px; padding-top: 4px; }
+.run-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; overflow-wrap: anywhere; }
+.run-row span:first-child { flex: 1 1 160px; min-width: 0; }
