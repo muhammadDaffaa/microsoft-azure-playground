@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Azure Lab — AZ-700</title>
+<title>Microsoft Azure Playground</title>
 <style>
 :root{--bg:#eef2f7;--card:#fff;--ink:#12233d;--mut:#63738c;--acc:#0b5cad;--ok:#0a7d4f;--bad:#c0392b;--warn:#b7791f;--line:#d7e1ee;
 --entry:#0b5cad;--network:#6d4fc2;--compute:#0a7d4f;--data:#b45f06;--security:#c0392b;--messaging:#0e7490;--ops:#5b6b82;--catalog:#9aa7ba}
@@ -147,6 +147,26 @@ details{font-size:12.5px;margin-top:8px}summary{cursor:pointer;font-weight:700;m
 #insp a{color:var(--acc);font-weight:700;text-decoration:none}
 .find{font-size:12px;padding:7px 9px;border-radius:9px;background:#fdf6e3;margin:6px 0;line-height:1.4}
 .find.high{background:#fdecea}
+/* inner workload + HTML preview */
+.inner{margin-top:12px;border:1px solid var(--line);border-radius:14px;padding:10px;background:#f8fbff}
+.inner h5{margin:0 0 6px;font-size:12px;letter-spacing:.06em;color:var(--mut)}
+.units{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.unit{border:1px solid #bcd6f2;background:#fff;border-radius:9px;padding:5px 7px;font-size:11px;font-weight:700}
+.unit.down{border-color:#f2c9c4;background:#fdecea;color:var(--bad);text-decoration:line-through}
+.inner .row{display:flex;gap:6px;margin-top:8px}
+.inner .row button{flex:1;border:1px solid var(--line);background:#fff;border-radius:9px;min-height:40px;font-weight:700}
+.inner .row button.kill{color:var(--bad);border-color:#f2c9c4}
+.browser{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.browser .bar{display:flex;gap:6px;align-items:center;background:#eef3fa;padding:7px 9px;font-size:11.5px}
+.browser .bar .url{flex:1;background:#fff;border:1px solid var(--line);border-radius:99px;padding:3px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.browser iframe{width:100%;height:300px;border:0;display:block;background:#fff}
+.node .downbadge{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);background:var(--bad);color:#fff;
+ border-radius:99px;padding:1px 8px;font-size:9.5px;font-weight:800;z-index:3}
+.node.off .ic{filter:grayscale(1);opacity:.55}
+#linkHint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:6;background:#0e2238;color:#fff;
+ border-radius:99px;padding:7px 14px;font-size:12.5px;font-weight:700;display:none;box-shadow:0 8px 22px rgba(14,34,56,.3);white-space:nowrap}
+.conn{font-size:12px;line-height:1.7;color:var(--mut)}
+.conn b{color:var(--ink)}
 /* per-resource config */
 .cfg{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .cfg h5{margin:0 0 4px;font-size:12px;letter-spacing:.06em;color:var(--mut)}
@@ -361,8 +381,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.lab:hover,.dev:hover,.chip:hover,.play:hover{transform:none}}
 </style></head><body>
 <header>
- <div class="logo">◆ Azure <span>Lab</span></div>
- <div class="hsub" id="hsub">AZ-700 · Indonesia Central · 3 AZ</div>
+ <div class="logo">◆ Microsoft Azure <span>Playground</span></div>
+ <div class="hsub" id="hsub">Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
  <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
  <button class="hbtn" onclick="toggleSetup(true)">① Setup</button>
@@ -370,7 +390,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <button class="hbtn" onclick="saveProject()">Save project</button>
  <span title="Pi"><span class="dot"></span></span>
 </header>
-<div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Azure Lab… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
+<div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Microsoft Azure Playground… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
 <main>
  <aside id="rail">
   <h4>Labs</h4><div id="labs"></div>
@@ -414,7 +434,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
   <div id="stage">
    <div class="region" id="regionLabel">INDONESIA CENTRAL · 3 AZ</div>
    <svg id="links"></svg><div id="packet"></div>
-   <div id="predict"></div><div id="trash">🗑 Drop to detach</div>
+   <div id="predict"></div><div id="trash">🗑 Drop to detach</div><div id="linkHint"></div>
   </div>
 
   <div id="scrubrow"><button onclick="stepTo(curStep-1)">◀</button>
@@ -703,7 +723,7 @@ function setConfig(u,key,el){
  n.config=n.config||{};
  n.config[key]=f.type==="bool"?el.checked:f.type==="number"?Number(el.value):el.value;
  if(n.config[key]===f.default)delete n.config[key];
- renderCanvas();validate();
+ renderCanvas();inspect(svc(n.service),n);validate();
 }
 function resetConfig(u){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
  n.config={};renderCanvas();inspect(svc(n.service),n);validate();toast("Config reset to defaults")}
@@ -726,6 +746,52 @@ function configForm(s,n){
   <p class="hint">Per-resource settings. Overrides the global chips in simulation.</p>
   ${fields.map(field).join("")}
   <button class="reset" onclick="resetConfig('${n.uid}')">Reset config</button></div>`;
+}
+const INNER_SERVICES=["app-service","functions","kubernetes-service-aks","virtual-machines","virtual-machine-scale-sets","container-apps"];
+function innerUnits(n){
+ const c=nodeConfig(n);
+ const map={"app-service":[c.instance_count,"instance",`plan ${c.plan_sku} · ${c.runtime}`+(c.deployment_slot?` · staging slot ${c.slot_traffic_pct}%`:"")],
+  "kubernetes-service-aks":[c.replicas,"pod",`${c.node_count} nodes · ${c.ingress} · Service ${c.service_type}`],
+  "virtual-machines":[1,"VM",`${c.os} · ${c.web_server} :${c.app_port}`],
+  "virtual-machine-scale-sets":[c.instance_count,"VM instance",`${c.web_server} :${c.app_port}`],
+  "container-apps":[Math.max(1,c.min_replicas),"replica",`ingress ${c.ingress} · port ${c.target_port}`],
+  "functions":[1,"function app",`${c.hosting_plan} · ${c.runtime}`]};
+ const m=map[n.service];if(!m)return null;
+ const azDown=az2down&&n.az===2;
+ const healthy=n.down?0:azDown&&m[0]>1?Math.max(1,m[0]-Math.ceil(m[0]/3)):m[0];
+ return{total:m[0],unit:m[1],detail:m[2],healthy};
+}
+function innerPanel(s,n){
+ if(!INNER_SERVICES.includes(s.id))return"";
+ const u=innerUnits(n),boxes=[];
+ for(let i=0;i<Math.min(u.total,12);i++)
+  boxes.push(`<span class="unit${i<u.healthy?"":" down"}">${i<u.healthy?"●":"✕"} ${esc(u.unit)} ${i+1}</span>`);
+ if(u.total>12)boxes.push(`<span class="unit">+${u.total-12} more</span>`);
+ return`<div class="inner"><h5>🧩 INSIDE THIS ${esc(short(s.name).toUpperCase())}</h5>
+  <div style="font-size:12.5px"><b>${u.healthy}/${u.total} ${esc(u.unit)}s healthy</b> · ${esc(u.detail)}</div>
+  <div class="units">${boxes.join("")}</div>
+  <div style="font-size:11.5px;color:var(--mut)">Kill it and run Flow — watch where traffic reroutes. No healthy backend = visitor sees 502/503.</div>
+  <div class="row"><button class="${n.down?"":"kill"}" onclick="toggleNodeDown('${n.uid}')">${n.down?"↩ Revive":"💥 Simulate downtime"}</button>
+  <button onclick="openPreview('${n.uid}')">🌐 Open site preview</button></div>
+  <div id="previewBox"></div></div>`;
+}
+function connectionsPanel(n){
+ const rows=edges.filter(([a,b])=>String(a)===String(n.uid)||String(b)===String(n.uid))
+  .map(([a,b])=>{const other=nodes.find(x=>String(x.uid)===String(String(a)===String(n.uid)?b:a));
+   return other?`<div>🔗 <b>${esc(nodeName(n))}</b> ↔ <b>${esc(nodeName(other))}</b> <span>(${esc(svc(other.service).role)})</span></div>`:""}).join("");
+ return`<div class="inner"><h5>🔗 CONNECTIONS (WIRES)</h5><div class="conn">${rows||"No wires yet — tap Link, then tap two resources."}</div></div>`;
+}
+function toggleNodeDown(u){const n=nodes.find(x=>String(x.uid)===String(u));if(!n)return;
+ n.down=!n.down;renderCanvas();inspect(svc(n.service),n);validate();
+ toast(n.down?`💥 ${nodeName(n)} down — run Flow to see rerouting`:`↩ ${nodeName(n)} revived`)}
+async function openPreview(u){
+ const r=await apiSim("flow");playLog(r.log);
+ const pv=r.outcome&&r.outcome.preview,box=$("previewBox");if(!pv||!box)return;
+ box.innerHTML=`<div class="browser"><div class="bar"><span>${pv.status_code===200?"🟢":"🔴"} ${pv.status_code}</span>
+  <span class="url">🔒 ${esc(pv.url)}</span></div>
+  <iframe sandbox title="Site preview" srcdoc="${esc(pv.html)}"></iframe></div>
+  <div style="font-size:11.5px;color:var(--mut);margin-top:6px">Route: ${esc(pv.route.join(" → ")||"—")}${pv.rerouted_from.length?` · rerouted from ${esc(pv.rerouted_from.join(", "))}`:""}</div>`;
+ box.scrollIntoView({block:"nearest"});
 }
 function showTip(el,id){
  const s=svc(id);if(!s)return;const sc=scopeOf(s),tip=$("tip");
@@ -794,13 +860,17 @@ function toggleControl(k){controls[k]=!controls[k];
 function toggleAz2(){az2down=!az2down;$("az2btn").classList.toggle("on",az2down);renderCanvas();validate()}
 let linkPointer=null;
 function toggleLink(){linkMode=!linkMode;linkFrom=null;linkPointer=null;
- $("linkbtn").classList.toggle("on",linkMode);renderCanvas()}
+ $("linkbtn").classList.toggle("on",linkMode);linkHint();renderCanvas()}
+function linkHint(){const h=$("linkHint");if(!h)return;
+ h.style.display=linkMode?"block":"none";
+ h.textContent=!linkMode?"":linkFrom?"Now tap the second resource to connect / disconnect the wire"
+  :"🔗 Link mode: tap the first resource"}
 function connectNodes(a,b){
  if(String(a)===String(b))return;
  const i=edges.findIndex(([x,y])=>(String(x)===String(a)&&String(y)===String(b))||
   (String(y)===String(a)&&String(x)===String(b)));
  if(i>=0)edges.splice(i,1);else edges.push([a,b]);
- linkFrom=null;linkPointer=null;renderCanvas();
+ linkFrom=null;linkPointer=null;linkHint();renderCanvas();
 }
 addEventListener("pointermove",e=>{
  if(!linkMode||!linkFrom)return;
@@ -883,7 +953,7 @@ function renderCanvas(){
  nodes.forEach(n=>{
   const s=svc(n.service),d=document.createElement("div");
   d.className="node"+(n.az===0?" global":"")+(String(sel)===String(n.uid)?" sel":"")+
-   (linkMode&&String(linkFrom)===String(n.uid)?" linksrc":"")+((az2down&&n.az===2)?" off":"");
+   (linkMode&&String(linkFrom)===String(n.uid)?" linksrc":"")+(((az2down&&n.az===2)||n.down)?" off":"");
   d.id="node-"+n.uid;d.style.left=n.x+"%";d.style.top=n.y+"%";d.style.setProperty("--c",`var(--${s.role})`);
   ensureNodeScope(n);
   d.innerHTML=`<button class="pm plus" title="Add another ${esc(short(s.name))}" aria-label="Add another ${esc(nodeName(n))}"
@@ -894,6 +964,7 @@ function renderCanvas(){
     onclick="event.stopPropagation();detachNode(nodes.find(x=>String(x.uid)==='${n.uid}'))">−</button>
    ${cfgChanged(n)?'<span class="cfgdot" title="Configured">⚙</span>':""}<div class="ic">${icon(s)}</div><div class="nm">${esc(nodeName(n))}</div>
    ${nodeName(n)!==short(s.name)?`<div class="svc">${esc(short(s.name))}</div>`:""}
+   ${n.down?'<span class="downbadge">💥 DOWN</span>':""}
    <div class="az">${n.az===0?"GLOBAL":"AZ "+n.az} · ${s.az_model.includes("zone-redundant")?"zone-red.":s.az_model.includes("nonregional")?"global":esc(s.az_model)}</div>`;
   d.tabIndex=0;d.setAttribute("role","button");
   d.setAttribute("aria-label",`${nodeName(n)} (${s.name}) — ${crumbOf(n)}. ${SCOPE[scopeOf(s)][0]}. ${s.purpose}`);
@@ -1072,8 +1143,8 @@ function palettePointer(e,id){
 function nodePointer(e,n){
  e.preventDefault();
  if(linkMode){
-  if(!linkFrom){linkFrom=n.uid;linkPointer={x:n.x,y:n.y};selectNode(n.uid);return}
-  if(String(linkFrom)===String(n.uid)){linkFrom=null;linkPointer=null;renderCanvas();return}
+  if(!linkFrom){linkFrom=n.uid;linkPointer={x:n.x,y:n.y};linkHint();selectNode(n.uid);return}
+  if(String(linkFrom)===String(n.uid)){linkFrom=null;linkPointer=null;linkHint();renderCanvas();return}
   connectNodes(linkFrom,n.uid);return;
  }
  selectNode(n.uid);
@@ -1171,6 +1242,8 @@ function inspect(s,n){
   <span class="tag ${s.depth==="playable"?"":"grey"}">${esc(s.depth)}</span>
   <p>${esc(s.purpose)}</p>
   <p>${availMap[s.id]?esc(availMap[s.id].label)+" · "+esc(regionName(regionA))+"<br>"+esc(availMap[s.id].why)+"<br>":""}${s.az700_domain?esc(s.az700_domain)+"<br>":""}Checked ${esc(s.checked_at)} · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">Docs ↗</a></p>
+  ${n?innerPanel(s,n):""}
+  ${n?connectionsPanel(n):""}
   ${n?configForm(s,n):""}
   ${n?`<div class="row">${[1,2,3].map(az=>`<button onclick="moveNode('${n.uid}',${az})">AZ ${az}</button>`).join("")}
   <button onclick="detachNode(nodes.find(x=>String(x.uid)==='${n.uid}'))" aria-label="Detach">🗑</button></div>`:""}`;
@@ -1233,7 +1306,7 @@ function loadPreset(id){
    login. Draft autosave is a localStorage cache only. */
 const LS_DRAFT="azure-playground:draft:v1";
 async function saveDesign(){
- const name=prompt("Name","AZ-700 design");if(!name)return;
+ const name=prompt("Name","Azure design");if(!name)return;
  const r=await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({name,graph:{nodes:nodes.map(n=>({service:n.service,az:n.az,x:n.x,y:n.y})),controls}})});
  if(!r.ok){toast("Save failed: "+((await r.json()).detail||r.status));return}
@@ -1256,7 +1329,7 @@ $("saved").onchange=async()=>{
 let projectId=null,projectName="";
 function serializeProject(name){return{name,
  nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,x:n.x,y:n.y,
-  name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id),config:n.config||{}})),
+  name:nodeName(n),resource_group_id:(ensureNodeScope(n),n.resource_group_id),config:n.config||{},down:!!n.down})),
  edges:edges.map(([a,b])=>[String(a),String(b)]),controls:{...controls},
  region_a:regionA,region_b:regionB,down_zones:az2down?[2]:[],attack:$("attack").value,
  hierarchy:JSON.parse(JSON.stringify(hierarchy)),setup:{...deriveSetup()}}}
@@ -1274,7 +1347,7 @@ async function applyProject(p){
  hierarchy.resource_groups.forEach(r=>{if(!r.region_id)r.region_id=regionA});
  await loadAvailability();
  nodes=(p.nodes||[]).map(n=>ensureNodeScope({uid:n.id,service:n.service,az:n.az,
-  x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id,config:n.config||{}}));
+  x:n.x??null,y:n.y??null,name:n.name,resource_group_id:n.resource_group_id,config:n.config||{},down:!!n.down}));
  uid=Math.max(uid,...nodes.map(n=>parseInt(n.uid)||0));
  edges=(p.edges||[]).map(([a,b])=>[String(a),String(b)]);
  if(!edges.length&&nodes.length)autoEdges();
@@ -1326,7 +1399,7 @@ async function importProject(input){
 /* simulation */
 async function apiSim(mode,attack){
  const r=await fetch("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,config:n.config||{}})),
+  body:JSON.stringify({nodes:nodes.map(n=>({id:String(n.uid),service:n.service,az:n.az,name:nodeName(n),down:!!n.down,config:n.config||{}})),
    controls,down_zones:az2down?[2]:[],mode,attack})});
  return r.json();
 }
@@ -1423,7 +1496,7 @@ async function loadAvailability(){
  availMap={};(d.services||[]).forEach(x=>availMap[x.service]=x);window._availCounts=d.counts||{};
  const reg=d.region||{name:regionA,az_count:0};
  $("regionLabel").textContent=(reg.name+" · "+(reg.az_count?reg.az_count+" AZ":"NO AZ")).toUpperCase();
- $("hsub").textContent="AZ-700 · "+reg.name+" · "+(reg.az_count?reg.az_count+" AZ":"no AZ");
+  $("hsub").textContent=reg.name+" · "+(reg.az_count?reg.az_count+" AZ":"no AZ");
 }
 async function setRegion(which,id){
  if(which==="A"){regionA=id;await loadAvailability();renderDevices();renderCanvas();refreshCost()}
@@ -1457,5 +1530,5 @@ async function renderWorld(){
    regions.filter(r=>r.area===a).map(r=>`<button class="rchip ${r.id===regionA?"on":r.id===regionB?"b":""}"
     onclick="setRegion('A','${r.id}')" title="${esc(r.location)} · paired ${esc(r.paired||"N/A")}">${esc(r.name)}<small>${r.az_count?r.az_count+" AZ":"no AZ"}</small></button>`).join("")+"</div>").join("")}</div>`;
 }
-init().then(()=>{const b=$("boot");if(b&&b.remove)b.remove()}).catch(e=>{const b=$("boot");if(b)b.innerHTML="⚠️ Azure Lab failed to load ("+esc(e&&e.message||e)+"). Check Tailscale / airplane mode, then <button onclick=\"location.reload()\" style=\"font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff\">Retry</button>";console.error(e)});
+init().then(()=>{const b=$("boot");if(b&&b.remove)b.remove()}).catch(e=>{const b=$("boot");if(b)b.innerHTML="⚠️ Microsoft Azure Playground failed to load ("+esc(e&&e.message||e)+"). Check Tailscale / airplane mode, then <button onclick=\"location.reload()\" style=\"font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff\">Retry</button>";console.error(e)});
 </script></body></html>

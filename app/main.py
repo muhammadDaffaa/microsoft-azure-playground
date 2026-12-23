@@ -1,4 +1,4 @@
-"""Azure Architecture Playground Phase 1 — FastAPI + SQLite, LAN/Tailscale only.
+"""Microsoft Azure Playground — FastAPI + SQLite, LAN/Tailscale only.
 No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
 Blast radius: writes only its own SQLite DB (designs) under DATA_DIR.
 MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
@@ -102,7 +102,7 @@ async def lifespan(app):
         yield
 
 app = FastAPI(
-    title="Azure Architecture Playground", version="0.3.0", lifespan=lifespan,
+    title="Microsoft Azure Playground", version="0.3.0", lifespan=lifespan,
     description="Docs-validated Azure catalog + deterministic AZ-700 simulator. "
                 "REST under /api, MCP (Streamable HTTP, read/simulate only) at /mcp. "
                 "Educational model; no real Azure resources.")
@@ -385,7 +385,8 @@ def clean_project(p: Project) -> dict:
         except ValueError as e:
             raise HTTPException(422, f"{svc['name']} config: {e}")
         node = {"id": nid, "service": svc["id"], "az": az,
-                "name": rname, "resource_group_id": rg, "config": cfg}
+                "name": rname, "resource_group_id": rg, "config": cfg,
+                "down": bool(n.get("down"))}
         for k in ("x", "y"):
             if isinstance(n.get(k), (int, float)): node[k] = max(0.0, min(100.0, float(n[k])))
         nodes.append(node)

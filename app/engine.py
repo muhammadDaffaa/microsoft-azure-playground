@@ -1,4 +1,4 @@
-"""Deterministic dynamic simulation engine for Azure Architecture Playground.
+"""Deterministic dynamic simulation engine for Microsoft Azure Playground.
 
 Model first: plain serialisable state in, event log out. No I/O, no clock,
 no randomness beyond the recorded seed. Animation and text twin are views
@@ -11,6 +11,9 @@ stays MISSING / catalog-only and never enters the canvas.
 from __future__ import annotations
 
 import copy
+import html as _html
+import math
+import re
 
 from app.resource_config import clean_config, effective as effective_config
 
@@ -79,6 +82,8 @@ def normalize_state(nodes, controls=None, down_zones=(), seed=42):
             "service": n.get("service"),
             "az": _zone_of(n),
             "tier": n.get("tier"),
+            "name": str(n.get("name") or "")[:80],
+            "down": bool(n.get("down")),
             "config": clean_config(n.get("service"), n.get("config") or {}),
         })
     ctl = {k: bool((controls or {}).get(k, False)) for k in CONTROLS}
@@ -92,8 +97,13 @@ def node_status(node, svc, down_zones):
     """up | degraded (zone-redundant survives) | down | unknown."""
     if not svc:
         return "unknown"
+    if node.get("down"):
+        return "down"  # explicit per-resource downtime simulation
     if node["az"] == 0 or node["az"] not in down_zones:
         return "up"
+    cfg = node.get("config") or {}
+    if cfg.get("multi_az_nodes") or cfg.get("zone_balance"):
+        return "degraded"  # AKS nodes / VMSS instances spread across AZs
     zr = (node.get("config") or {}).get("zone_redundant")
     if zr == "Enabled":
         return "degraded"
@@ -110,7 +120,7 @@ def enrich(state, catalog):
     for n in state["nodes"]:
         svc = catalog.get(n["service"])
         nodes.append({**n,
-                      "name": svc["name"] if svc else f"Unknown ({n['service']})",
+                      "name": n.get("name") or (svc["name"] if svc else f"Unknown ({n['service']})"),
                       "tier": n.get("tier") or (svc["role"] if svc else "unknown"),
                       "az_model": svc["az_model"] if svc else "MISSING",
                       "config": n.get("config") or {},
@@ -139,11 +149,123 @@ def _entry(step, kind, message, node=None, status=None, rule=None):
     return e
 
 
+# --- Inner workload model (VM / App Service / AKS ...) -----------------------
+# Educational model: units = instances/pods/VMs inside the resource. Capacity
+# after AZ loss is a labelled model estimate, not an Azure SLA figure.
+def inner_units(node):
+    """{unit,total,healthy,detail} for a compute node, else None."""
+    cfg = node.get("effective_config") or {}
+    svc = node["service"]
+    if svc == "app-service":
+        total, unit = int(cfg.get("instance_count") or 1), "instances"
+        detail = f"plan {cfg.get('plan_sku')} · {cfg.get('runtime')}"
+        if cfg.get("deployment_slot"):
+            detail += f" · staging slot ({cfg.get('slot_traffic_pct', 0)}% traffic)"
+    elif svc == "kubernetes-service-aks":
+        total, unit = int(cfg.get("replicas") or 3), "pods"
+        detail = (f"{cfg.get('node_count')} nodes · {cfg.get('ingress')} · "
+                  f"Service {cfg.get('service_type')}")
+    elif svc == "virtual-machines":
+        total, unit = 1, "VM"
+        detail = f"{cfg.get('os')} · {cfg.get('web_server')} :{cfg.get('app_port')}"
+    elif svc == "virtual-machine-scale-sets":
+        total, unit = int(cfg.get("instance_count") or 2), "VM instances"
+        detail = f"{cfg.get('web_server')} :{cfg.get('app_port')}"
+    elif svc == "container-apps":
+        total, unit = int(cfg.get("min_replicas") or 1), "replicas"
+        detail = f"ingress {cfg.get('ingress')} · port {cfg.get('target_port')}"
+    elif svc == "functions":
+        total, unit = 1, "function app"
+        detail = f"{cfg.get('hosting_plan')} · {cfg.get('runtime')}"
+    else:
+        return None
+    if node["status"] == "down":
+        healthy = 0
+    elif node["status"] == "degraded" and total > 1:
+        healthy = max(1, total - math.ceil(total / 3))
+    else:
+        healthy = total
+    return {"unit": unit, "total": total, "healthy": healthy, "detail": detail}
+
+
+def serving_blocker(node):
+    """Why a live compute node still cannot serve HTTP, or None."""
+    cfg = node.get("effective_config") or {}
+    if cfg.get("web_server") == "None — no web server":
+        return "no web server inside — health probe fails"
+    if node["service"] == "kubernetes-service-aks" and cfg.get("ingress") == "None" \
+            and cfg.get("service_type") == "ClusterIP":
+        return "no ingress + ClusterIP service — pods unreachable from entry"
+    return None
+
+
+def _slug(text):
+    return re.sub(r"[^a-z0-9-]+", "-", str(text).lower()).strip("-") or "app"
+
+
+def build_preview(nodes, log, broken, serving, rerouted_from):
+    """Browser-style HTML preview of what a visitor gets (model page)."""
+    route = [e["name"] for e in log if e["kind"] in ("hop", "reroute") and e.get("name")]
+    blocker = serving_blocker(serving) if serving else None
+    if serving and not broken:
+        status, label = 200, "200 OK"
+    elif blocker:
+        status, label = 502, "502 Bad Gateway"
+    else:
+        status, label = 503, "503 Service Unavailable"
+    cfg = (serving or {}).get("effective_config") or {}
+    name = (serving or {}).get("name") or "No live compute"
+    title = cfg.get("site_title") or (f"{name} is running" if status == 200
+                                      else "Service unavailable")
+    message = cfg.get("site_message") or (
+        "Hello from Microsoft Azure Playground — this page is served by the "
+        "compute resource in your design." if status == 200 else
+        "The entry health probe found no healthy backend. "
+        "Add a second compute resource or fix the inner config, then re-run Flow.")
+    host = {"app-service": f"{_slug(name)}.azurewebsites.net",
+            "functions": f"{_slug(name)}.azurewebsites.net",
+            "kubernetes-service-aks": f"{_slug(name)}.aks.example",
+            }.get((serving or {}).get("service"), f"{_slug(name)}.example")
+    inner = inner_units(serving) if serving else None
+    cap = (f"{inner['healthy']}/{inner['total']} {inner['unit']} healthy · {inner['detail']}"
+           if inner else "no serving compute")
+    slot = ""
+    if serving and serving["service"] == "app-service" and cfg.get("slot_traffic_pct"):
+        slot = (f"Traffic split: {100 - cfg['slot_traffic_pct']}% production / "
+                f"{cfg['slot_traffic_pct']}% staging slot")
+    reroute = (f"Downtime routing: {', '.join(rerouted_from)} unhealthy → "
+               f"traffic rerouted to {name}" if rerouted_from else "")
+    esc = _html.escape
+    rows = "".join(f"<li>{esc(x)}</li>" for x in
+                   [f"Served by: {name}", f"Capacity: {cap}", slot, reroute] if x)
+    page = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<title>{esc(title)}</title><style>"
+        "body{font-family:system-ui,sans-serif;margin:0;background:#f4f8fd;color:#12233d}"
+        "main{max-width:560px;margin:8vh auto;background:#fff;border-radius:16px;"
+        "padding:28px;box-shadow:0 8px 30px rgba(14,34,56,.12)}"
+        ".st{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:800;"
+        f"background:{'#e9f7f0' if status == 200 else '#fdecea'};"
+        f"color:{'#0a7d4f' if status == 200 else '#c0392b'}}}"
+        "h1{margin:14px 0 8px;font-size:26px}p{color:#5a6b80;line-height:1.5}"
+        "ul{color:#33475e;line-height:1.7;padding-left:18px}"
+        ".route{margin-top:16px;font-size:13px;color:#5a6b80}</style></head><body><main>"
+        f"<span class='st'>{label}</span><h1>{esc(title)}</h1><p>{esc(message)}</p>"
+        f"<ul>{rows}</ul>"
+        f"<div class='route'>Route: {' → '.join(esc(r) for r in route) or '—'}"
+        "<br>Model page — not a real Azure endpoint.</div>"
+        "</main></body></html>")
+    return {"status_code": status, "url": f"https://{host}/", "title": title,
+            "served_by": name if serving else None, "capacity": cap,
+            "route": route, "rerouted_from": rerouted_from, "html": page}
+
+
 def simulate_flow(state, catalog):
     """Tier-order request flow. Returns (log, outcome)."""
     nodes = enrich(state, catalog)
     live = _live_by_tier(nodes)
     log, broken, degraded = [], [], []
+    serving, rerouted_from = None, []
     step = 0
     for tier in TIER_ORDER:
         candidates = live.get(tier, [])
@@ -169,16 +291,45 @@ def simulate_flow(state, catalog):
                               "in this model.", candidates[0], "broken",
                               "public-access-disabled"))
             continue
+        if tier == "compute" and candidates:
+            ok = [c for c in candidates if not serving_blocker(c)]
+            if not ok:
+                step += 1
+                broken.append(tier)
+                serving = sorted(candidates, key=lambda x: x["id"])[0]
+                log.append(_entry(step, "broken",
+                                  f"{serving['name']} is up but cannot serve: "
+                                  f"{serving_blocker(serving)} — visitor gets 502.",
+                                  serving, "broken", "inner-serving"))
+                continue
+            candidates = ok
         if candidates:
             # Prefer a fully-up node, then lowest AZ: deterministic.
             node = sorted(candidates, key=lambda x: (x["status"] != "up", x["az"], x["id"]))[0]
+            if tier == "compute":
+                serving = node
+                down_compute = [n for n in nodes if n["tier"] == "compute"
+                                and n["status"] == "down"]
+                if down_compute:
+                    rerouted_from = [n["name"] for n in down_compute]
+                    entry = (live.get("entry") or [None])[0]
+                    step += 1
+                    log.append(_entry(
+                        step, "reroute",
+                        f"Health probe marks {', '.join(rerouted_from)} unhealthy → "
+                        f"{entry['name'] if entry else 'entry'} routes traffic to "
+                        f"{node['name']} instead.",
+                        node, "rerouted", "downtime-reroute"))
             step += 1
             if node["status"] == "degraded":
                 degraded.append(tier)
+            inner = inner_units(node) if tier == "compute" else None
+            cap = (f" — serving via {inner['healthy']}/{inner['total']} "
+                   f"{inner['unit']} ({inner['detail']})" if inner else "")
             log.append(_entry(step, "hop",
                               f"{node['name']} ({tier}, "
                               f"{'global' if node['az'] == 0 else 'AZ ' + str(node['az'])}) "
-                              f"{'DEGRADED — zone-redundant, surviving zone loss' if node['status'] == 'degraded' else 'OK'}",
+                              f"{'DEGRADED — zone-redundant, surviving zone loss' if node['status'] == 'degraded' else 'OK'}{cap}",
                               node, node["status"], "tier-flow"))
         elif tier in REQUIRED_TIERS:
             step += 1
@@ -186,8 +337,12 @@ def simulate_flow(state, catalog):
             why = " (zone down)" if state["down_zones"] else ""
             log.append(_entry(step, "broken", f"No live {tier} tier{why} — flow breaks here.",
                               None, "broken", "required-tier"))
+    if serving is None:
+        serving = next((n for n in nodes if n["tier"] == "compute"), None)
     outcome = {"kind": "flow", "broken_tiers": broken, "degraded_tiers": degraded,
-               "survives": not broken}
+               "survives": not broken, "rerouted_from": rerouted_from,
+               "served_by": serving["name"] if serving and not broken else None,
+               "preview": build_preview(nodes, log, broken, serving, rerouted_from)}
     step += 1
     log.append(_entry(step, "outcome",
                       "Flow survives" + (" degraded." if degraded else ".") if not broken

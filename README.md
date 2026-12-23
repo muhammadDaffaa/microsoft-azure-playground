@@ -1,4 +1,4 @@
-# Azure Architecture Playground
+# Microsoft Azure Playground
 
 Interactive Azure architecture lab: design on a canvas, configure real-world
 settings per resource, then simulate traffic flow, attacks, and failures —

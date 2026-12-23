@@ -30,9 +30,9 @@ def _num(key, label, default, lo, hi):
             "default": default, "min": lo, "max": hi}
 
 
-def _text(key, label, default="", placeholder=""):
+def _text(key, label, default="", placeholder="", max_length=64):
     return {"key": key, "label": label, "type": "text",
-            "default": default, "placeholder": placeholder, "max_length": 64}
+            "default": default, "placeholder": placeholder, "max_length": max_length}
 
 
 # Reusable field groups -------------------------------------------------------
@@ -53,6 +53,20 @@ def _zone_redundant():
 
 def _https_only(default=True):
     return _bool("https_only", "HTTPS only", default)
+
+
+def _site():
+    """Inner workload identity: what the HTML preview renders."""
+    return [
+        _text("site_title", "Site title (HTML preview)", "", "My Azure app"),
+        _text("site_message", "Site message (HTML preview)", "",
+              "Hello from Azure", max_length=120),
+    ]
+
+
+def _web_server():
+    return _sel("web_server", "Web server inside",
+                ["nginx", "IIS", "Apache", "None — no web server"])
 
 
 def _waf_mode():
@@ -178,6 +192,10 @@ SCHEMAS: dict[str, list[dict]] = {
         _bool("vnet_integration", "VNet integration", False),
         _identity(), _zone_redundant(),
         _bool("always_on", "Always On", False),
+        _bool("deployment_slot", "Deployment slot (staging)", False),
+        _num("slot_traffic_pct", "Traffic to slot (%)", 0, 0, 100),
+        _text("health_check_path", "Health check path", "/health", "/health"),
+        *_site(),
     ],
     "functions": [
         _sel("hosting_plan", "Hosting plan",
@@ -186,7 +204,7 @@ SCHEMAS: dict[str, list[dict]] = {
              [".NET", "Node.js", "Python", "Java", "PowerShell"]),
         _https_only(), _public(),
         _bool("vnet_integration", "VNet integration", False),
-        _identity(),
+        _identity(), *_site(),
     ],
     "kubernetes-service-aks": [
         _num("node_count", "Node count", 3, 1, 100),
@@ -197,7 +215,15 @@ SCHEMAS: dict[str, list[dict]] = {
         _sel("network_policy", "Network policy", ["None", "Azure", "Calico"]),
         _bool("private_cluster", "Private cluster", False),
         _bool("multi_az_nodes", "Nodes across AZs", False),
-        _identity(),
+        _sel("ingress", "Ingress inside cluster",
+             ["NGINX ingress", "Application Gateway Ingress",
+              "Azure Load Balancer", "None"]),
+        _sel("service_type", "Service type",
+             ["ClusterIP", "LoadBalancer", "NodePort"]),
+        _num("replicas", "Pod replicas", 3, 1, 50),
+        _bool("readiness_probe", "Readiness probe", True),
+        _bool("hpa", "Horizontal Pod Autoscaler", False),
+        _identity(), *_site(),
     ],
     "virtual-machines": [
         _sel("size", "VM size",
@@ -207,7 +233,10 @@ SCHEMAS: dict[str, list[dict]] = {
         _bool("public_ip", "Public IP attached", False),
         _bool("accelerated_networking", "Accelerated networking", False),
         _sel("disk_type", "OS disk", ["Premium SSD", "Standard SSD", "Standard HDD"]),
-        _identity(),
+        _web_server(),
+        _num("app_port", "App port inside VM", 80, 1, 65535),
+        _text("health_probe_path", "Health probe path", "/health", "/health"),
+        _identity(), *_site(),
     ],
     "virtual-machine-scale-sets": [
         _sel("size", "VM size",
@@ -216,7 +245,9 @@ SCHEMAS: dict[str, list[dict]] = {
         _sel("orchestration", "Orchestration", ["Uniform", "Flexible"]),
         _bool("zone_balance", "Zone balance", False),
         _bool("autoscale", "Autoscale", False),
-        _identity(),
+        _web_server(),
+        _num("app_port", "App port inside VM", 80, 1, 65535),
+        _identity(), *_site(),
     ],
     "container-apps": [
         _sel("workload_profile", "Workload profile", ["Consumption", "Dedicated"]),
@@ -224,7 +255,8 @@ SCHEMAS: dict[str, list[dict]] = {
         _num("min_replicas", "Min replicas", 1, 0, 30),
         _num("max_replicas", "Max replicas", 10, 1, 30),
         _bool("vnet_integration", "VNet integration", False),
-        _identity(),
+        _num("target_port", "Target port", 80, 1, 65535),
+        _identity(), *_site(),
     ],
     "container-instances": [
         _sel("os", "OS", ["Linux", "Windows"]),
@@ -480,6 +512,22 @@ def config_findings(nodes, by_id) -> list[dict]:
         if svc["id"] == "container-registry" and raw.get("admin_user"):
             findings.append({"severity": "warn",
                              "msg": "Container Registry admin user enabled — prefer Entra/RBAC pull"})
+        if cfg.get("web_server") == "None — no web server":
+            findings.append({"severity": "high",
+                             "msg": f"{name}: no web server inside — entry health probe fails (502 in model)"})
+        if svc["id"] == "kubernetes-service-aks" and cfg.get("ingress") == "None" \
+                and cfg.get("service_type") == "ClusterIP":
+            findings.append({"severity": "high",
+                             "msg": "AKS: no ingress + ClusterIP service — pods unreachable from entry (502 in model)"})
+        if svc["id"] == "kubernetes-service-aks" and cfg.get("replicas") == 1:
+            findings.append({"severity": "warn",
+                             "msg": "AKS: 1 pod replica — pod/node loss = downtime until reschedule"})
+        if svc["id"] == "app-service" and cfg.get("slot_traffic_pct"):
+            findings.append({"severity": "info",
+                             "msg": f"App Service: {cfg['slot_traffic_pct']}% of traffic routed to deployment slot"})
+        if svc["id"] == "app-service" and not str(cfg.get("health_check_path", "")).startswith("/"):
+            findings.append({"severity": "warn",
+                             "msg": "App Service health check path should start with /"})
         if svc["id"] == "blob-storage" and raw.get("allow_blob_public_access"):
             findings.append({"severity": "high",
                              "msg": "Blob anonymous public access allowed — containers can be exposed"})
