@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r /srv/requirements.lock \
  && mkdir -p /data && chown playground /data
 COPY app/ /srv/app/
 COPY --from=frontend /fe/dist/ /srv/app/static/workspace/
+RUN chmod -R a+rX /srv/app
 ENV DATA_DIR=/data
 EXPOSE 8000
 USER playground
