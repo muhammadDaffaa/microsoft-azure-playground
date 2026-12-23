@@ -1,4 +1,4 @@
-"""MVP labs (Milestone 3): seven networking labs over simcore.
+"""MVP labs (Milestone 3 + after-MVP ASG lab): networking labs over simcore.
 
 Each lab is data (objective/tasks/hints/initial topology/request/checks)
 plus a validator that re-runs a fresh simcore simulation over the
@@ -169,6 +169,39 @@ def _hybrid_vpn_topology():
     topology["connections"] = [
         _conn("vpn-1", "azure.vpnConnection", "gw-1", "lng-1",
               state="connected")]
+    return topology
+
+
+def _asg_topology():
+    topology = _basic_topology()
+    for resource in topology["resources"]:
+        if resource["id"] == "nic-a":
+            resource["config"]["asg_ids"] = ["asg-web"]
+        if resource["id"] == "vm-b":
+            resource["config"]["listening_ports"] = [443]
+        if resource["id"] == "sn-app":
+            resource["config"]["nsg_id"] = "nsg-app"
+    topology["resources"] += [
+        _res("asg-web", "azure.applicationSecurityGroup", name="asg-web"),
+        _res("asg-app", "azure.applicationSecurityGroup", name="asg-app"),
+        # Allow web-tier -> app-tier on 443 by ASG role, deny the rest.
+        # nic-b is not in asg-app yet, so the allow cannot match it.
+        _res("nsg-app", "azure.networkSecurityGroup", name="nsg-app",
+             rules=[
+                 {"name": "AllowWebToApp443", "priority": 100,
+                  "direction": "inbound", "protocol": "tcp",
+                  "source": "*", "destination": "*",
+                  "source_asg_ids": ["asg-web"],
+                  "destination_asg_ids": ["asg-app"],
+                  "source_port": "*", "destination_port": "443",
+                  "access": "Allow"},
+                 {"name": "DenyApp443", "priority": 200,
+                  "direction": "inbound", "protocol": "tcp",
+                  "source": "*", "destination": "*",
+                  "source_port": "*", "destination_port": "443",
+                  "access": "Deny"},
+             ]),
+    ]
     return topology
 
 
@@ -411,6 +444,41 @@ LABS = [
                    "route", 25),
         ],
         "intentional_mistake": "local network gateway prefix missing",
+    },
+    {
+        "id": "application-security-groups",
+        "title": "Application security groups",
+        "objective": "TCP 443 from vm-a to vm-b is denied although an "
+                     "allow rule exists. Make the role-based (ASG) rule "
+                     "match so the connection is delivered.",
+        "tasks": [
+            "Run the TCP 443 test and read which NSG rule matches.",
+            "Inspect the allow rule: it names application security "
+            "groups, not IP addresses, as source and destination.",
+            "Add vm-b's NIC to the app-tier ASG and validate; do not "
+            "weaken the deny rule.",
+        ],
+        "hints": [
+            "An ASG rule matches only NICs that are members of the "
+            "named group; a non-member in the same subnet is not "
+            "affected by that rule.",
+            "All NICs in one ASG must be in the same VNet, and a rule "
+            "naming ASGs on both sides needs both groups in one VNet.",
+            "Membership is on the NIC (asg_ids), not on the subnet or "
+            "the VM resource.",
+        ],
+        "initial_topology": _asg_topology(),
+        "request": {"kind": "tcp", "source": "vm-a",
+                    "destination": "vm-b", "destination_port": 443},
+        "checks": [
+            _check("topology-valid", "Topology has no validation findings", 20),
+            _check("tcp-delivered", "TCP 443 vm-a -> vm-b is delivered", 40),
+            _check("asg-rule-matched",
+                   "The allowing rule is the ASG source/destination rule", 25),
+            _check("nic-in-asg",
+                   "vm-b's NIC is a member of the app-tier ASG", 15),
+        ],
+        "intentional_mistake": "destination NIC not in the app-tier ASG",
     },
 ]
 
@@ -1147,6 +1215,33 @@ def _lab_checks(lab_id, ctx):
                 tunnel, "packet crossed the VPN tunnel" if tunnel else
                 "no tunnel event in the simulation"),
             "gateway-route": (gateway_ok, gateway_detail),
+        }
+    if lab_id == "application-security-groups":
+        asg_rule = None
+        for event in _events(simulation, "nsg-evaluation"):
+            for entry in (event.get("evaluated") or {}).get("trace") or []:
+                rule = entry.get("rule") or {}
+                if entry.get("decision") == "allow" and (
+                        rule.get("source_asg_ids")
+                        or rule.get("destination_asg_ids")):
+                    asg_rule = rule
+        nic_b = ctx["by_id"].get(_resolved(ctx, "nic-b"))
+        asg_app = _resolved(ctx, "asg-app")
+        member = bool(nic_b) and asg_app in (
+            _config(nic_b).get("asg_ids") or [])
+        return {
+            "topology-valid": _check_topology_valid(ctx),
+            "tcp-delivered": _check_delivered(ctx, "tcp delivered"),
+            "asg-rule-matched": (
+                asg_rule is not None,
+                f"allowing rule {asg_rule.get('name')!r} matched via ASG "
+                "membership" if asg_rule else
+                "no allowing ASG rule in the simulation trace"),
+            "nic-in-asg": (
+                member,
+                f"{_resolved(ctx, 'nic-b')} is a member of {asg_app}"
+                if member else
+                f"{_resolved(ctx, 'nic-b')} is not a member of {asg_app}"),
         }
     raise KeyError(lab_id)
 

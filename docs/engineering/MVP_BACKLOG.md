@@ -145,6 +145,12 @@ missing/ambiguous-endpoint grading are covered in
 ## Explicitly after MVP
 
 Azure Firewall rule evaluation, Private Endpoint/DNS depth in simcore,
-Application Gateway/Load Balancer traffic behaviour, ASGs, service-tag UDRs,
-IPv6, Bicep export, PNG/Markdown export, accounts/sharing, connected
+Application Gateway/Load Balancer traffic behaviour, service-tag UDRs,
+IPv6, Bicep export, PNG export, accounts/sharing, connected
 read-only Azure mode, additional providers. Each needs its own approval.
+
+Done after MVP (owner "lanjut" 23 Dec 2026): Markdown export;
+application security groups in simcore (`simcore-0.4.0`: NIC `asg_ids`,
+NSG rule `source_asg_ids`/`destination_asg_ids`, same-VNet validation,
+registry type `azure.applicationSecurityGroup`) + eighth lab
+`application-security-groups` with guided NIC-to-ASG membership control.

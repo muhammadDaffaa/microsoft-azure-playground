@@ -252,6 +252,7 @@ export function resourceDetail(r: SimResource): string {
   if (Array.isArray(c.rules)) parts.push(`${c.rules.length} custom rule(s)`);
   if (Array.isArray(c.routes)) parts.push(`${c.routes.length} route(s)`);
   if (typeof c.nsg_id === 'string') parts.push(`NSG ${c.nsg_id}`);
+  if (list(c.asg_ids)) parts.push(`ASG ${list(c.asg_ids)}`);
   if (typeof c.route_table_id === 'string') parts.push(`route table ${c.route_table_id}`);
   const tunnel = c.tunnel_state ?? c.state ?? c.status;
   if (typeof tunnel === 'string' && tunnel) parts.push(`tunnel ${tunnel}`);
@@ -272,6 +273,23 @@ function withResource(
   const next = cloneTopology(t);
   next.resources = next.resources.map((r) => (r.id === id ? patch(r) : r));
   return next;
+}
+
+/** Configuration action: add a NIC to an application security group
+ *  (NIC config `asg_ids[]`). Immutable, deduped (existing order kept, new
+ *  id appended), all other config preserved. Unknown NIC / empty ids are
+ *  a no-op (still returns a fresh topology). */
+export function addNicToAsg(
+  t: SimTopology, nicId: string, asgId: string,
+): SimTopology {
+  if (!nicId || !asgId) return cloneTopology(t);
+  return withResource(t, nicId, (r) => {
+    const existing = Array.isArray(r.config.asg_ids)
+      ? r.config.asg_ids.filter((x): x is string => typeof x === 'string')
+      : [];
+    const asgIds = [...new Set([...existing, asgId])];
+    return { ...r, config: { ...r.config, asg_ids: asgIds } };
+  });
 }
 
 /** Configuration action: associate a route table to a subnet. */

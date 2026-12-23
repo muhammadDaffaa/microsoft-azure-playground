@@ -70,7 +70,7 @@ test('MVP labs: validate basic VNet, run history replay matches', async ({ page 
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   await page.goto('/workspace/');
   await page.getByRole('button', { name: 'Labs', exact: true }).click();
-  await expect(page.getByText(/MVP networking labs \(7\)/)).toBeVisible();
+  await expect(page.getByText(/MVP networking labs \(8\)/)).toBeVisible();
   await page.getByRole('button', { name: /Basic VNet connectivity/ }).first().click();
   await expect(page.getByText(/Lab topology \(\d+ resources\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Validate', exact: true }).click();

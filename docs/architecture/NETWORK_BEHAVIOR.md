@@ -3,7 +3,8 @@
 Status: IPAM/routing/NSG/traffic/DNS sections IMPLEMENTED in app/simcore
 23 Dec 2026 (tests/test_simcore.py, tests/test_traffic.py); B1 defect fixes
 D1-D7 + UDP kind landed as engine `simcore-0.3.0` 23 Dec 2026
-(tests/test_simcore_defects.py); failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
+(tests/test_simcore_defects.py); application security groups landed as
+engine `simcore-0.4.0` 23 Dec 2026 (tests/test_asg.py); failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
 (checked 23 Dec 2026) and the model's deliberate simplifications. Behaviour
 not listed here is not simulated. Citations are to official Microsoft
 documentation; page content must be re-verified at implementation time and
@@ -51,8 +52,16 @@ the checked date updated in the registry.
   on-premises never matches `Internet`. Forwarded traffic through a
   virtual appliance is NSG-evaluated inbound and outbound at the appliance
   subnet/appliance with the original 5-tuple (D4); return traffic is
-  stateful and not re-evaluated. Application Security Groups: next
-  increment.
+  stateful and not re-evaluated. Application security groups (ASGs,
+  simcore-0.4.0): a rule may name `source_asg_ids`/`destination_asg_ids`
+  instead of an address and then matches only packets whose source/
+  destination NIC is a member (NIC config `asg_ids`); non-members in the
+  same subnet are unaffected by that rule. All member NICs of one ASG
+  must be in one VNet, and a rule naming ASGs on both sides requires
+  both groups in the same VNet (validation findings, not silent
+  mismatch). Basis: Microsoft Learn "Implement application security
+  groups" https://learn.microsoft.com/en-us/training/modules/configure-network-security-groups/6-implement-asgs
+  (checked 23 Dec 2026).
   Basis: NSG filtering documentation / troubleshooting guide (Microsoft Learn),
   e.g. https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-troubleshoot-nsg-blocking-traffic
 - Simplification: no flow-log, no Network Watcher IP-flow-verify emulation
