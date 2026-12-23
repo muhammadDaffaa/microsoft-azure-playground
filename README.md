@@ -11,9 +11,10 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
 
 **UI cutover (23 Dec 2026, owner decision):** the classic UI
 (`app/static/index.html`, formerly `/classic`) is removed entirely.
-`/` serves the workspace bundle only (no classic fallback; `/classic`
-returns an explicit 404 JSON), and `/workspace/` is kept for existing
-links. Official Azure icons stay at `app/static/icons/` (+ `NOTICE.txt`),
+`/` serves the workspace bundle only (no classic fallback); legacy page
+URLs `/classic` and `/workspace` (with or without trailing slash)
+redirect to `/`, while `/workspace/assets/*` stays mounted for the root
+bundle. Official Azure icons stay at `app/static/icons/` (+ `NOTICE.txt`),
 served under `/static/icons/` for the workspace frontend.
 
 ## Deployment truth (Phase 0, 23 Dec 2026)
