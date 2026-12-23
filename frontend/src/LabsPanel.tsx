@@ -61,6 +61,7 @@ export function LabsPanel() {
     try {
       const r = await runScenario(detail.id, prediction, controls);
       setResult(r); setAnswers({});
+      s.setLatestLab({ kind: 'scenario', title: detail.title, result: r });
       refreshRuns();
       if (labComplete(true, r.debrief?.quiz, {})) markDone(detail.id);
     } catch (e) {
