@@ -142,3 +142,10 @@ def test_project_landing_zone_setup_and_awaf():
     assert derived["setup"] == {"management_group_id":"mg-landing-zones",
         "subscription_id":"sub-production","resource_group_id":"rg-app-prod",
         "awaf_mode":"Prevention"}
+
+def test_cutover_root_workspace_classic_fallback():
+    # frontend/dist exists in repo checkout; root must serve workspace bundle
+    r = c.get("/")
+    assert r.status_code == 200 and "/workspace/assets/" in r.text
+    r = c.get("/classic")
+    assert r.status_code == 200 and "Azure Playground" in r.text
