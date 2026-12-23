@@ -13,6 +13,8 @@ import {
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
+import { ParityPanel } from './ParityPanel';
+import { LabsPanel } from './LabsPanel';
 
 const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -226,8 +228,8 @@ function Workspace() {
     const name = s.projectName.trim() || 'Basic VNet lab';
     try {
       const p = !asNew && s.projectId != null
-        ? await updateProject(s.projectId, name, s.resources)
-        : await saveProject(name, s.resources);
+        ? await updateProject(s.projectId, name, s.resources, s.meta)
+        : await saveProject(name, s.resources, s.meta);
       if (p.id != null) s.setProjectId(p.id);
       let count = '';
       try {
@@ -249,8 +251,8 @@ function Workspace() {
         s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at / instead.');
         return;
       }
-      const { name, resources } = parseProjectDocument(JSON.stringify(doc));
-      s.replaceAll(resources, name);
+      const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
+      s.replaceAll(resources, name, meta);
       s.setProjectId(id);
       const vms2 = resources.filter((r) => r.kind === 'vm');
       if (vms2[0]) setSrc(vms2[0].id);
@@ -287,7 +289,7 @@ function Workspace() {
   }
 
   function onExport() {
-    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources);
+    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources, s.meta);
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -301,8 +303,8 @@ function Workspace() {
   async function onImport(file: File) {
     s.setError(null); s.setNotice(null);
     try {
-      const { name, resources } = parseProjectDocument(await file.text());
-      s.replaceAll(resources, name);
+      const { name, resources, meta } = parseProjectDocument(await file.text());
+      s.replaceAll(resources, name, meta);
       s.setNotice(`Imported “${name}” (${resources.length} resources)`);
     } catch (e) {
       s.setError(`Import failed — ${e instanceof Error ? e.message : String(e)}`);
@@ -315,7 +317,7 @@ function Workspace() {
         <strong>Azure Playground</strong>
         <nav aria-label="Mode">
           {MODES.map((m) => (
-            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => s.setMode(m)}>{m}</button>
+            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => { s.setMode(m); if (m === 'Labs') setLeftOpen(true); }}>{m}</button>
           ))}
         </nav>
         <input className="project-name" aria-label="Project name" value={s.projectName}
@@ -368,18 +370,7 @@ function Workspace() {
         </h3>
         {leftOpen && (
           <>
-            {s.mode === 'Labs' ? (
-              <div className="lab-card">
-                <strong>Lab: Basic VNet connectivity</strong>
-                <p className="muted">
-                  1 VNet (10.0.0.0/16), 2 subnets, 2 VMs, 1 NSG on sn-app.
-                  Run ping, then add an inbound deny rule to the NSG and re-run.
-                </p>
-                <button onClick={() => { s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab'); setSrc('nic-a'); setDst('nic-b'); }}>
-                  Reset lab
-                </button>
-              </div>
-            ) : (
+            {s.mode === 'Labs' ? <LabsPanel /> : (
               <>
                 <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
                 <div className="mvp">
@@ -406,6 +397,7 @@ function Workspace() {
                 </ul>
               </>
             )}
+            <ParityPanel />
           </>
         )}
       </aside>

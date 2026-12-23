@@ -59,8 +59,25 @@ with tests + docs citation + capability-status update, or it does not ship.
   Only then cut over the static bundle (reversible).
   Progress 23 Dec 2026: workspace project parity done (save-in-place,
   open/list, duplicate, delete, import/export, session isolation,
-  390px QA); hierarchy setup/regions/cost parity still open, so the
-  classic UI at / stays until the full gate passes.
+  390px QA); hierarchy setup/regions/cost parity done same day
+  (setup chain + AWAF + rename/add + ALZ template, Region A/B with
+  availability model + communication paths, Retail Prices baseline
+  ESTIMATE; all persisted in the v3 project document). Labs parity
+  done same day: all classic 5 predict-reveal scenarios in workspace
+  Labs mode via the same backend scenario engine (objective, initial
+  state, controls, predict-before-reveal, grading + log + debrief
+  quiz/teach-back + facts/provenance, completion state). Honest
+  limitation labelled in UI: scenario nodes are catalog services, not
+  simcore topology — only virtual-network nodes load to the canvas
+  (CIDR MISSING in scenario data, set in Inspector); other nodes stay
+  panel-only. Final QA same day: Vitest 23, backend pytest 96,
+  Playwright 4 (desktop flows, 390px no-overflow incl. Labs,
+  console-clean asserted). Gate items: hierarchy PASS, labs PASS
+  (with labelled limitation), regions PASS, cost PASS, projects PASS,
+  import/export PASS, session isolation PASS, 390px+desktop PASS,
+  console clean PASS. Cutover of / to the workspace bundle is NOT
+  done — it stays a separate owner-approved step; classic UI at /
+  remains the main surface until then.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 

@@ -69,6 +69,31 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await page.getByRole('button', { name: /^Delete #\d+$/ }).first().click();
   await expect(page.getByText(/Deleted project #/)).toBeVisible();
 
+  // M2.6 parity: hierarchy setup + regions + cost panels.
+  await expect(page.getByText('① Setup — Landing Zone')).toBeVisible();
+  await expect(page.getByLabel('Setup resource group')).toHaveValue('rg-app-prod');
+  await page.getByLabel('AWAF mode').selectOption('Detection');
+  await expect(page.getByLabel('Region A')).toHaveValue('indonesiacentral');
+  await expect(page.getByText(/Availability model in Indonesia Central/)).toBeVisible();
+  await expect(page.getByText(/Global VNet Peering/)).toBeVisible();
+  await page.getByLabel('Region A').selectOption('southeastasia');
+  await expect(page.getByText(/Availability model in Southeast Asia/)).toBeVisible();
+  await page.getByRole('button', { name: /Estimate cost in Southeast Asia/ }).click();
+  await expect(page.locator('.cost')).toContainText(/ESTIMATE \$[\d.]+\/month/, { timeout: 60_000 });
+  await expect(page.locator('.cost')).toContainText('subnet/NSG unpriced');
+  // Parity state persists through save + reopen.
+  await page.getByRole('button', { name: /^Save #\d+$/ }).click();
+  await expect(page.getByText(/Updated project #/)).toBeVisible();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(page.getByLabel('Region A')).toHaveValue('indonesiacentral');
+  if (!(await page.getByText(/Your saved projects/).isVisible())) {
+    await page.getByRole('button', { name: 'Open…' }).click();
+  }
+  await page.getByRole('button', { name: /^Open #\d+$/ }).first().click();
+  await expect(page.getByText(/Opened project #/)).toBeVisible();
+  await expect(page.getByLabel('Region A')).toHaveValue('southeastasia');
+  await expect(page.getByLabel('AWAF mode')).toHaveValue('Detection');
+
   // Session isolation: a fresh browser context has its own project list.
   const other = await browser.newContext();
   const res = await other.request.get('http://127.0.0.1:5173/api/projects');

@@ -73,3 +73,23 @@ h3, h4 { margin: 4px 0 8px; }
   .project-name { width: 130px; }
   header .muted { display: none; }
 }
+.parity { border-top: 1px solid #d5dbe1; margin-top: 12px; padding-top: 8px; }
+.parity .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.setup-crumb { font-size: 12.5px; font-weight: 700; background: #f4f9fe; border: 1px solid #d5dbe1; border-radius: 8px; padding: 7px 9px; overflow-wrap: anywhere; }
+.hier-tree { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hier-tree li { display: flex; gap: 4px; }
+.hier-tree input, .hier-tree select { min-width: 0; }
+.comm-paths, .cost ul { margin: 4px 0; padding-left: 18px; font-size: 12.5px; }
+.cost li { overflow-wrap: anywhere; padding: 2px 0; }
+.parity summary { cursor: pointer; font-size: 13px; margin: 8px 0; }
+.labs h4 { margin-top: 14px; }
+.labs h5 { margin: 12px 0 4px; font-size: 13px; }
+.lab-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lab-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.lab-detail { border-top: 1px solid #d5dbe1; margin-top: 10px; padding-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.lab-nodes, .lab-facts { margin: 4px 0; padding-left: 18px; font-size: 12.5px; }
+.lab-nodes em { color: #68737d; }
+.lab-control { display: flex; gap: 6px; align-items: flex-start; margin: 5px 0; }
+.lab-control input { width: auto; margin-top: 2px; flex: none; }
+.lab-log { margin: 6px 0; padding-left: 20px; font-size: 12.5px; }
+.lab-log li { padding: 2px 0; }
