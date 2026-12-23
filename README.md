@@ -205,9 +205,11 @@ Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`, `azure-landing-zo
 API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
 Next: see docs/engineering/MVP_BACKLOG.md (Phase 0 + simcore slice approved 23 Dec 2026).
-GitHub: `muhammadDaffaa/azure-architecture-playground`; CI (`.github/workflows/ci.yml`)
-runs pytest + JSON validation + Docker build on push/PR. CI does not deploy;
-deployment is manual/approved (public VM or private Pi profile).
+GitHub: `muhammadDaffaa/microsoft-azure-playground` (snapshot pushes; no CI
+workflow — removed 23 Dec 2026 because the Muse GitHub App lacks workflows
+permission, which blocked every push containing `.github/workflows/`).
+Tests run locally (`pytest tests/`); deployment is manual/approved
+(public VM or private Pi profile).
 
 ## World regions + multi-region lab (22 Dec 2026)
 🌍 World view: all 60 public-cloud regions (Learn regions list snapshot in
