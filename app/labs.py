@@ -10,10 +10,17 @@ Public detail never exposes the intentional mistake, expected answers or
 a solution topology. The NSG-blocking identification checks compare the
 learner's answers against the denying rule in the fresh simulation trace,
 so the expected values are not stored (or leaked) here either.
+
+Lab resources are resolved in the submitted topology by structure, not
+by exact id alone: renaming or recreating a resource on the canvas (new
+id, possibly new name) still validates when its type, private IP, parent
+subnet/VNet CIDR and role in the initial topology match uniquely. A
+missing or ambiguous endpoint grades as failed checks, never a crash.
 """
 from __future__ import annotations
 
 import copy
+import ipaddress
 
 from .simcore import (ENGINE_VERSION, effective_routes, select_route,
                       simulate_request, snapshot_hash, validate_topology)
@@ -513,9 +520,10 @@ def _structural_findings(topology):
     return findings
 
 
-def _invalid_simulation(topology, request, findings):
-    explanation = "topology validation failed: " + "; ".join(
-        f["message"] for f in findings)
+def _invalid_simulation(topology, request, findings, explanation=None):
+    if explanation is None:
+        explanation = "topology validation failed: " + "; ".join(
+            f["message"] for f in findings)
     events = [
         {"seq": 1, "t_logical": 1, "kind": "validation",
          "from_resource": None, "to_resource": None, "packet": None,
@@ -541,7 +549,346 @@ def _by_id(topology):
 
 
 def _config(resource):
-    return (resource or {}).get("config") or {}
+    config = (resource or {}).get("config")
+    return config if isinstance(config, dict) else {}
+
+
+# --- Structural resolution of lab resources ---------------------------------
+# Identity is recovered from the initial topology's structure: type is a
+# hard gate, then name / private IP / CIDR / parent subnet-or-VNet CIDR /
+# children / config references / connections score each candidate, and
+# already-resolved neighbours (parent, children, references, connection
+# peers) propagate evidence iteratively -- e.g. a renumbered, renamed
+# peered VNet resolves via its peering to the resolved VNet, then its
+# subnet, NIC and VM resolve via their parent chain. Exact ids score so
+# high they always anchor first, preserving unchanged-id behaviour. A
+# resource with no candidate at/above the threshold, or no unique best
+# candidate by the margin, stays unresolved (missing/ambiguous) and the
+# checks that need it fail honestly instead of guessing.
+
+_RESOLVE_THRESHOLD = 40
+_RESOLVE_MARGIN = 15
+
+
+def _cidr_values(resource):
+    config = _config(resource)
+    values = []
+    if isinstance(config.get("prefix"), str):
+        values.append(config["prefix"])
+    for key in ("address_spaces", "address_prefixes"):
+        entries = config.get(key)
+        if isinstance(entries, list):
+            values += [entry for entry in entries
+                       if isinstance(entry, str)]
+    return values
+
+
+def _ip_values(resource):
+    config = _config(resource)
+    return [config[key] for key in ("private_ip", "gateway_ip")
+            if isinstance(config.get(key), str)]
+
+
+def _cidrs_overlap(left, right):
+    for a in left:
+        for b in right:
+            try:
+                if ipaddress.ip_network(a, strict=False).overlaps(
+                        ipaddress.ip_network(b, strict=False)):
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def _field_match(initial, candidate, name=0, ip=0, cidr=0):
+    score = 0
+    if name and isinstance(initial.get("name"), str) \
+            and initial["name"] \
+            and initial["name"] == candidate.get("name"):
+        score += name
+    if ip and set(_ip_values(initial)) & set(_ip_values(candidate)):
+        score += ip
+    if cidr:
+        left, right = _cidr_values(initial), _cidr_values(candidate)
+        if set(left) & set(right):
+            score += cidr
+        elif _cidrs_overlap(left, right):
+            score += cidr // 2
+    return score
+
+
+def _topology_index(topology):
+    if not isinstance(topology, dict):
+        topology = {}
+    raw_resources = topology.get("resources")
+    resources = [r for r in raw_resources
+                 if isinstance(r, dict)
+                 and isinstance(r.get("id"), str)
+                 and isinstance(r.get("type"), str)] \
+        if isinstance(raw_resources, list) else []
+    by_id = {}
+    for resource in resources:
+        by_id[resource["id"]] = resource
+    children = {}
+    for index, resource in enumerate(resources):
+        children.setdefault(resource.get("parent_id"), []).append(index)
+    incident = {}
+    raw_connections = topology.get("connections")
+    for conn in raw_connections if isinstance(raw_connections, list) \
+            else []:
+        if not isinstance(conn, dict) \
+                or not isinstance(conn.get("type"), str):
+            continue
+        for here, other in ((conn.get("from"), conn.get("to")),
+                            (conn.get("to"), conn.get("from"))):
+            if isinstance(here, str) and isinstance(other, str):
+                incident.setdefault(here, []).append((conn["type"], other))
+    type_counts = {}
+    for resource in resources:
+        type_counts[resource["type"]] = \
+            type_counts.get(resource["type"], 0) + 1
+    return {"resources": resources, "by_id": by_id, "children": children,
+            "incident": incident, "type_counts": type_counts}
+
+
+def _parent_of(index, resource):
+    parent = resource.get("parent_id")
+    return index["by_id"].get(parent) if isinstance(parent, str) else None
+
+
+def _ref_targets(index, resource):
+    """{config key: referenced resource} for id references that resolve."""
+    refs = {}
+    for key, value in _config(resource).items():
+        if key.endswith("_id") and isinstance(value, str) \
+                and value in index["by_id"]:
+            refs[key] = index["by_id"][value]
+    return refs
+
+
+def _static_match_score(initial, candidate, initial_index, candidate_index):
+    if initial["type"] != candidate["type"]:
+        return None
+    score = 1000 if initial["id"] == candidate["id"] else 0
+    score += _field_match(initial, candidate, name=45, ip=70, cidr=70)
+    init_cfg, cand_cfg = _config(initial), _config(candidate)
+    if init_cfg.get("address_prefixes") == [] \
+            and cand_cfg.get("address_prefixes") == []:
+        score += 5  # e.g. LNG before its prefix is restored
+    if init_cfg.get("listening_ports") \
+            and init_cfg.get("listening_ports") \
+            == cand_cfg.get("listening_ports"):
+        score += 10
+    if init_cfg.get("forwarding") is True \
+            and cand_cfg.get("forwarding") is True:
+        score += 5
+    for key, fields in (("rules", ("name",)),
+                        ("routes", ("prefix", "next_hop_type",
+                                    "next_hop_ip"))):
+        def entries(config):
+            values = config.get(key)
+            if not isinstance(values, list):
+                return set()
+            return {tuple(str(entry.get(field)) for field in fields)
+                    for entry in values if isinstance(entry, dict)}
+        score += min(60, 30 * len(entries(init_cfg) & entries(cand_cfg)))
+    if initial_index["type_counts"][initial["type"]] == 1 \
+            and candidate_index["type_counts"][candidate["type"]] == 1:
+        score += 25  # sole resource of its type: role is unambiguous
+    init_parent = _parent_of(initial_index, initial)
+    cand_parent = _parent_of(candidate_index, candidate)
+    if init_parent is None and cand_parent is None:
+        score += 10
+    elif init_parent is not None and cand_parent is not None:
+        if init_parent["type"] == cand_parent["type"]:
+            score += 5
+        score += _field_match(init_parent, cand_parent,
+                              name=15, ip=20, cidr=40)
+        init_grand = _parent_of(initial_index, init_parent)
+        cand_grand = _parent_of(candidate_index, cand_parent)
+        if init_grand is not None and cand_grand is not None:
+            if init_grand["type"] == cand_grand["type"]:
+                score += 3
+            score += _field_match(init_grand, cand_grand,
+                                  name=8, cidr=20)
+    init_children = [initial_index["resources"][i] for i in
+                     initial_index["children"].get(initial["id"], [])]
+    cand_children = [candidate_index["resources"][i] for i in
+                     candidate_index["children"].get(candidate["id"], [])]
+    child_types = {}
+    for child in cand_children:
+        child_types[child["type"]] = child_types.get(child["type"], 0) + 1
+    overlap = 0
+    for child in init_children:
+        if child_types.get(child["type"]):
+            child_types[child["type"]] -= 1
+            overlap += 1
+    score += min(15, 5 * overlap)
+    child_score = 0
+    for child in init_children:
+        child_score += max(
+            [_field_match(child, other, name=15, ip=25, cidr=25)
+             for other in cand_children if other["type"] == child["type"]]
+            or [0])
+    score += min(50, child_score)
+    cand_refs = _ref_targets(candidate_index, candidate)
+    for key, target in _ref_targets(initial_index, initial).items():
+        other = cand_refs.get(key)
+        if other is not None:
+            if other["type"] == target["type"]:
+                score += 5
+            score += _field_match(target, other, name=15, ip=40, cidr=40)
+    cand_incident = candidate_index["incident"].get(candidate["id"], [])
+    cand_conn_types = {}
+    for conn_type, _peer in cand_incident:
+        cand_conn_types[conn_type] = cand_conn_types.get(conn_type, 0) + 1
+    conn_overlap = 0
+    peer_score = 0
+    for conn_type, peer_id in initial_index["incident"].get(
+            initial["id"], []):
+        if cand_conn_types.get(conn_type):
+            cand_conn_types[conn_type] -= 1
+            conn_overlap += 1
+        peer = initial_index["by_id"].get(peer_id)
+        if peer is not None:
+            peer_score += max(
+                [_field_match(peer, candidate_index["by_id"][other_id],
+                              name=10, ip=15, cidr=25)
+                 for other_type, other_id in cand_incident
+                 if other_type == conn_type
+                 and other_id in candidate_index["by_id"]] or [0])
+    score += min(20, 10 * conn_overlap) + min(25, peer_score)
+    return score
+
+
+def _relational_match_score(initial, candidate, initial_index,
+                            candidate_index, assignments, reverse):
+    """Evidence from neighbours already resolved to submitted resources."""
+    assigned_ids = {candidate_index["resources"][i]["id"]
+                    for i in reverse}
+    score = 0
+    init_parent, cand_parent = initial.get("parent_id"), \
+        candidate.get("parent_id")
+    if (init_parent is None) != (cand_parent is None):
+        score -= 30
+    elif init_parent is not None:
+        if init_parent in assignments:
+            mapped = candidate_index["resources"][
+                assignments[init_parent]]["id"]
+            if cand_parent == mapped:
+                score += 70
+            elif cand_parent in assigned_ids:
+                score -= 70
+            else:
+                score -= 20
+        elif cand_parent in assigned_ids:
+            score -= 50  # parent is known to be a different lab resource
+    child_score = 0
+    for child_index in initial_index["children"].get(initial["id"], []):
+        child = initial_index["resources"][child_index]
+        if child["id"] in assignments:
+            mapped = candidate_index["resources"][
+                assignments[child["id"]]]
+            child_score += 35 if mapped.get("parent_id") \
+                == candidate["id"] else -15
+    for child_index in candidate_index["children"].get(candidate["id"],
+                                                       []):
+        if child_index in reverse:
+            owner = initial_index["by_id"][reverse[child_index]]
+            if owner.get("parent_id") != initial["id"]:
+                child_score -= 35
+    score += max(-70, min(70, child_score))
+    for key, target in _ref_targets(initial_index, initial).items():
+        if target["id"] in assignments:
+            mapped = candidate_index["resources"][
+                assignments[target["id"]]]["id"]
+            cand_ref = _config(candidate).get(key)
+            if cand_ref == mapped:
+                score += 50
+            elif cand_ref in assigned_ids:
+                score -= 50
+            else:
+                score -= 10
+    cand_incident = candidate_index["incident"].get(candidate["id"], [])
+    for conn_type, peer_id in initial_index["incident"].get(
+            initial["id"], []):
+        if peer_id in assignments:
+            mapped = candidate_index["resources"][
+                assignments[peer_id]]["id"]
+            peers = [other for other_type, other in cand_incident
+                     if other_type == conn_type]
+            if mapped in peers:
+                score += 50
+            elif any(peer in assigned_ids for peer in peers):
+                score -= 25
+    return score
+
+
+def _resolve_lab_resources(initial_topology, topology):
+    """{initial resource id: submitted resource id or None}.
+
+    One-to-one assignment, most confident pair first; unresolved means
+    missing or ambiguous in the submitted topology.
+    """
+    initial_index = _topology_index(initial_topology)
+    candidate_index = _topology_index(topology)
+    static = {}
+    for initial in initial_index["resources"]:
+        for cand_index, candidate in enumerate(
+                candidate_index["resources"]):
+            score = _static_match_score(initial, candidate,
+                                        initial_index, candidate_index)
+            if score is not None:
+                static[(initial["id"], cand_index)] = score
+    assignments = {}  # initial id -> submitted resource index
+    reverse = {}      # submitted resource index -> initial id
+    while True:
+        best_pair = None  # (margin, score, initial id, candidate index)
+        for initial in initial_index["resources"]:
+            if initial["id"] in assignments:
+                continue
+            scored = []
+            for cand_index, candidate in enumerate(
+                    candidate_index["resources"]):
+                if cand_index in reverse \
+                        or (initial["id"], cand_index) not in static:
+                    continue
+                scored.append((
+                    static[(initial["id"], cand_index)]
+                    + _relational_match_score(
+                        initial, candidate, initial_index, candidate_index,
+                        assignments, reverse),
+                    cand_index))
+            if not scored:
+                continue
+            scored.sort(reverse=True)
+            best_score, best_index = scored[0]
+            margin = best_score - scored[1][0] if len(scored) > 1 \
+                else best_score
+            if best_score >= _RESOLVE_THRESHOLD \
+                    and margin >= _RESOLVE_MARGIN:
+                pair = (margin, best_score, initial["id"], best_index)
+                if best_pair is None or pair[:2] > best_pair[:2]:
+                    best_pair = pair
+        if best_pair is None:
+            break
+        _margin, _score, initial_id, cand_index = best_pair
+        assignments[initial_id] = cand_index
+        reverse[cand_index] = initial_id
+    return {initial["id"]: (candidate_index["resources"][
+                                assignments[initial["id"]]]["id"]
+                            if initial["id"] in assignments else None)
+            for initial in initial_index["resources"]}
+
+
+def _resolved(ctx, initial_id):
+    return (ctx.get("resolved") or {}).get(initial_id)
+
+
+def _unresolved_detail(initial_id):
+    return f"could not uniquely identify {initial_id} in the submitted " \
+           "topology (missing or ambiguous)"
 
 
 def _ip_of(by_id, resource_id, fallback):
@@ -580,6 +927,27 @@ def _udr_via_appliance(ctx, subnet_id, destination_ip, appliance_id,
     if not passed:
         detail += f"; expected a UDR via VirtualAppliance {appliance_ip}"
     return passed, detail
+
+
+def _via_appliance(ctx, initial_appliance_id, label):
+    resolved = _resolved(ctx, initial_appliance_id)
+    if resolved is None:
+        return False, _unresolved_detail(initial_appliance_id)
+    via = any(e.get("to_resource") == resolved
+              for e in _events(ctx["simulation"], "hop"))
+    return via, f"packet forwarded via {label} {resolved}" if via else \
+        f"packet did not pass through {label} {resolved}"
+
+
+def _udr_check(ctx, initial_subnet_id, initial_nic_id, fallback_ip,
+               initial_appliance_id, fallback_appliance_ip):
+    subnet_id = _resolved(ctx, initial_subnet_id)
+    if subnet_id is None:
+        return False, _unresolved_detail(initial_subnet_id)
+    return _udr_via_appliance(
+        ctx, subnet_id,
+        _ip_of(ctx["by_id"], _resolved(ctx, initial_nic_id), fallback_ip),
+        _resolved(ctx, initial_appliance_id), fallback_appliance_ip)
 
 
 def _denying_trace(simulation):
@@ -656,8 +1024,15 @@ def _lab_checks(lab_id, ctx):
         scope_aliases = {scope, f"{scope} level"}
         if scope == "subnet":
             scope_aliases.add("sn app")
+            resolved_subnet = ctx["by_id"].get(_resolved(ctx, "sn-app"))
+            if resolved_subnet is not None:
+                scope_aliases.add(
+                    _normalize_text(resolved_subnet.get("name")))
         if scope == "nic":
             scope_aliases.add("nic b")
+            resolved_nic = ctx["by_id"].get(_resolved(ctx, "nic-b"))
+            if resolved_nic is not None:
+                scope_aliases.add(_normalize_text(resolved_nic.get("name")))
         return {
             "traffic-denied": (denied,
                                "fresh simulation is denied by an NSG rule"
@@ -697,71 +1072,74 @@ def _lab_checks(lab_id, ctx):
                 else "no inbound NSG allow evaluation in the simulation"),
         }
     if lab_id == "route-table-udr":
-        via = any(e.get("to_resource") == "nva-1"
-                  for e in _events(simulation, "hop"))
         return {
             "topology-valid": _check_topology_valid(ctx),
             "ping-delivered": _check_delivered(ctx, "ping delivered"),
-            "via-appliance": (
-                via, "packet forwarded via appliance nva-1" if via else
-                "packet did not pass through appliance nva-1"),
-            "effective-route-udr": _udr_via_appliance(
-                ctx, "sn-web", _ip_of(ctx["by_id"], "nic-b", "10.0.2.4"),
-                "nva-1", "10.0.3.4"),
+            "via-appliance": _via_appliance(ctx, "nva-1", "appliance"),
+            "effective-route-udr": _udr_check(
+                ctx, "sn-web", "nic-b", "10.0.2.4", "nva-1", "10.0.3.4"),
         }
     if lab_id == "cidr-overlap":
         overlaps = [f for f in ctx["findings"] if "overlap" in f["code"]]
-        peering = any(
-            c.get("type") == "azure.virtualNetworkPeering"
-            and {c.get("from"), c.get("to")} == {"vnet-a", "vnet-b"}
-            for c in (ctx["topology"].get("connections") or [])
-            if isinstance(c, dict)) if isinstance(ctx["topology"], dict) \
-            else False
+        vnet_a, vnet_b = _resolved(ctx, "vnet-a"), _resolved(ctx, "vnet-b")
+        if vnet_a is None or vnet_b is None:
+            peering_check = (False, _unresolved_detail(
+                "vnet-a" if vnet_a is None else "vnet-b"))
+        else:
+            peering = any(
+                c.get("type") == "azure.virtualNetworkPeering"
+                and {c.get("from"), c.get("to")} == {vnet_a, vnet_b}
+                for c in (ctx["topology"].get("connections") or [])
+                if isinstance(c, dict)) \
+                if isinstance(ctx["topology"], dict) else False
+            peering_check = (
+                peering,
+                f"peering {vnet_a} <-> {vnet_b} present" if peering
+                else f"no peering between {vnet_a} and {vnet_b}")
         return {
             "no-overlap": (
                 not overlaps,
                 "no overlap findings" if not overlaps else
                 "; ".join(f["message"] for f in overlaps)),
             "topology-valid": _check_topology_valid(ctx),
-            "peering-present": (
-                peering, "peering vnet-a <-> vnet-b present" if peering
-                else "no peering between vnet-a and vnet-b"),
+            "peering-present": peering_check,
             "ping-delivered": _check_delivered(ctx, "ping delivered"),
         }
     if lab_id == "hub-spoke":
-        via = any(e.get("to_resource") == "nva-hub"
-                  for e in _events(simulation, "hop"))
         return {
             "topology-valid": _check_topology_valid(ctx),
             "ping-delivered": _check_delivered(ctx, "ping delivered"),
-            "via-hub-appliance": (
-                via, "packet forwarded via hub appliance nva-hub" if via
-                else "packet did not pass through hub appliance nva-hub"),
-            "spoke-a-udr": _udr_via_appliance(
-                ctx, "sn-a", _ip_of(ctx["by_id"], "nic-b", "10.2.1.4"),
-                "nva-hub", "10.0.1.10"),
-            "spoke-b-udr": _udr_via_appliance(
-                ctx, "sn-b", _ip_of(ctx["by_id"], "nic-a", "10.1.1.4"),
-                "nva-hub", "10.0.1.10"),
+            "via-hub-appliance": _via_appliance(ctx, "nva-hub",
+                                                "hub appliance"),
+            "spoke-a-udr": _udr_check(
+                ctx, "sn-a", "nic-b", "10.2.1.4", "nva-hub", "10.0.1.10"),
+            "spoke-b-udr": _udr_check(
+                ctx, "sn-b", "nic-a", "10.1.1.4", "nva-hub", "10.0.1.10"),
         }
     if lab_id == "hybrid-vpn":
         tunnel = bool(_events(simulation, "tunnel"))
-        host_ip = _ip_of(ctx["by_id"], "host-1", "192.168.10.5")
-        route, note = _selected_route(ctx["topology"], "sn-web", host_ip)
-        gateway_ok = bool(route) \
-            and route.get("source") in ("gateway", "bgp") \
-            and route.get("next_hop_type") == "VirtualNetworkGateway"
-        if route is None:
-            gateway_detail = f"no effective route from sn-web to " \
-                             f"{host_ip}: {note}"
+        host_ip = _ip_of(ctx["by_id"], _resolved(ctx, "host-1"),
+                         "192.168.10.5")
+        subnet_id = _resolved(ctx, "sn-web")
+        if subnet_id is None:
+            gateway_ok, gateway_detail = False, _unresolved_detail("sn-web")
         else:
-            gateway_detail = (
-                f"selected route {route.get('prefix')} via "
-                f"{route.get('next_hop_type')} ({route.get('source')}) "
-                f"from sn-web to {host_ip}")
-            if not gateway_ok:
-                gateway_detail += "; expected a gateway/BGP route via " \
-                                  "VirtualNetworkGateway"
+            route, note = _selected_route(ctx["topology"], subnet_id,
+                                          host_ip)
+            gateway_ok = bool(route) \
+                and route.get("source") in ("gateway", "bgp") \
+                and route.get("next_hop_type") == "VirtualNetworkGateway"
+            if route is None:
+                gateway_detail = f"no effective route from {subnet_id} " \
+                                 f"to {host_ip}: {note}"
+            else:
+                gateway_detail = (
+                    f"selected route {route.get('prefix')} via "
+                    f"{route.get('next_hop_type')} ({route.get('source')}) "
+                    f"from {subnet_id} to {host_ip}")
+                if not gateway_ok:
+                    gateway_detail += "; expected a gateway/BGP route " \
+                                      "via VirtualNetworkGateway"
         return {
             "topology-valid": _check_topology_valid(ctx),
             "ping-delivered": _check_delivered(ctx, "ping delivered"),
@@ -785,30 +1163,59 @@ def validate_lab(lab_id, topology, answers=None):
         raise KeyError(lab_id)
     request = dict(lab["request"])
     structural = _structural_findings(topology)
+    resolved = _resolve_lab_resources(lab["initial_topology"], topology)
     if structural:
         findings = structural
         simulation = _invalid_simulation(topology, request, findings)
     else:
-        try:
-            simulation = simulate_request(copy.deepcopy(topology), request)
-        except Exception as exc:  # e.g. invalid UDR table reached routing
-            findings = [_finding(
-                "simulation-invalid",
-                f"simulation rejected the topology: "
-                f"{type(exc).__name__}: {exc}")]
-            simulation = _invalid_simulation(topology, request, findings)
+        # Remap the lab request onto the structurally resolved
+        # endpoints, so renamed/recreated resources simulate as the
+        # learner actually built them.
+        unresolved = []
+        for field in ("source", "destination"):
+            endpoint = resolved.get(request[field])
+            if endpoint is None:
+                unresolved.append(field)
+            else:
+                request[field] = endpoint
+        if unresolved:
+            # Missing/ambiguous endpoint: grade honestly with the
+            # topology's own findings (partial credit unchanged), not
+            # a crash and not a guessed endpoint.
+            try:
+                findings = validate_topology(topology)
+            except Exception as exc:
+                findings = [_finding("topology-invalid",
+                                     f"{type(exc).__name__}: {exc}")]
+            simulation = _invalid_simulation(
+                topology, request, findings,
+                explanation="could not uniquely identify the lab "
+                            + " and ".join(unresolved)
+                            + " endpoint in the submitted topology "
+                              "(missing or ambiguous); simulation not run")
         else:
-            findings = simulation.get("findings")
-            if findings is None:
-                try:
-                    findings = validate_topology(topology)
-                except Exception as exc:
-                    findings = [_finding(
-                        "topology-invalid",
-                        f"{type(exc).__name__}: {exc}")]
+            try:
+                simulation = simulate_request(copy.deepcopy(topology),
+                                              request)
+            except Exception as exc:  # invalid UDR table reached routing
+                findings = [_finding(
+                    "simulation-invalid",
+                    f"simulation rejected the topology: "
+                    f"{type(exc).__name__}: {exc}")]
+                simulation = _invalid_simulation(topology, request,
+                                                 findings)
+            else:
+                findings = simulation.get("findings")
+                if findings is None:
+                    try:
+                        findings = validate_topology(topology)
+                    except Exception as exc:
+                        findings = [_finding(
+                            "topology-invalid",
+                            f"{type(exc).__name__}: {exc}")]
     ctx = {"topology": topology, "answers": answers,
            "simulation": simulation, "findings": findings,
-           "by_id": _by_id(topology)}
+           "by_id": _by_id(topology), "resolved": resolved}
     results = _lab_checks(lab_id, ctx)
     checks = []
     for check in lab["checks"]:
