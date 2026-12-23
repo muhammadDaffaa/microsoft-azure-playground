@@ -147,6 +147,27 @@ export async function createShare(projectId: number, expiresDays = 30) {
     }),
   );
 }
+export interface ProjectShare {
+  id: number;
+  project_id: number;
+  permission: string;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+export async function listShares(projectId: number): Promise<ProjectShare[]> {
+  const data = await json<{ shares: ProjectShare[] }>(
+    await fetch(`/api/projects/${projectId}/shares`),
+  );
+  return data.shares;
+}
+export async function revokeShare(projectId: number, shareId: number) {
+  return json<{ revoked: number }>(
+    await fetch(`/api/projects/${projectId}/shares/${shareId}`, {
+      method: 'DELETE',
+    }),
+  );
+}
 export async function getSharedProject(token: string) {
   return json<{ permission: string; project: Record<string, unknown> }>(
     await fetch(`/api/shared/${encodeURIComponent(token)}`),

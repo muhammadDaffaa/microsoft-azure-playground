@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createShare, fetchAccount, fetchMvpLab, fetchMvpLabs, fetchSimulationRuns,
-  getSharedProject, importAzureSnapshot, loginAccount, registerAccount,
+  getSharedProject, importAzureSnapshot, listShares, loginAccount,
+  registerAccount, revokeShare,
   replaySimulationRun, validateMvpLab,
 } from './api';
 import type { SimTopology } from './labs';
@@ -81,6 +82,13 @@ describe('M3/M1.4 API client (mocked backend)', () => {
     fn = mockFetch({ id: 4, share_path: '/?share=tok', expires_at: 1 });
     expect((await createShare(9)).share_path).toBe('/?share=tok');
     expect(fn.mock.calls[0][0]).toBe('/api/projects/9/share');
+    fn = mockFetch({ shares: [{ id: 4, project_id: 9, permission: 'read', created_at: 1, expires_at: 2, revoked_at: null }] });
+    expect((await listShares(9))[0].id).toBe(4);
+    expect(fn.mock.calls[0][0]).toBe('/api/projects/9/shares');
+    fn = mockFetch({ revoked: 4 });
+    expect((await revokeShare(9, 4)).revoked).toBe(4);
+    expect(fn.mock.calls[0][0]).toBe('/api/projects/9/shares/4');
+    expect((fn.mock.calls[0][1] as RequestInit).method).toBe('DELETE');
     fn = mockFetch({ permission: 'read', project: { name: 'Shared' } });
     expect((await getSharedProject('tok')).permission).toBe('read');
     expect(fn.mock.calls[0][0]).toBe('/api/shared/tok');
