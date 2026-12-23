@@ -766,6 +766,12 @@ async function init(){
  $("presets").innerHTML=presets.map(p=>`<button class="preset" onclick="loadPreset('${p.id}')">▸ ${esc(p.name.replace(" (AZ-700)",""))}</button>`).join("");
  renderCats();renderDevices();renderControls();renderHierarchy();refreshSaved();refreshProjects();loadLabs();
  loadPreset("web-3tier");
+ /* Restore this browser's autosaved draft (per-user cache). */
+ try{const draft=JSON.parse(localStorage.getItem(LS_DRAFT)||"null");
+  if(draft&&draft.nodes&&draft.nodes.length){draft.id=null;await applyProject(draft);
+   toast("↩ Restored your draft from this browser")}}catch(e){}
+ setInterval(()=>{try{if(nodes.length)localStorage.setItem(LS_DRAFT,
+   JSON.stringify({...serializeProject(projectName||""),id:projectId}))}catch(e){}},2000);
 }
 async function loadLabs(){
  const d=await (await fetch("/api/scenarios")).json();
@@ -1222,19 +1228,25 @@ function loadPreset(id){
  az2down=false;$("az2btn").classList.remove("on");
  autoEdges();renderCanvas();validate();clearEvents();
 }
+/* Isolated lab per anonymous session (public, 23 Dec 2026): server
+   scopes projects/designs to this browser's pg_session cookie, no
+   login. Draft autosave is a localStorage cache only. */
+const LS_DRAFT="azure-playground:draft:v1";
 async function saveDesign(){
  const name=prompt("Name","AZ-700 design");if(!name)return;
- await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
+ const r=await fetch("/api/designs",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({name,graph:{nodes:nodes.map(n=>({service:n.service,az:n.az,x:n.x,y:n.y})),controls}})});
- refreshSaved();
+ if(!r.ok){toast("Save failed: "+((await r.json()).detail||r.status));return}
+ toast("Saved to your lab: "+name);refreshSaved();
 }
 async function refreshSaved(){
- const d=(await (await fetch("/api/designs")).json()).designs;
- $("saved").innerHTML='<option value="">Saved…</option>'+d.map(x=>`<option value="${x.id}">#${x.id} ${esc(x.name)}</option>`).join("");
+ const d=(await (await fetch("/api/designs")).json()).designs||[];
+ $("saved").innerHTML='<option value="">Saved in your lab...</option>'+d.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("");
 }
 $("saved").onchange=async()=>{
  if(!$("saved").value)return;
  const d=await (await fetch("/api/designs/"+$("saved").value)).json();
+ if(!d.graph)return;
  nodes=d.graph.nodes.map(n=>({uid:++uid,x:null,y:null,...n}));
  Object.assign(controls,d.graph.controls||{});
  scenario=null;$("predict").style.display="none";
@@ -1249,10 +1261,10 @@ function serializeProject(name){return{name,
  region_a:regionA,region_b:regionB,down_zones:az2down?[2]:[],attack:$("attack").value,
  hierarchy:JSON.parse(JSON.stringify(hierarchy)),setup:{...deriveSetup()}}}
 async function refreshProjects(){
- const d=(await (await fetch("/api/projects")).json()).projects;
- $("projects").innerHTML='<option value="">Open project…</option>'+d.map(x=>
+ const d=(await (await fetch("/api/projects")).json()).projects||[];
+ $("projects").innerHTML='<option value="">Open project...</option>'+d.map(x=>
   `<option value="${x.id}" ${x.id===projectId?"selected":""}>${esc(x.name)}</option>`).join("");
- $("projName").textContent=projectId?("📁 "+projectName):"Unsaved design";
+ $("projName").textContent=projectId?("Project: "+projectName):"Unsaved design";
 }
 async function applyProject(p){
  projectId=p.id||null;projectName=p.name||"";
@@ -1275,7 +1287,8 @@ async function applyProject(p){
  renderControls();renderDevices();renderCanvas();validate();clearEvents();refreshProjects();
 }
 async function openProject(id){if(!id)return;
- applyProject(await (await fetch("/api/projects/"+id)).json())}
+ const p=await (await fetch("/api/projects/"+id)).json();
+ if(p&&p.nodes)applyProject(p);else toast("Project not in your lab")}
 function newProject(){projectId=null;projectName="";nodes=[];edges=[];sel=null;hierarchy=defaultHierarchy();
  setup=null;setupConfirmed=false;deriveSetup();
  scenario=null;$("predict").style.display="none";az2down=false;$("az2btn").classList.remove("on");
@@ -1290,12 +1303,13 @@ async function saveProject(){
   {method:projectId?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
  if(!r.ok){toast("Save failed: "+((await r.json()).detail||r.status));return}
  const p=await r.json();projectId=p.id;projectName=p.name;
- refreshProjects();toast("💾 Saved: "+p.name)}
+ refreshProjects();toast("Saved to your lab: "+p.name)}
 async function duplicateProject(){if(!projectId){toast("Save first, then duplicate");return}
- const p=await (await fetch(`/api/projects/${projectId}/duplicate`,{method:"POST"})).json();
- applyProject(p);toast("Duplicated: "+p.name)}
+ const r=await fetch(`/api/projects/${projectId}/duplicate`,{method:"POST"});
+ if(!r.ok){toast("Duplicate failed: "+((await r.json()).detail||r.status));return}
+ applyProject(await r.json());toast("Duplicated")}
 async function deleteProject(){if(!projectId){toast("No saved project open");return}
- if(!confirm("Delete project \""+projectName+"\"?"))return;
+ if(!confirm("Delete project \""+projectName+"\" from your lab?"))return;
  await fetch("/api/projects/"+projectId,{method:"DELETE"});
  projectId=null;projectName="";refreshProjects();toast("Project deleted")}
 function exportProject(){

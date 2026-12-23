@@ -3,12 +3,12 @@ No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
 Blast radius: writes only its own SQLite DB (designs) under DATA_DIR.
 MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
 """
-import json, os, sqlite3, time
+import hashlib, json, os, re, secrets, sqlite3, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.mcp_api import (ControlsInput, NodeInput, build_mcp_server,
@@ -107,12 +107,61 @@ app = FastAPI(
                 "REST under /api, MCP (Streamable HTTP, read/simulate only) at /mcp. "
                 "Educational model; no real Azure resources.")
 
+# Public deployment (Alex, 23 Dec 2026): no login. Each visitor gets
+# an anonymous session cookie; projects/designs/runs are scoped to
+# that session (owner = SHA-256 of the cookie token, raw token never
+# stored), so concurrent users cannot see or overwrite each other.
+# Enable with PUBLIC_SESSIONS=1 (VM compose). Private Pi deployment
+# (flag off) keeps one shared workspace, including pre-existing rows.
+PUBLIC_SESSIONS = os.environ.get("PUBLIC_SESSIONS") == "1" or \
+    os.environ.get("PUBLIC_READONLY") == "1"
+SESSION_COOKIE = "pg_session"
+MAX_PER_SESSION = 50
+
+def _owner(request: Request) -> str:
+    if not PUBLIC_SESSIONS:
+        return "private"
+    return getattr(request.state, "owner", "anonymous")
+
+def _owner_where(request: Request):
+    """(sql_fragment, params) scoping a query to the caller."""
+    if PUBLIC_SESSIONS:
+        return "owner=?", (_owner(request),)
+    return "(owner='private' OR owner IS NULL)", ()
+
+@app.middleware("http")
+async def anonymous_session(request: Request, call_next):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    fresh = not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", token or "")
+    if fresh:
+        token = secrets.token_urlsafe(32)
+    request.state.owner = hashlib.sha256(token.encode()).hexdigest()
+    response = await call_next(request)
+    if fresh and PUBLIC_SESSIONS:
+        https = (request.headers.get("x-forwarded-proto") == "https"
+                 or request.url.scheme == "https")
+        response.set_cookie(SESSION_COOKIE, token, max_age=180*24*3600,
+                            path="/", httponly=True, samesite="lax",
+                            secure=https)
+    return response
+
 def db():
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
     c.execute("CREATE TABLE IF NOT EXISTS designs(id INTEGER PRIMARY KEY,name TEXT,graph_json TEXT,created_at REAL,updated_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,project_json TEXT,created_at REAL,updated_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS scenario_runs(id INTEGER PRIMARY KEY,scenario_id TEXT,prediction TEXT,correct INTEGER,outcome_key TEXT,weak_area TEXT,log_json TEXT,created_at REAL)")
+    for table in ("designs", "projects", "scenario_runs"):
+        cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        if "owner" not in cols:  # anonymous-session isolation migration
+            c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
     return c
+
+def _check_cap(c, table, request):
+    where, params = _owner_where(request)
+    n = c.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", params).fetchone()[0]
+    if n >= MAX_PER_SESSION:
+        raise HTTPException(409, f"Limit {MAX_PER_SESSION} saved items per "
+                                 "browser session; delete one first")
 
 @app.get("/health")
 def health():
@@ -165,24 +214,28 @@ class Design(BaseModel):
     name: str; graph: dict
 
 @app.post("/api/designs")
-def save_design(d: Design):
+def save_design(d: Design, request: Request):
     now = time.time()
     with db() as c:
-        cur = c.execute("INSERT INTO designs(name,graph_json,created_at,updated_at) VALUES(?,?,?,?)",
-                        (d.name[:120], json.dumps(d.graph), now, now))
+        _check_cap(c, "designs", request)
+        cur = c.execute("INSERT INTO designs(name,graph_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (d.name[:120], json.dumps(d.graph), now, now, _owner(request)))
         return {"id": cur.lastrowid, "name": d.name}
 
 @app.get("/api/designs")
-def list_designs():
+def list_designs(request: Request):
+    where, params = _owner_where(request)
     with db() as c:
-        return {"designs":[dict(r) for r in c.execute("SELECT id,name,created_at,updated_at FROM designs ORDER BY id DESC LIMIT 100")]}
+        return {"designs":[dict(r) for r in c.execute(
+            f"SELECT id,name,created_at,updated_at FROM designs WHERE {where} ORDER BY id DESC LIMIT 100", params)]}
 
 @app.get("/api/designs/{did}")
-def get_design(did: int):
+def get_design(did: int, request: Request):
+    where, params = _owner_where(request)
     with db() as c:
-        r = c.execute("SELECT * FROM designs WHERE id=?", (did,)).fetchone()
+        r = c.execute(f"SELECT * FROM designs WHERE id=? AND {where}", (did, *params)).fetchone()
     if not r: raise HTTPException(404, "design not found")
-    d = dict(r); d["graph"] = json.loads(d.pop("graph_json")); return d
+    d = dict(r); d.pop("owner", None); d["graph"] = json.loads(d.pop("graph_json")); return d
 
 # --- User simulation projects: design + edges + controls + regions + sim setup.
 # Stored only in this app's SQLite. Nodes must be playable catalog services so a
@@ -351,23 +404,26 @@ def clean_project(p: Project) -> dict:
             "attack": p.attack, "hierarchy": hierarchy}
 
 @app.post("/api/projects", status_code=201)
-def create_project(p: Project):
+def create_project(p: Project, request: Request):
     proj, now = clean_project(p), time.time()
     with db() as c:
-        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at) VALUES(?,?,?,?)",
-                        (proj["name"], json.dumps(proj), now, now))
+        _check_cap(c, "projects", request)
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now, _owner(request)))
         return {"id": cur.lastrowid, **proj}
 
 @app.get("/api/projects")
-def list_projects():
+def list_projects(request: Request):
+    where, params = _owner_where(request)
     with db() as c:
         return {"projects": [dict(r) for r in c.execute(
-            "SELECT id,name,created_at,updated_at FROM projects ORDER BY updated_at DESC LIMIT 100")]}
+            f"SELECT id,name,created_at,updated_at FROM projects WHERE {where} ORDER BY updated_at DESC LIMIT 100", params)]}
 
 @app.get("/api/projects/{pid}")
-def get_project(pid: int):
+def get_project(pid: int, request: Request):
+    where, params = _owner_where(request)
     with db() as c:
-        r = c.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+        r = c.execute(f"SELECT * FROM projects WHERE id=? AND {where}", (pid, *params)).fetchone()
     if not r: raise HTTPException(404, "project not found")
     proj = json.loads(r["project_json"])
     proj.setdefault("hierarchy", DEFAULT_HIERARCHY)  # pre-hierarchy projects
@@ -379,28 +435,31 @@ def get_project(pid: int):
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
 @app.put("/api/projects/{pid}")
-def update_project(pid: int, p: Project):
+def update_project(pid: int, p: Project, request: Request):
     proj = clean_project(p)
+    where, params = _owner_where(request)
     with db() as c:
-        cur = c.execute("UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=?",
-                        (proj["name"], json.dumps(proj), time.time(), pid))
+        cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
+                        (proj["name"], json.dumps(proj), time.time(), pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
     return {"id": pid, **proj}
 
 @app.post("/api/projects/{pid}/duplicate", status_code=201)
-def duplicate_project(pid: int):
-    src = get_project(pid); now = time.time()
+def duplicate_project(pid: int, request: Request):
+    src = get_project(pid, request); now = time.time()
     proj = {k: src[k] for k in ("nodes","edges","controls","region_a","region_b","down_zones","attack","hierarchy","setup")}
     proj["name"] = (src["name"] + " copy")[:120]
     with db() as c:
-        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at) VALUES(?,?,?,?)",
-                        (proj["name"], json.dumps(proj), now, now))
+        _check_cap(c, "projects", request)
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now, _owner(request)))
         return {"id": cur.lastrowid, **proj}
 
 @app.delete("/api/projects/{pid}")
-def delete_project(pid: int):
+def delete_project(pid: int, request: Request):
+    where, params = _owner_where(request)
     with db() as c:
-        cur = c.execute("DELETE FROM projects WHERE id=?", (pid,))
+        cur = c.execute(f"DELETE FROM projects WHERE id=? AND {where}", (pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
     return {"deleted": pid}
 
@@ -448,26 +507,32 @@ class ScenarioRun(BaseModel):
     prediction: str | None = None; controls: dict = {}
 
 @app.post("/api/scenarios/{sid}/run")
-def scenario_run(sid: str, r: ScenarioRun):
+def scenario_run(sid: str, r: ScenarioRun, request: Request):
     if sid not in SCENARIOS: raise HTTPException(404, "scenario not found (MISSING)")
     result = run_scenario(SCENARIOS[sid], BY_ID, r.prediction, r.controls)
     with db() as c:
         cur = c.execute(
-            "INSERT INTO scenario_runs(scenario_id,prediction,correct,outcome_key,weak_area,log_json,created_at) VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO scenario_runs(scenario_id,prediction,correct,outcome_key,weak_area,log_json,created_at,owner) VALUES(?,?,?,?,?,?,?,?)",
             (sid, r.prediction,
              None if not result["grading"] else int(result["grading"]["correct"]),
              result["outcome_key"],
              None if not result["grading"] else result["grading"]["weak_area"],
-             json.dumps(result["log"]), time.time()))
+             json.dumps(result["log"]), time.time(), _owner(request)))
         result["run_id"] = cur.lastrowid
+        where, params = _owner_where(request)  # keep latest 100 runs/session
+        c.execute(f"DELETE FROM scenario_runs WHERE {where} AND id NOT IN "
+                  f"(SELECT id FROM scenario_runs WHERE {where} ORDER BY id DESC LIMIT 100)",
+                  (*params, *params))
     return result
 
 @app.get("/api/runs")
-def runs(limit: int = 20):
+def runs(request: Request, limit: int = 20):
+    where, params = _owner_where(request)
     with db() as c:
         return {"runs":[dict(r) for r in c.execute(
             "SELECT id,scenario_id,prediction,correct,outcome_key,weak_area,created_at "
-            "FROM scenario_runs ORDER BY id DESC LIMIT ?", (max(1,min(limit,100)),))]}
+            f"FROM scenario_runs WHERE {where} ORDER BY id DESC LIMIT ?",
+            (*params, max(1,min(limit,100))))]}
 
 class Simulate(BaseModel):
     nodes: list[NodeInput] = Field(max_length=100)
