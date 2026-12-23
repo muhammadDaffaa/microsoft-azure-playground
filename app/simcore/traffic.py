@@ -8,6 +8,11 @@ invalid-configuration | destination-unavailable | timeout.
 Timeout is modelled only for forwarding loops / hop-bound exhaustion and a
 destination explicitly configured responds=false (silent drop); NSG deny is
 reported as denied with the rule named, per product requirement.
+After-MVP (simcore-0.5.0): Azure Firewall network rules on a
+VirtualAppliance next hop, Private Endpoint destinations + privatelink
+DNS, Application Gateway / Load Balancer frontend->healthy-backend
+behaviour, service-tag UDRs, dual-stack IPv6 (request ip_version=6 or an
+IPv6 destination). Basis/limitations: docs/architecture/NETWORK_BEHAVIOR.md.
 """
 from __future__ import annotations
 
@@ -16,15 +21,17 @@ import hashlib
 import json
 
 from .dns import resolve_dns
+from .firewall import evaluate_firewall_rules, validate_firewall_rules
 from .ipam import parse_ip, parse_network
+from .loadbalancing import backend_health, choose_backend
 from .nsg import evaluate_flow, validate_rules
 from .routing import effective_routes, select_route
 from .topology import (config, gateway_transits, of_type, peering_half,
-                       resources_by_id, validate_topology,
-                       virtual_network_tag_prefixes, vnet_spaces,
-                       vpn_azure_vnet_id, vpn_connected)
+                       resources_by_id, service_tag_prefixes,
+                       validate_topology, virtual_network_tag_prefixes,
+                       vnet_spaces, vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.4.0"
+ENGINE_VERSION = "simcore-0.5.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout")
@@ -47,12 +54,16 @@ def snapshot_hash(topology, request):
 # deliberately treated as public so example public IPs simulate as Internet.
 _NON_INTERNET = tuple(parse_network(p) for p in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
-    "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "0.0.0.0/8"))
+    "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "0.0.0.0/8",
+    # IPv6: ULA, link-local, loopback, multicast, unspecified.
+    # 2001:db8::/32 documentation space is treated as public, as with IPv4.
+    "fc00::/7", "fe80::/10", "::1/128", "ff00::/8", "::/128"))
 
 
 def _is_internet_ip(ip):
     addr = parse_ip(ip)
-    return not any(addr in net for net in _NON_INTERNET)
+    return not any(addr.version == net.version and addr in net
+                   for net in _NON_INTERNET)
 
 
 def _endpoint(topology, by_id, ref):
@@ -113,16 +124,37 @@ def _endpoint_of_resource(topology, by_id, res):
         ep.update(resource_id=res["id"], kind="vm", resource=res,
                   public_ip=_public_ip_of(by_id, res, nic) or ep.get("public_ip"))
         return ep
-    if rtype in ("azure.networkInterface", "azure.virtualAppliance"):
+    if rtype in ("azure.networkInterface", "azure.virtualAppliance",
+                 "azure.azureFirewall", "azure.privateEndpoint"):
         subnet = by_id.get(res.get("parent_id"))
+        kind = {"azure.networkInterface": "nic",
+                "azure.virtualAppliance": "appliance",
+                "azure.azureFirewall": "firewall",
+                "azure.privateEndpoint": "private-endpoint"}[rtype]
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
+                "ip_v6": cfg.get("private_ip_v6"),
                 "subnet_id": subnet["id"] if subnet else None,
                 "vnet_id": subnet.get("parent_id") if subnet else None,
                 "onprem_id": None,
-                # Appliance carries its own NSG slot too (D4).
-                "nic_id": res["id"],
-                "kind": "nic" if rtype == "azure.networkInterface" else "appliance",
+                # Appliance carries its own NSG slot too (D4). Firewall /
+                # private-endpoint subnet NSG policy is not modelled.
+                "nic_id": res["id"] if kind in ("nic", "appliance") else None,
+                "kind": kind,
                 "asg_ids": list(cfg.get("asg_ids") or []),
+                "resource": res, "public_ip": _public_ip_of(by_id, res)}
+    if rtype in ("azure.applicationGateway", "azure.loadBalancer"):
+        subnet = by_id.get(res.get("parent_id")) or \
+            by_id.get(cfg.get("subnet_id") or "")
+        frontend = cfg.get("frontend_ip") or cfg.get("private_ip") or \
+            _public_ip_of(by_id, res)
+        return {"resource_id": res["id"], "ip": frontend,
+                "ip_v6": cfg.get("frontend_ip_v6"),
+                "subnet_id": subnet["id"] if subnet else None,
+                "vnet_id": subnet.get("parent_id") if subnet else None,
+                "onprem_id": None, "nic_id": None,
+                "kind": "application-gateway"
+                        if rtype == "azure.applicationGateway"
+                        else "load-balancer",
                 "resource": res, "public_ip": _public_ip_of(by_id, res)}
     if rtype == "hybrid.host":
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
@@ -131,6 +163,7 @@ def _endpoint_of_resource(topology, by_id, res):
                 "kind": "host", "resource": res}
     if cfg.get("private_ip"):
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
+                "ip_v6": cfg.get("private_ip_v6"),
                 "subnet_id": res.get("parent_id"), "vnet_id": None,
                 "onprem_id": None, "nic_id": None, "kind": "resource",
                 "resource": res}
@@ -139,9 +172,15 @@ def _endpoint_of_resource(topology, by_id, res):
 
 def _endpoint_by_ip(topology, by_id, ip):
     for res in topology.get("resources", []):
-        if config(res).get("private_ip") == ip and res.get("type") in (
-                "azure.networkInterface", "azure.virtualAppliance", "hybrid.host"):
-            return _endpoint_of_resource(topology, by_id, res)
+        if res.get("type") in (
+                "azure.networkInterface", "azure.virtualAppliance",
+                "azure.azureFirewall", "azure.privateEndpoint", "hybrid.host") \
+                and ip in (config(res).get("private_ip"),
+                           config(res).get("private_ip_v6")):
+            ep = _endpoint_of_resource(topology, by_id, res)
+            if ep is not None and parse_ip(ip).version == 6:
+                ep = {**ep, "ip": ip}
+            return ep
     # D1: a NIC/VM public_ip resolves inbound to that endpoint; the packet
     # is modelled after NAT, i.e. addressed to the private IP for NSG/routing.
     for res in topology.get("resources", []):
@@ -159,12 +198,15 @@ def _endpoint_by_ip(topology, by_id, ip):
 def _subnet_containing(topology, vnet_id, ip):
     dst = parse_ip(ip)
     for sn in of_type(topology, "azure.subnet"):
-        if sn.get("parent_id") == vnet_id:
+        if sn.get("parent_id") != vnet_id:
+            continue
+        for key in ("prefix", "prefix_v6"):
             try:
-                if dst in parse_network(config(sn).get("prefix", "")):
-                    return sn
+                net = parse_network(config(sn).get(key, ""))
             except ValueError:
                 continue
+            if dst.version == net.version and dst in net:
+                return sn
     return None
 
 
@@ -173,10 +215,11 @@ def _vnet_containing(topology, ip):
     for vnet in of_type(topology, "azure.virtualNetwork"):
         for space in vnet_spaces(vnet):
             try:
-                if dst in parse_network(space):
-                    return vnet
+                net = parse_network(space)
             except ValueError:
                 continue
+            if dst.version == net.version and dst in net:
+                return vnet
     return None
 
 
@@ -223,6 +266,28 @@ class _Run:
         return result
 
 
+def _apply_ip_version(endpoint, version):
+    """Endpoint with ip set to the requested family, or None if MISSING."""
+    if endpoint is None:
+        return None
+    if version == 6:
+        ip6 = endpoint.get("ip_v6")
+        if not ip6 and endpoint.get("ip") and \
+                parse_ip(endpoint["ip"]).version == 6:
+            ip6 = endpoint["ip"]
+        return {**endpoint, "ip": ip6} if ip6 else None
+    return endpoint
+
+
+def _requested_version(request, destination_ref):
+    if str(request.get("ip_version")) == "6":
+        return 6
+    try:
+        return parse_ip(destination_ref).version
+    except (ValueError, TypeError):
+        return 4
+
+
 def simulate_request(topology, request):
     """Simulate one ping/tcp/dns/http request. Pure and deterministic."""
     topology = copy.deepcopy(topology or {})
@@ -237,6 +302,12 @@ def simulate_request(topology, request):
             findings.append({"code": "nsg-rule-invalid", "severity": "error",
                              "message": f"{nsg['id']}: {err}",
                              "resource_id": nsg["id"]})
+    for fw in of_type(topology, "azure.azureFirewall"):
+        for err in validate_firewall_rules(config(fw).get("network_rules")):
+            findings.append({"code": "firewall-rule-invalid",
+                             "severity": "error",
+                             "message": f"{fw['id']}: {err}",
+                             "resource_id": fw["id"]})
     if findings:
         run.event("validation", "invalid",
                   "; ".join(f["message"] for f in findings), state="invalid")
@@ -245,7 +316,17 @@ def simulate_request(topology, request):
                           "; ".join(f["message"] for f in findings),
                           {"findings": findings})
 
+    version = _requested_version(request, request.get("destination"))
     source = _endpoint(topology, by_id, request.get("source"))
+    if source is not None and version == 6 and source.get("kind") != "external":
+        versioned = _apply_ip_version(source, 6)
+        if versioned is None:
+            return run.finish(
+                "invalid-configuration",
+                f"source {request.get('source')!r} has no IPv6 address "
+                "(private_ip_v6 MISSING); dual-stack requires an IPv6 "
+                "IP configuration on the NIC")
+        source = versioned
     if source is None or not source.get("ip"):
         return run.finish("invalid-configuration",
                           f"source {request.get('source')!r} MISSING or has no IP/NIC in topology")
@@ -286,12 +367,50 @@ def simulate_request(topology, request):
         if kind == "dns":
             return run.finish("delivered", dns["explanation"], {"dns": dns})
         dst_ref = dns["answer"]
+        if dns.get("via") == "public" and \
+                dns.get("public_network_access") == "disabled":
+            # DNS and access control are independent (Microsoft Learn
+            # private-endpoint DNS, checked 23 Dec 2026): the name
+            # resolved publicly, then the service rejects the connection.
+            extra = {"dns": dns}
+            if kind == "http":
+                extra["http_status"] = 403
+            return run.finish(
+                "denied",
+                f"{hostname} resolved to the public IP {dst_ref} (no "
+                "privatelink zone linked), but the service has public "
+                "network access disabled and rejects the connection "
+                "(modelled 403 for HTTP)", extra)
+        if parse_ip(dst_ref).version == 6 and version != 6:
+            version = 6
+            versioned = _apply_ip_version(source, 6)
+            if versioned is None:
+                return run.finish(
+                    "invalid-configuration",
+                    f"source {request.get('source')!r} has no IPv6 address "
+                    "(private_ip_v6 MISSING) for the AAAA answer "
+                    f"{dst_ref}")
+            source = versioned
+            run.packet["src_ip"] = source["ip"]
     destination = _endpoint(topology, by_id, dst_ref)
+    if destination is not None and version == 6 and \
+            destination.get("kind") != "external":
+        versioned = _apply_ip_version(destination, 6)
+        if versioned is None:
+            return run.finish(
+                "invalid-configuration",
+                f"destination {dst_ref!r} has no IPv6 address "
+                "(private_ip_v6 MISSING)")
+        destination = versioned
     if destination is None or not destination.get("ip"):
         return run.finish("invalid-configuration",
                           f"destination {dst_ref!r} MISSING or has no IP in topology")
     run.packet["dst_ip"] = destination["ip"]
     run.packet["dst_asg_ids"] = list(destination.get("asg_ids") or [])
+
+    if destination.get("kind") in ("application-gateway", "load-balancer"):
+        return _simulate_load_balanced(run, source, destination, kind,
+                                       dst_port)
 
     forward = _forward(run, source, destination)
     if forward is not None:
@@ -343,6 +462,109 @@ def simulate_request(topology, request):
                     "(modelled response)"}.get(
         kind, f"TCP connection established to {destination['ip']}:{dst_port}")
     return run.finish("delivered", f"{label}; {source['ip']} -> {destination['ip']} delivered hop by hop")
+
+
+def _simulate_load_balanced(run, source, destination, kind, dst_port):
+    """Frontend -> probe-filtered backend pool (AppGW / Load Balancer).
+
+    Basis: docs/architecture/NETWORK_BEHAVIOR.md (Microsoft Learn,
+    checked 23 Dec 2026). Unhealthy backends receive no new requests;
+    Application Gateway with no healthy backend returns 502; Load
+    Balancer (L4, no HTTP status) sends no new flows, modelled as a
+    timeout. Return traffic via the frontend is stateful (model); the
+    packet source is preserved through the frontend (SNAT not modelled).
+    """
+    topology, by_id = run.topology, run.by_id
+    lb = destination["resource"]
+    cfg = config(lb)
+    is_appgw = destination["kind"] == "application-gateway"
+    label = "Application Gateway" if is_appgw else "Load Balancer"
+    frontend_port = cfg.get("frontend_port") or dst_port
+    run.event(
+        "frontend", "forward",
+        f"request arrives at {label} {lb['id']} frontend "
+        f"{destination['ip']}:{frontend_port} (model)",
+        from_id=source["resource_id"], to_id=lb["id"],
+        evaluated={"frontend_ip": destination["ip"],
+                   "frontend_port": frontend_port},
+        state="forwarding")
+    health = backend_health(topology, lb)
+    for entry in health:
+        run.event(
+            "health-probe", "healthy" if entry["healthy"] else "unhealthy",
+            f"backend {entry['resource_id']} ({entry['ip']}): "
+            f"{'healthy' if entry['healthy'] else 'unhealthy'} — "
+            f"{entry['reason']}; "
+            + ("eligible for new requests" if entry["healthy"]
+               else "excluded from new requests"),
+            from_id=lb["id"], to_id=entry["resource_id"],
+            evaluated={"backend": entry}, state="probing")
+    chosen = choose_backend(lb, health, run.packet)
+    extra = {"backend_health": health,
+             "backend_id": chosen["resource_id"] if chosen else None}
+    if chosen is None:
+        if is_appgw:
+            return run.finish(
+                "destination-unavailable",
+                f"{label} {lb['id']} has no healthy backend; Application "
+                "Gateway returns 502 Bad Gateway (Microsoft Learn "
+                "troubleshooting 502, checked 23 Dec 2026)",
+                {**extra, "http_status": 502})
+        return run.finish(
+            "timeout",
+            f"{label} {lb['id']} has no healthy backend; no new flows "
+            "are sent to the pool (modelled silent drop — Load Balancer "
+            "is L4 and returns no HTTP status)", extra)
+    backend = _endpoint(topology, by_id, chosen["resource_id"]) or {
+        "resource_id": chosen["resource_id"], "ip": chosen["ip"],
+        "subnet_id": None, "vnet_id": None, "onprem_id": None,
+        "nic_id": None, "kind": "external", "resource": None}
+    if chosen.get("ip"):
+        backend = {**backend, "ip": chosen["ip"]}
+    backend_port = cfg.get("backend_port") or dst_port
+    run.event(
+        "backend-selection", "forward",
+        f"{label} {lb['id']} selects healthy backend "
+        f"{chosen['resource_id']} ({chosen['ip']}:{backend_port}); "
+        f"{sum(1 for h in health if not h['healthy'])} unhealthy "
+        "backend(s) excluded (model)",
+        from_id=lb["id"], to_id=chosen["resource_id"],
+        evaluated={"backend": chosen}, state="forwarding")
+    # Forward from the gateway/LB subnet when modelled (AppGW originates
+    # the backend connection); otherwise from the backend subnet. The
+    # original source IP stays in the packet (SNAT not modelled).
+    origin_subnet = destination.get("subnet_id") or backend.get("subnet_id")
+    origin = {"resource_id": lb["id"], "ip": run.packet["src_ip"],
+              "subnet_id": origin_subnet,
+              "vnet_id": destination.get("vnet_id") or backend.get("vnet_id"),
+              "onprem_id": None, "nic_id": None, "kind": destination["kind"],
+              "resource": lb, "asg_ids": list(source.get("asg_ids") or [])}
+    run.packet = {**run.packet, "dst_ip": backend["ip"],
+                  "dst_port": int(backend_port) if backend_port else None,
+                  "dst_asg_ids": list(backend.get("asg_ids") or [])}
+    if origin_subnet:
+        forward = _forward(run, origin, backend)
+        if forward is not None:
+            return forward
+    run.event("stateful-return", "allow",
+              f"response returns via {label} frontend {destination['ip']} "
+              "(stateful, model; no separate return walk)",
+              from_id=chosen["resource_id"], to_id=source["resource_id"],
+              state="returning")
+    if kind == "http":
+        status = int(config(backend.get("resource") or {}).get(
+            "http_status", 200))
+        return run.finish(
+            "delivered",
+            f"HTTP {status} from backend {chosen['resource_id']} via "
+            f"{label} {lb['id']} frontend {destination['ip']} (modelled)",
+            {**extra, "http_status": status})
+    return run.finish(
+        "delivered",
+        f"{run.packet['protocol'].upper()} connection established to "
+        f"backend {chosen['resource_id']} ({chosen['ip']}:{backend_port}) "
+        f"via {label} {lb['id']} frontend {destination['ip']} (modelled)",
+        extra)
 
 
 def _forward(run, source, destination, returning=False):
@@ -498,15 +720,39 @@ def _forward(run, source, destination, returning=False):
                         f"virtual-network access from {current_vnet_id}; "
                         "a VirtualAppliance next hop must be in the same or a "
                         "peered VNet")
-            if appliance is None or appliance.get("kind") != "appliance" or \
-                    not appliance.get("subnet_id"):
+            if appliance is None or appliance.get("kind") not in \
+                    ("appliance", "firewall") or not appliance.get("subnet_id"):
                 return run.finish("destination-unavailable",
-                                  f"UDR next hop {route.get('next_hop_ip')} is not a modelled virtual appliance in this topology")
+                                  f"UDR next hop {route.get('next_hop_ip')} is not a modelled virtual appliance/firewall in this topology")
             acfg = config(appliance["resource"])
             if acfg.get("power_state") == "stopped" or acfg.get("forwarding") is False:
                 return run.finish("destination-unavailable",
                                   f"virtual appliance {appliance['resource_id']} is not forwarding (power_state/forwarding config)")
-            if not returning:
+            if appliance.get("kind") == "firewall" and not returning:
+                # Azure Firewall network rules: terminating, default deny.
+                # Return traffic is stateful and not re-evaluated (model).
+                result = evaluate_firewall_rules(
+                    config(appliance["resource"]).get("network_rules"),
+                    packet,
+                    {"virtual_network_prefixes":
+                     virtual_network_tag_prefixes(
+                         topology, appliance.get("vnet_id")),
+                     "service_tag_prefixes":
+                     service_tag_prefixes(topology)})
+                run.event("firewall-evaluation", result["decision"],
+                          result["explanation"],
+                          from_id=current_subnet_id,
+                          to_id=appliance["resource_id"],
+                          evaluated={"scope": "network-rules",
+                                     "trace": result["trace"]},
+                          state="forwarding" if result["decision"] == "allow"
+                          else "dropped")
+                if result["decision"] == "deny":
+                    return run.finish(
+                        "denied",
+                        f"Azure Firewall {appliance['resource_id']} denied: "
+                        + result["explanation"])
+            if not returning and appliance.get("kind") != "firewall":
                 # D4: forwarded traffic is NSG-evaluated inbound to the
                 # appliance (subnet -> appliance) and outbound from it
                 # (appliance -> subnet), with the original 5-tuple.
@@ -527,7 +773,9 @@ def _forward(run, source, destination, returning=False):
                 # D5: spoke route via hub gateway (gateway transit).
                 transit = next(
                     (t for t in gateway_transits(topology, current_vnet_id)
-                     if any(parse_ip(dst_ip) in parse_network(pfx)
+                     if any(parse_ip(dst_ip).version ==
+                            parse_network(pfx).version and
+                            parse_ip(dst_ip) in parse_network(pfx)
                             for pfx in t["prefixes"])), None)
                 if transit is not None:
                     run.event(
@@ -585,7 +833,14 @@ def _forward(run, source, destination, returning=False):
         return run.finish("no-route", f"next hop type {hop!r} is MISSING in this model")
 
     # Arrival: inbound NSG (subnet first, then NIC), destination state/ports.
-    if destination.get("subnet_id") and not returning:
+    if destination.get("kind") in ("private-endpoint", "firewall") \
+            and not returning:
+        run.event("hop", "forward",
+                  f"packet arrives at {destination['kind']} "
+                  f"{destination['resource_id']} ({dst_ip}); subnet NSG "
+                  "policy for this resource type is not modelled",
+                  to_id=destination["resource_id"], state="forwarding")
+    elif destination.get("subnet_id") and not returning:
         subnet = by_id.get(destination["subnet_id"])
         nic = by_id.get(destination.get("nic_id") or "")
         result = evaluate_flow(_nsg_rules(by_id, subnet), _nsg_rules(by_id, nic),

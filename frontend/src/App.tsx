@@ -7,6 +7,9 @@ import {
 import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
 import { designToMarkdown, markdownFilename } from './markdownExport';
+import { bicepFilename, designToBicep } from './bicepExport';
+import { pngFilename, renderPngBlob } from './pngExport';
+import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
   deleteProject, duplicateProject, fetchCatalog, getProject, listProjects,
   runDiagnostic, saveProject, updateProject,
@@ -33,6 +36,16 @@ const DEFAULT_RULES_NOTE =
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
+  productName: string; iconUrl: string | null;
+}
+
+/** Official Azure service icon (unmodified V25 SVG) with the product name
+ *  rendered beside it by the caller; generic glyph when the pack has no
+ *  icon for the service/kind. Decorative: the name text carries meaning. */
+function ServiceIcon({ url }: { url: string | null }) {
+  return url
+    ? <img className="service-icon" src={url} alt="" aria-hidden="true" width={22} height={22} />
+    : <span className="service-icon glyph" aria-hidden="true">◆</span>;
 }
 
 function ResourceNode({ data }: { data: NodeData }) {
@@ -40,7 +53,11 @@ function ResourceNode({ data }: { data: NodeData }) {
     <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
-      <strong>{data.label}</strong>
+      <span className="node-head">
+        <ServiceIcon url={data.iconUrl} />
+        <strong>{data.label}</strong>
+      </span>
+      <span className="product-name">{data.productName}</span>
       <span>{data.sub}</span>
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
     </div>
@@ -49,7 +66,8 @@ function ResourceNode({ data }: { data: NodeData }) {
 function GroupNode({ data }: { data: NodeData }) {
   return (
     <div className={`group-label ${data.active ? 'active' : ''}`}>
-      {data.label} · {data.sub}
+      <ServiceIcon url={data.iconUrl} />
+      {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
         <Handle type="source" id="associate-nsg" position={Position.Bottom} />
       )}
@@ -151,6 +169,8 @@ function Workspace() {
                 ? `NSG · ${r.rules?.length ?? 0} custom rule(s)`
                 : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
             kind: r.kind,
+            productName: kindIcon(r.kind).productName,
+            iconUrl: kindIcon(r.kind).url,
             active: activeIds.has(r.id),
           },
           selected: s.selectedId === r.id,
@@ -249,7 +269,7 @@ function Workspace() {
     try {
       const doc = await getProject(id);
       if (Number(doc.schema_version ?? 1) < 3) {
-        s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at /classic instead.');
+        s.setError('That is a legacy (schema v2) project — the legacy format is unsupported and it has no simcore topology, so the workspace cannot open it. Export it from the old version and re-create it here.');
         return;
       }
       const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
@@ -289,8 +309,9 @@ function Workspace() {
     }
   }
 
-  function download(filename: string, content: string, type: string) {
-    const url = URL.createObjectURL(new Blob([content], { type }));
+  function download(filename: string, content: string | Blob, type?: string) {
+    const url = URL.createObjectURL(
+      content instanceof Blob ? content : new Blob([content], { type }));
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
@@ -322,6 +343,23 @@ function Workspace() {
     });
     download(markdownFilename(name, generatedAt), markdown, 'text/markdown');
     s.setNotice('Exported design summary (Markdown)');
+  }
+
+  function onExportBicep() {
+    const name = s.projectName.trim() || 'Basic VNet lab';
+    download(bicepFilename(name), designToBicep(name, s.resources), 'text/plain');
+    s.setNotice('Exported Bicep (design topology; TODO comments where the design is silent)');
+  }
+
+  async function onExportPng() {
+    s.setError(null);
+    const name = s.projectName.trim() || 'Basic VNet lab';
+    try {
+      download(pngFilename(name), await renderPngBlob(name, s.resources));
+      s.setNotice('Exported canvas diagram (PNG)');
+    } catch (e) {
+      s.setError(`PNG export failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async function onImport(file: File) {
@@ -358,10 +396,11 @@ function Workspace() {
         }}>New</button>
         <button onClick={onExport}>Export JSON</button>
         <button onClick={onExportMarkdown}>Export Markdown</button>
+        <button onClick={onExportBicep}>Export Bicep</button>
+        <button onClick={() => void onExportPng()}>Export PNG</button>
         <button onClick={() => fileRef.current?.click()}>Import</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
-        <a href="/classic">Classic UI</a>
         <span className="muted">Independent lab — not Microsoft</span>
       </header>
 
@@ -404,7 +443,7 @@ function Workspace() {
                     <button key={m.kind} draggable
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
-                      + {m.label}
+                      <ServiceIcon url={kindIcon(m.kind).url} /> + {m.label}
                     </button>
                   ))}
                 </div>
@@ -418,7 +457,10 @@ function Workspace() {
                 <p className="muted">{visibleCatalog.length} service(s). Catalog-only services are visual references — behaviour MISSING, not addable yet.</p>
                 <ul className="catalog">
                   {visibleCatalog.slice(0, 80).map((c) => (
-                    <li key={c.id}>{c.name} <em>{c.category} · {c.depth}</em></li>
+                    <li key={c.id}>
+                      <ServiceIcon url={catalogIconUrl(c.id)} />
+                      <span>{c.name} <em>{c.category} · {c.depth}</em></span>
+                    </li>
                   ))}
                 </ul>
               </>
@@ -531,6 +573,10 @@ function Workspace() {
           </div>
         </div>
       </section>
+
+      <footer>
+        <span className="muted">{ICON_ATTRIBUTION}</span>
+      </footer>
     </div>
   );
 }

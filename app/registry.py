@@ -5,7 +5,10 @@ containment, docs provenance. Existing catalog services are migrated at
 honest status: playable = VISUAL+CONFIGURABLE (architecture-lab behaviour,
 NOT network-SIMULATABLE), catalog-only = VISUAL only (behaviour MISSING).
 MVP network types are declared; SIMULATABLE only where simcore behaviour +
-tests exist (IPAM/routing/NSG + traffic/DNS slices, 23 Dec 2026).
+tests exist (IPAM/routing/NSG + traffic/DNS slices, 23 Dec 2026; after-MVP
+simcore-0.5.0 adds Azure Firewall network rules, Private Endpoint +
+privatelink DNS, Application Gateway / Load Balancer backend health,
+service-tag UDRs, dual-stack IPv6 — tests/test_after_mvp.py).
 """
 from __future__ import annotations
 
@@ -37,8 +40,8 @@ _MVP = {
                                ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [{"id": "associate-nsg", "kind": "association",
                                  "accepts": ["azure.networkSecurityGroup"]}],
-                               [], ["private_ip", "nsg_id", "public_ip_id",
-                                    "asg_ids"]),
+                               [], ["private_ip", "private_ip_v6", "nsg_id",
+                                    "public_ip_id", "asg_ids"]),
     "azure.publicIpAddress": ("Public IP Address", "Networking",
                               ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
                               [], [], ["sku", "allocation"]),
@@ -87,7 +90,27 @@ _MVP = {
                     ["private_ip", "listening_ports", "power_state"]),
     "azure.privateDnsZone": ("Private DNS Zone", "Networking",
                              ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
-                             [], [], ["records", "linked_vnet_ids"]),
+                             [], [], ["zone_name", "records", "linked_vnet_ids"]),
+    "azure.azureFirewall": ("Azure Firewall", "Networking",
+                            ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
+                            [], [], ["private_ip", "network_rules", "public_ip"]),
+    "azure.privateEndpoint": ("Private Endpoint", "Networking",
+                              ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
+                              [], [], ["private_ip", "fqdn", "privatelink_fqdn",
+                                       "public_ip", "target_id",
+                                       "public_network_access",
+                                       "private_dns_zone_id", "dns_zone_group",
+                                       "listening_ports", "http_status"]),
+    "azure.applicationGateway": ("Application Gateway", "Networking",
+                                 ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
+                                 [], [], ["frontend_ip", "public_ip",
+                                          "frontend_port", "backend_port",
+                                          "probe", "backend_pool"]),
+    "azure.loadBalancer": ("Load Balancer", "Networking",
+                           ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
+                           [], [], ["frontend_ip", "public_ip",
+                                    "frontend_port", "backend_port",
+                                    "probe", "backend_pool"]),
     "azure.virtualAppliance": ("Virtual Appliance (NVA)", "Networking",
                                ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [], [], ["forwarding", "private_ip"]),
@@ -122,7 +145,9 @@ def build_registry(catalog, config_schemas):
             "display_name": display,
             "category": category,
             "capabilities": caps,
-            "behaviour": ("simcore:ipam/routing/nsg/traffic/dns" if "SIMULATABLE" in caps
+            "behaviour": ("simcore:ipam/routing/nsg/traffic/dns/firewall/"
+                          "private-endpoint/load-balancing/service-tags/ipv6"
+                          if "SIMULATABLE" in caps
                           else "MISSING"),
             "config_schema_keys": keys,
             "ports": ports,

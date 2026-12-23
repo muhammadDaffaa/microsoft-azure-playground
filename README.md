@@ -9,6 +9,13 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
 `docs/`. Live instance: https://azureplayground.eastasia.cloudapp.azure.com/
 (public Azure VM, anonymous session-cookie isolation, no login).
 
+**UI cutover (23 Dec 2026, owner decision):** the classic UI
+(`app/static/index.html`, formerly `/classic`) is removed entirely.
+`/` serves the workspace bundle only (no classic fallback; `/classic`
+returns an explicit 404 JSON), and `/workspace/` is kept for existing
+links. Official Azure icons stay at `app/static/icons/` (+ `NOTICE.txt`),
+served under `/static/icons/` for the workspace frontend.
+
 ## Deployment truth (Phase 0, 23 Dec 2026)
 
 - **Public**: Azure VM at https://azureplayground.eastasia.cloudapp.azure.com/
@@ -50,7 +57,7 @@ simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
 ## How the system works
 
 ```
-Browser (static canvas, vanilla JS/SVG)
+Browser (React workspace bundle, frontend/)
    |  same-origin /api/* only
 FastAPI backend (Docker) ---- SQLite (projects, designs, runs, price cache)
    |-- catalog.json      93 services, 47 playable (networking scope first)
@@ -213,7 +220,7 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 1. **Docs-validated catalog** (`app/catalog.json`) — role + AZ model + source + checked date per service.
 2. **Scenario-as-data** (`app/scenarios/*.json`) — what-if question, initial state, injects, predict A/B/C, facts+provenance, debrief. New scenario = new JSON, no engine change. Validate with expert-dynamic-web-programming `scenario_check.py`.
 3. **Pure simulation engine** (`app/engine.py`) — deterministic state → flow/attack/failure event log; control toggles flip outcomes.
-4. **Region/AZ canvas** (`app/static/index.html`) — AZ 1–3 + global lane, tap-to-move, animation is a view over the log, step scrubber, reduced-motion respected.
+4. **Region/AZ canvas** (workspace frontend, `frontend/`) — AZ 1–3 + global lane, tap-to-move, animation is a view over the log, step scrubber, reduced-motion respected. (Originally the classic `app/static/index.html`; removed 23 Dec 2026, see UI cutover above.)
 5. **Control toggles** — WAF, Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup.
 6. **Event log + text twin** — numbered steps from the same log (accessibility/shareable).
 7. **Predict → reveal → debrief** — grading vs simulated outcome, quiz, teach-back, weak-area tag.

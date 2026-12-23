@@ -13,6 +13,16 @@ azure.localNetworkGateway (config address_prefixes[]),
 azure.applicationSecurityGroup (no config; NICs join via config
 asg_ids[], NSG rules reference via source_asg_ids/destination_asg_ids),
 hybrid.onPremisesNetwork (config address_prefixes[]).
+After-MVP (simcore-0.5.0): azure.azureFirewall (parent=subnet, config
+private_ip, network_rules[]), azure.privateEndpoint (parent=subnet,
+config private_ip, fqdn, public_ip, target_id, public_network_access),
+azure.applicationGateway / azure.loadBalancer (parent=subnet or none,
+config frontend_ip/public_ip, frontend_port, backend_port, probe{},
+backend_pool[]), dual-stack IPv6 (VNet address_spaces may include IPv6,
+subnet config prefix_v6 exactly /64, NIC config private_ip_v6 alongside
+the required IPv4 private_ip), service-tag UDRs (route prefix or
+service_tag naming a tag; modelled prefixes in route-table/topology
+config service_tag_prefixes).
 Connections: azure.virtualNetworkPeering, azure.vpnConnection
 (config state: connected|disconnected, bgp: bool).
 
@@ -42,6 +52,47 @@ def vnet_spaces(vnet):
     return list(config(vnet).get("address_spaces") or [])
 
 
+# Microsoft Learn "Azure service tags overview" (checked 23 Dec 2026):
+# these tags are unsupported as a UDR address prefix. Other service tags
+# (e.g. AzureCloud) may be a UDR prefix; at most 25 service-tag routes
+# per route table.
+UNSUPPORTED_UDR_TAGS = ("AzurePlatformDNS", "AzurePlatformIMDS",
+                        "AzurePlatformLKM", "VirtualNetwork",
+                        "AzureLoadBalancer", "Internet")
+MAX_SERVICE_TAG_ROUTES = 25
+
+
+def route_service_tag(route):
+    """Service tag named by a UDR entry, or None for a CIDR prefix."""
+    tag = route.get("service_tag")
+    if tag:
+        return str(tag)
+    prefix = route.get("prefix")
+    if isinstance(prefix, str) and prefix and prefix[0].isalpha() \
+            and "/" not in prefix:
+        return prefix
+    return None
+
+
+def service_tag_prefixes(topology, route_table=None):
+    """Modelled prefixes per service tag (topology + route-table config).
+
+    Real tag prefixes are Microsoft-managed and change; the model never
+    invents them, so a tag matches only prefixes modelled here.
+    """
+    merged = {}
+    for source in (topology.get("service_tag_prefixes") or {},
+                   config(route_table).get("service_tag_prefixes") or {}
+                   if route_table else {}):
+        if isinstance(source, dict):
+            for tag, prefixes in source.items():
+                merged.setdefault(str(tag), [])
+                for prefix in prefixes or []:
+                    if prefix not in merged[str(tag)]:
+                        merged[str(tag)].append(prefix)
+    return merged
+
+
 def validate_topology(topology):
     """Structural + addressing findings. Empty list = valid for this slice."""
     findings = []
@@ -68,7 +119,7 @@ def validate_topology(topology):
                 findings.append(finding("invalid-cidr", f"{vnet['id']}: {e}", vnet["id"]))
         for i, a in enumerate(nets):
             for b in nets[i + 1:]:
-                if a.overlaps(b):
+                if a.version == b.version and a.overlaps(b):
                     findings.append(finding(
                         "address-space-overlap",
                         f"{vnet['id']}: address spaces {a} and {b} overlap", vnet["id"]))
@@ -89,7 +140,33 @@ def validate_topology(topology):
             continue
         subnet_nets[sn["id"]] = net
         parent_nets = vnet_nets.get(sn.get("parent_id"), [])
-        if parent_nets and not any(net.subnet_of(p) for p in parent_nets):
+        prefix_v6 = config(sn).get("prefix_v6")
+        if prefix_v6:
+            try:
+                net6 = parse_network(prefix_v6)
+                if net6.version != 6:
+                    raise ValueError("prefix_v6 must be an IPv6 prefix")
+                # Microsoft Learn IPv6 overview (checked 23 Dec 2026):
+                # IPv6 subnets must be exactly /64.
+                if net6.prefixlen != 64:
+                    findings.append(finding(
+                        "ipv6-subnet-size",
+                        f"{sn['id']}: IPv6 subnet {net6} must be exactly "
+                        "/64 in Azure", sn["id"]))
+                elif parent_nets and not any(
+                        net6.subnet_of(p) for p in parent_nets
+                        if p.version == 6):
+                    findings.append(finding(
+                        "subnet-outside-vnet",
+                        f"{sn['id']}: IPv6 prefix {net6} is not inside "
+                        f"parent VNet {sn.get('parent_id')} IPv6 address "
+                        "space", sn["id"]))
+                subnet_nets[sn["id"] + "#v6"] = net6
+            except ValueError as e:
+                findings.append(finding("invalid-cidr",
+                                        f"{sn['id']}: {e}", sn["id"]))
+        if parent_nets and not any(net.subnet_of(p) for p in parent_nets
+                                   if p.version == net.version):
             findings.append(finding(
                 "subnet-outside-vnet",
                 f"{sn['id']}: prefix {net} is not inside parent VNet "
@@ -107,12 +184,14 @@ def validate_topology(topology):
     for parent, group in siblings.items():
         for i, a in enumerate(group):
             for b in group[i + 1:]:
-                if subnet_nets[a["id"]].overlaps(subnet_nets[b["id"]]):
-                    findings.append(finding(
-                        "subnet-overlap",
-                        f"subnets {a['id']} ({subnet_nets[a['id']]}) and "
-                        f"{b['id']} ({subnet_nets[b['id']]}) overlap in {parent}",
-                        a["id"]))
+                for suffix in ("", "#v6"):
+                    na = subnet_nets.get(a["id"] + suffix)
+                    nb = subnet_nets.get(b["id"] + suffix)
+                    if na is not None and nb is not None and na.overlaps(nb):
+                        findings.append(finding(
+                            "subnet-overlap",
+                            f"subnets {a['id']} ({na}) and {b['id']} ({nb}) "
+                            f"overlap in {parent}", a["id"]))
 
     # NICs: IP inside subnet, not reserved, no conflicts.
     seen_ips = {}
@@ -154,6 +233,118 @@ def validate_topology(topology):
                     "association-missing",
                     f"{nic['id']}: asg_ids entry {asg_id!r} is not an "
                     "application security group in this topology", nic["id"]))
+
+    # Dual-stack NICs: IPv6 alongside IPv4 (Microsoft Learn IPv6 overview,
+    # checked 23 Dec 2026: each NIC must include at least one IPv4 IP
+    # configuration; IPv6-only NICs are not supported).
+    for nic in of_type(topology, "azure.networkInterface"):
+        raw6 = config(nic).get("private_ip_v6")
+        if not raw6:
+            continue
+        if not config(nic).get("private_ip"):
+            findings.append(finding(
+                "ipv6-without-ipv4",
+                f"{nic['id']}: private_ip_v6 without an IPv4 private_ip; "
+                "each NIC must include at least one IPv4 IP configuration",
+                nic["id"]))
+        try:
+            ip6 = parse_ip(raw6)
+            if ip6.version != 6:
+                raise ValueError("private_ip_v6 must be an IPv6 address")
+        except ValueError as e:
+            findings.append(finding("invalid-ip", f"{nic['id']}: {e}",
+                                    nic["id"]))
+            continue
+        net6 = subnet_nets.get(str(nic.get("parent_id")) + "#v6")
+        if net6 is None:
+            findings.append(finding(
+                "ipv6-subnet-missing",
+                f"{nic['id']}: private_ip_v6 {ip6} but subnet "
+                f"{nic.get('parent_id')} has no prefix_v6", nic["id"]))
+        elif ip6 not in net6:
+            findings.append(finding(
+                "ip-outside-subnet",
+                f"{nic['id']}: private IPv6 {ip6} is outside subnet "
+                f"{nic.get('parent_id')} ({net6})", nic["id"]))
+        if str(ip6) in seen_ips:
+            findings.append(finding(
+                "ip-conflict",
+                f"{nic['id']}: private IPv6 {ip6} already used by "
+                f"{seen_ips[str(ip6)]}", nic["id"]))
+        seen_ips[str(ip6)] = nic["id"]
+
+    # Private endpoints + firewall: NIC-like private IP in a subnet.
+    for rtype in ("azure.privateEndpoint", "azure.azureFirewall"):
+        for res in of_type(topology, rtype):
+            raw_ip = config(res).get("private_ip")
+            if not raw_ip:
+                findings.append(finding(
+                    "private-ip-missing",
+                    f"{res['id']}: private_ip MISSING (a private endpoint / "
+                    "firewall is a NIC in its subnet)", res["id"]))
+                continue
+            try:
+                ip = parse_ip(raw_ip)
+            except ValueError as e:
+                findings.append(finding("invalid-ip",
+                                        f"{res['id']}: {e}", res["id"]))
+                continue
+            net = subnet_nets.get(res.get("parent_id"))
+            if net is not None and ip.version == net.version:
+                if ip not in net:
+                    findings.append(finding(
+                        "ip-outside-subnet",
+                        f"{res['id']}: private IP {ip} is outside subnet "
+                        f"{res.get('parent_id')} ({net})", res["id"]))
+                elif is_reserved(ip, net):
+                    findings.append(finding(
+                        "ip-reserved",
+                        f"{res['id']}: private IP {ip} is Azure-reserved "
+                        f"in {net} (first four + last address)", res["id"]))
+            if str(ip) in seen_ips:
+                findings.append(finding(
+                    "ip-conflict",
+                    f"{res['id']}: private IP {ip} already used by "
+                    f"{seen_ips[str(ip)]}", res["id"]))
+            seen_ips[str(ip)] = res["id"]
+            if rtype == "azure.privateEndpoint":
+                target = config(res).get("target_id") or \
+                    config(res).get("resource_id")
+                if target and target not in by_id:
+                    findings.append(finding(
+                        "association-missing",
+                        f"{res['id']}: target_id {target!r} MISSING",
+                        res["id"]))
+                if config(res).get("public_network_access") not in \
+                        (None, "enabled", "disabled"):
+                    findings.append(finding(
+                        "invalid-config",
+                        f"{res['id']}: public_network_access must be "
+                        "enabled|disabled", res["id"]))
+
+    # Service-tag UDRs: unsupported tags + 25-per-table limit.
+    for table in of_type(topology, "azure.routeTable"):
+        tag_routes = 0
+        for route in config(table).get("routes") or []:
+            if not isinstance(route, dict):
+                continue
+            tag = route_service_tag(route)
+            if tag is None:
+                continue
+            tag_routes += 1
+            if tag in UNSUPPORTED_UDR_TAGS:
+                findings.append(finding(
+                    "service-tag-udr-unsupported",
+                    f"{table['id']}: service tag {tag} is unsupported for "
+                    "user-defined routes (Microsoft Learn service tags "
+                    "overview); use an explicit prefix or a supported tag "
+                    "such as AzureCloud", table["id"]))
+        if tag_routes > MAX_SERVICE_TAG_ROUTES:
+            findings.append(finding(
+                "service-tag-udr-limit",
+                f"{table['id']}: {tag_routes} service-tag routes exceeds "
+                f"the Azure limit of {MAX_SERVICE_TAG_ROUTES} per route "
+                "table", table["id"]))
 
     # ASGs: all member NICs in one VNet (Microsoft Learn, checked
     # 23 Dec 2026); a rule naming ASGs on both sides requires both
@@ -212,7 +403,7 @@ def validate_topology(topology):
             b_spaces = _endpoint_spaces(by_id.get(conn.get("to")), vnet_nets)
             for a in a_spaces:
                 for b in b_spaces:
-                    if a.overlaps(b):
+                    if a.version == b.version and a.overlaps(b):
                         findings.append(finding(
                             "connection-overlap",
                             f"{conn.get('id')}: address spaces {a} and {b} overlap; "

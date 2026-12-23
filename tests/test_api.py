@@ -143,9 +143,16 @@ def test_project_landing_zone_setup_and_awaf():
         "subscription_id":"sub-production","resource_group_id":"rg-app-prod",
         "awaf_mode":"Prevention"}
 
-def test_cutover_root_workspace_classic_fallback():
+def test_cutover_root_workspace_only_classic_removed():
     # frontend/dist exists in repo checkout; root must serve workspace bundle
     r = c.get("/")
     assert r.status_code == 200 and "/workspace/assets/" in r.text
+    r = c.get("/workspace/")
+    assert r.status_code == 200 and "/workspace/assets/" in r.text
+    # Classic UI removed 23 Dec 2026 (owner decision): explicit 404 JSON,
+    # never the MCP mount or a static fallback.
     r = c.get("/classic")
-    assert r.status_code == 200 and "Azure Playground" in r.text
+    assert r.status_code == 404
+    assert r.json() == {"detail": "Classic UI removed; use / instead."}
+    # Official icons stay served for the workspace frontend.
+    assert c.get("/static/icons/NOTICE.txt").status_code == 200

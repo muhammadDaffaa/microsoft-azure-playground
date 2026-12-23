@@ -1,8 +1,11 @@
-"""IP addressing (IPAM) — pure IPv4/CIDR logic.
+"""IP addressing (IPAM) — pure IPv4/IPv6 CIDR logic.
 
 Behaviour basis: docs/architecture/NETWORK_BEHAVIOR.md (Microsoft Learn,
 checked 23 Dec 2026). Azure reserves the first four and last address of
-each subnet; auto-allocation excludes them and manual use is flagged.
+each IPv4 subnet; auto-allocation excludes them and manual use is flagged.
+IPv6 (simcore-0.5.0): dual-stack addressing; the reserved-address model is
+IPv4-only (no IPv6 reserved set is claimed), so IPv6 allocation simply
+skips used addresses.
 """
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ RESERVED_HEAD = 4  # network, default gateway, Azure DNS x2 (model)
 
 
 def parse_network(value):
-    """Strict IPv4 network or raise ValueError with a user-facing reason."""
+    """Strict IPv4/IPv6 network or raise ValueError with a user-facing reason."""
     if not isinstance(value, str) or "/" not in value:
         raise ValueError(f"{value!r} is not a CIDR prefix (expected e.g. 10.0.1.0/24)")
     try:
@@ -22,11 +25,9 @@ def parse_network(value):
         try:
             loose = ipaddress.ip_network(value.strip(), strict=False)
         except ValueError:
-            raise ValueError(f"{value!r} is not a valid IPv4 CIDR prefix") from None
+            raise ValueError(f"{value!r} is not a valid CIDR prefix") from None
         raise ValueError(
             f"{value!r} has host bits set; network address is {loose}") from None
-    if net.version != 4:
-        raise ValueError(f"{value!r}: IPv6 is MISSING in this model (IPv4 only)")
     return net
 
 
@@ -35,14 +36,17 @@ def parse_ip(value):
         ip = ipaddress.ip_address(str(value).strip())
     except ValueError:
         raise ValueError(f"{value!r} is not a valid IP address") from None
-    if ip.version != 4:
-        raise ValueError(f"{value!r}: IPv6 is MISSING in this model (IPv4 only)")
     return ip
 
 
 def reserved_addresses(subnet) -> list:
-    """Azure-reserved addresses in a subnet: first four + last."""
+    """Azure-reserved addresses in an IPv4 subnet: first four + last.
+
+    IPv6 returns []: no reserved set is modelled/claimed for IPv6.
+    """
     net = parse_network(subnet) if isinstance(subnet, str) else subnet
+    if net.version != 4:
+        return []
     addrs = [net.network_address + i for i in range(min(RESERVED_HEAD, net.num_addresses))]
     if net.broadcast_address not in addrs:
         addrs.append(net.broadcast_address)
@@ -68,6 +72,8 @@ def allocate_ip(subnet, used=()):
 def overlaps(a, b) -> bool:
     na = parse_network(a) if isinstance(a, str) else a
     nb = parse_network(b) if isinstance(b, str) else b
+    if na.version != nb.version:
+        return False  # different families never overlap
     return na.overlaps(nb)
 
 

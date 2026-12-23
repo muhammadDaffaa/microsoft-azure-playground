@@ -90,9 +90,12 @@ with tests + docs citation + capability-status update, or it does not ship.
   (with labelled limitation), regions PASS, cost PASS, projects PASS,
   import/export PASS, session isolation PASS, 390px+desktop PASS,
   console clean PASS. Cutover DONE 23 Dec 2026 (owner approved):
-  / serves the workspace bundle, classic UI is the fallback at
-  /classic, /workspace/ kept for existing links. Reversible by
-  pointing / back at static/index.html.
+  / serves the workspace bundle, /workspace/ kept for existing links.
+  Classic UI removed entirely later the same day (23 Dec 2026, owner
+  decision): app/static/index.html deleted, no classic fallback in /,
+  /classic returns an explicit 404 JSON. / is workspace-only.
+  app/static/icons/ + NOTICE.txt kept (official Azure icons, served at
+  /static/icons/ for the workspace frontend).
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 

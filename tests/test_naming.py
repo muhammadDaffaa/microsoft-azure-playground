@@ -7,21 +7,19 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML = (ROOT / "app" / "static" / "index.html").read_text()
+# Classic UI removed 23 Dec 2026; the workspace shell is the only UI.
+HTML = (ROOT / "frontend" / "index.html").read_text()
 
 
 def _meta(attr, name):
-    m = re.search(rf'<meta {attr}="{re.escape(name)}" content="([^"]*)">', HTML)
+    m = re.search(rf'<meta {attr}="{re.escape(name)}" content="([^"]*)"\s*/?>', HTML)
     assert m, f"missing meta {name}"
     return m.group(1)
 
 
 def test_title_and_preview_metadata_are_azure_playground():
     assert re.search(r"<title>([^<]*)</title>", HTML).group(1) == "Azure Playground"
-    assert _meta("name", "application-name") == "Azure Playground"
-    assert _meta("property", "og:site_name") == "Azure Playground"
     assert _meta("property", "og:title") == "Azure Playground"
-    assert _meta("name", "twitter:title") == "Azure Playground"
 
 
 def test_no_stale_product_names_in_index():

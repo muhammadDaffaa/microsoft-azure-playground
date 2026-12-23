@@ -20,8 +20,9 @@ def test_registry_honest_status():
     assert r.status_code == 200
     body = r.json()
     types = {t["type"]: t for t in body["types"]}
-    # 93 catalog rows + 18 MVP network types (incl. applicationSecurityGroup).
-    assert body["count"] == 93 + 18
+    # 93 catalog rows + 22 network types (18 MVP + firewall, private
+    # endpoint, application gateway, load balancer; simcore-0.5.0).
+    assert body["count"] == 93 + 22
     assert types["azure.catalog.front-door"]["capabilities"] == \
         ["VISUAL", "CONFIGURABLE"]  # playable != network-SIMULATABLE
     catalog_only = [t for t in body["types"] if t["behaviour"] == "MISSING"
