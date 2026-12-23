@@ -50,6 +50,19 @@ only through the normal approved deploy path.
   `.github/workflows/` was rejected 403 and the workflow was removed in
   `f82edcc`. B0 re-attempts the push; result recorded below after attempt.
 
-## Push attempt result
+## Push attempt result (23 Dec 2026)
 
-PENDING — filled in after the B0 snapshot push attempt.
+- Branch `b0-source-ci` created on GitHub from `master` (`1c0beb6`).
+- Snapshot push including `.github/workflows/ci.yml`: **rejected 403**
+  `Resource not accessible by integration` at create-tree — the Muse
+  GitHub App installation still lacks `workflows` permission. Nothing was
+  pushed in that attempt.
+- Same snapshot without the workflow file: **pushed OK**, branch head
+  `49d7914` (scripts/ci.sh, README, backlog, this record, re-audit report,
+  recovered audit output).
+- Local commit `834450e` on branch `b0-source-ci` contains the workflow
+  file ready to push. Owner action to finish CI restore: grant the Muse
+  GitHub App `workflows` permission (GitHub Settings -> Applications ->
+  Muse -> repository permissions), or add `.github/workflows/ci.yml`
+  manually in the GitHub UI from the local file. Until then the executable
+  gate is `scripts/ci.sh` (72 tests PASS + JSON OK, 23 Dec 2026).
