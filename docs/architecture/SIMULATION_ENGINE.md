@@ -1,6 +1,8 @@
 # Simulation Engine Design
 
-Status: PROPOSED (23 Dec 2026). The engine is the product; the canvas is a view.
+Status: IMPLEMENTED in `app/simcore` (engine `simcore-0.3.0`, 23 Dec 2026;
+B1 defects D1-D7 + UDP fixed, tests/test_simcore_defects.py). The engine
+is the product; the canvas is a view.
 
 ## Principles
 
@@ -8,8 +10,9 @@ Status: PROPOSED (23 Dec 2026). The engine is the product; the canvas is a view.
   snapshot: `simulate(snapshot, request, seed) -> { outcome, events[], traces }`.
   No I/O, no wall clock, no unseeded randomness, no rendering imports.
 - **Explainable**: every event carries the rule/route/state that decided it.
-- **Snapshot-bound**: each run records project schema version, snapshot hash,
-  engine version, request, and seed. Editing the topology never mutates a
+- **Snapshot-bound**: each run records snapshot hash, engine version, and
+  request. The snapshot hash covers topology + request + engine version, so
+  a behaviour change invalidates old hashes instead of reusing them. Editing the topology never mutates a
   past run; replay re-executes or re-renders the stored events identically.
 - **Honest scope**: behaviour exists only where documented in
   `NETWORK_BEHAVIOR.md` with Microsoft Learn citations; everything else
@@ -27,13 +30,18 @@ Status: PROPOSED (23 Dec 2026). The engine is the product; the canvas is a view.
 3. **IP addressing (IPAM)** — IPv4 validation, CIDR math, subnet membership,
    allocation + conflict detection, overlap detection across VNet/on-prem.
 4. **Routing** — effective route table per subnet/NIC: system routes,
-   peering routes, gateway-propagated routes, UDRs; longest-prefix match;
-   same-prefix precedence UDR > BGP > system; next-hop resolution
-   (VirtualNetwork, VirtualAppliance, VirtualNetworkGateway, Internet, None);
-   route-selection explanation trace.
+   peering routes, gateway-propagated routes (incl. gateway transit into
+   spokes), UDRs; longest-prefix match; same-prefix precedence
+   UDR > BGP > system, with the Azure exception that BGP never overrides a
+   system/peering VirtualNetwork route; next-hop resolution
+   (VirtualNetwork, VirtualAppliance — same/peered VNet only,
+   VirtualNetworkGateway, Internet, None); route-selection explanation
+   trace.
 5. **Security policy** — NSG evaluation (five-tuple, priority, first match,
-   defaults, subnet+NIC order by direction, stateful return traffic for
-   established flows); later Azure Firewall rule collections.
+   defaults, subnet+NIC order by direction, per-VNet VirtualNetwork/Internet
+   service tags, appliance inbound+outbound evaluation for forwarded
+   traffic, stateful return traffic for established flows); later Azure
+   Firewall rule collections.
 6. **DNS** — Azure-provided vs custom servers, private DNS zone links and
    records (modelled), resolution trace; failure modes named.
 7. **Traffic** — request execution: ICMP, TCP connect, UDP probe, composed

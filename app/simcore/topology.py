@@ -13,6 +13,11 @@ azure.localNetworkGateway (config address_prefixes[]),
 hybrid.onPremisesNetwork (config address_prefixes[]).
 Connections: azure.virtualNetworkPeering, azure.vpnConnection
 (config state: connected|disconnected, bgp: bool).
+
+Peering config is two directional halves: flat keys apply to both halves
+(legacy/simple form), config.from / config.to dicts override the half for
+the VNet at that end (allow_virtual_network_access,
+allow_forwarded_traffic, allow_gateway_transit, use_remote_gateways).
 """
 from __future__ import annotations
 
@@ -178,3 +183,131 @@ def _endpoint_spaces(resource, vnet_nets):
     if parent in vnet_nets:
         nets += vnet_nets[parent]
     return nets
+
+
+def peering_half(conn, vnet_id):
+    """Effective config half of a peering for the VNet at one end, or None.
+
+    Flat config keys are the base for both halves; the config.from/to dict
+    for this VNet's end overrides them (directional Azure peering flags).
+    """
+    if conn.get("from") == vnet_id:
+        side = "from"
+    elif conn.get("to") == vnet_id:
+        side = "to"
+    else:
+        return None
+    cfg = config(conn)
+    merged = {k: v for k, v in cfg.items() if k not in ("from", "to")}
+    half = cfg.get(side)
+    if isinstance(half, dict):
+        merged.update(half)
+    return merged
+
+
+def peering_peer_id(conn, vnet_id):
+    if conn.get("from") == vnet_id:
+        return conn.get("to")
+    if conn.get("to") == vnet_id:
+        return conn.get("from")
+    return None
+
+
+def _access_allowed(half):
+    return bool((half or {}).get("allow_virtual_network_access", True))
+
+
+def vpn_connected(conn):
+    return config(conn).get("state", "connected") == "connected"
+
+
+def vpn_azure_vnet_id(by_id, conn):
+    """VNet id on the Azure side of a VPN connection, or None."""
+    for end in ("from", "to"):
+        res = by_id.get(conn.get(end))
+        if not res:
+            continue
+        if res.get("type") == "azure.virtualNetwork":
+            return res["id"]
+        if res.get("type") == "azure.vpnGateway":
+            return res.get("parent_id")
+    return None
+
+
+def vpn_remote_prefixes(by_id, conn):
+    """On-premises prefixes behind a VPN connection (LNG / on-prem network)."""
+    prefixes = []
+    for end in ("from", "to"):
+        res = by_id.get(conn.get(end))
+        if res and res.get("type") in ("azure.localNetworkGateway",
+                                       "hybrid.onPremisesNetwork"):
+            prefixes += list(config(res).get("address_prefixes") or [])
+    return prefixes
+
+
+def gateway_transits(topology, spoke_vnet_id):
+    """Usable gateway-transit paths for a spoke VNet.
+
+    A path exists when the hub half of the peering sets
+    allow_gateway_transit, the spoke half sets use_remote_gateways,
+    virtual-network access is allowed, and the hub has a connected VPN
+    connection. Returns [{hub_vnet_id, peering, vpn, prefixes, bgp}].
+    """
+    by_id = resources_by_id(topology)
+    paths = []
+    for conn in topology.get("connections", []):
+        if conn.get("type") != "azure.virtualNetworkPeering":
+            continue
+        hub_id = peering_peer_id(conn, spoke_vnet_id)
+        if hub_id is None:
+            continue
+        hub_half = peering_half(conn, hub_id) or {}
+        spoke_half = peering_half(conn, spoke_vnet_id) or {}
+        if not hub_half.get("allow_gateway_transit"):
+            continue
+        if not spoke_half.get("use_remote_gateways"):
+            continue
+        if not (_access_allowed(hub_half) and _access_allowed(spoke_half)):
+            continue
+        for vpn in topology.get("connections", []):
+            if vpn.get("type") != "azure.vpnConnection" or not vpn_connected(vpn):
+                continue
+            if vpn_azure_vnet_id(by_id, vpn) != hub_id:
+                continue
+            paths.append({"hub_vnet_id": hub_id, "peering": conn, "vpn": vpn,
+                          "prefixes": vpn_remote_prefixes(by_id, vpn),
+                          "bgp": bool(config(vpn).get("bgp"))})
+    return paths
+
+
+def virtual_network_tag_prefixes(topology, vnet_id):
+    """Prefixes in the NSG VirtualNetwork service tag *for one VNet* (D2).
+
+    Own address spaces + peered VNets' spaces + connected on-premises
+    prefixes (direct VPN, or hub VPN via gateway transit). Unpeered VNets
+    are excluded, so they do not match VirtualNetwork from here (and do
+    match the Internet tag, which is defined by exclusion).
+    """
+    by_id = resources_by_id(topology)
+    prefixes = []
+
+    def add(items):
+        for p in items or []:
+            if p not in prefixes:
+                prefixes.append(p)
+
+    vnet = by_id.get(vnet_id)
+    if vnet is not None:
+        add(vnet_spaces(vnet))
+    for conn in topology.get("connections", []):
+        if conn.get("type") == "azure.virtualNetworkPeering":
+            peer_id = peering_peer_id(conn, vnet_id)
+            peer = by_id.get(peer_id) if peer_id else None
+            if peer is not None:
+                add(vnet_spaces(peer))
+        elif conn.get("type") == "azure.vpnConnection" and vpn_connected(conn):
+            if vpn_azure_vnet_id(by_id, conn) == vnet_id:
+                add(vpn_remote_prefixes(by_id, conn))
+    for path in gateway_transits(topology, vnet_id):
+        add(path["prefixes"])
+    return prefixes

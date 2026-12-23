@@ -5,7 +5,11 @@ filtering/troubleshooting docs, checked 23 Dec 2026): five-tuple match,
 custom priority 100-4096 unique per direction, first match wins, default
 rules, inbound subnet->NIC / outbound NIC->subnet, both must allow,
 stateful return traffic. Service tags modelled: VirtualNetwork, Internet,
-AzureLoadBalancer (168.63.129.16).
+AzureLoadBalancer (168.63.129.16). The caller passes
+context["virtual_network_prefixes"] scoped to the VNet where the NSG is
+evaluated (own + peered + connected on-premises; D2) — the tag set is
+per-VNet, never global. Internet = outside that set (and not the
+AzureLoadBalancer address), so connected on-premises is not Internet.
 """
 from __future__ import annotations
 

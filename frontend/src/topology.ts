@@ -1,0 +1,210 @@
+import type { LabResource, NsgRule, ResourceKind } from './types';
+
+// Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
+// each, one NSG (no custom rules yet) associated to subnet B (sn-app) —
+// mirrors tests/test_simcore.py topo() + with_nsg() so the same server
+// behaviour is exercised end-to-end. Ping is delivered until a deny rule
+// is added to nsg-app.
+export const defaultLab: LabResource[] = [
+  { id: 'vnet-a', kind: 'vnet', name: 'vnet-a', addressSpace: '10.0.0.0/16', x: 40, y: 40 },
+  { id: 'sn-web', kind: 'subnet', name: 'sn-web', parentId: 'vnet-a', prefix: '10.0.1.0/24', x: 30, y: 60 },
+  { id: 'sn-app', kind: 'subnet', name: 'sn-app', parentId: 'vnet-a', prefix: '10.0.2.0/24', nsgId: 'nsg-app', x: 330, y: 60 },
+  { id: 'nic-a', kind: 'vm', name: 'vm-web', parentId: 'sn-web', privateIp: '10.0.1.4', x: 40, y: 70 },
+  { id: 'nic-b', kind: 'vm', name: 'vm-app', parentId: 'sn-app', privateIp: '10.0.2.4', x: 40, y: 60 },
+  { id: 'nsg-app', kind: 'nsg', name: 'nsg-app', parentId: 'sn-app', rules: [], x: 40, y: 140 },
+];
+
+const TYPE: Record<ResourceKind, string> = {
+  vnet: 'azure.virtualNetwork',
+  subnet: 'azure.subnet',
+  vm: 'azure.networkInterface',
+  nsg: 'azure.networkSecurityGroup',
+};
+const KIND: Record<string, ResourceKind> = {
+  'azure.virtualNetwork': 'vnet',
+  'azure.subnet': 'subnet',
+  'azure.networkInterface': 'vm',
+  'azure.networkSecurityGroup': 'nsg',
+};
+
+/** Convert workspace resources to the simcore topology contract.
+ *  NSG association travels as subnet/NIC config `nsg_id`; the NSG itself is
+ *  a top-level resource carrying `config.rules` (no parent_id). */
+export function toSimcoreTopology(resources: LabResource[]) {
+  return {
+    resources: resources.map((r) => ({
+      id: r.id,
+      type: TYPE[r.kind],
+      ...(r.parentId && (r.kind === 'subnet' || r.kind === 'vm')
+        ? { parent_id: r.parentId }
+        : {}),
+      config:
+        r.kind === 'vnet'
+          ? { address_spaces: [r.addressSpace ?? ''] }
+          : r.kind === 'subnet'
+            ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}) }
+            : r.kind === 'nsg'
+              ? { rules: (r.rules ?? []).map((rule) => ({ ...rule })) }
+              : { private_ip: r.privateIp ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}) },
+    })),
+    connections: [] as unknown[],
+  };
+}
+
+/** Stable fingerprint of the semantic topology (layout/name excluded).
+ *  A simulation result is STALE when the current fingerprint differs from
+ *  the one captured at run time. */
+export function topologyFingerprint(resources: LabResource[]): string {
+  return JSON.stringify(toSimcoreTopology(resources));
+}
+export function isResultStale(
+  resources: LabResource[],
+  runFingerprint: string | null,
+): boolean {
+  return runFingerprint !== null && topologyFingerprint(resources) !== runFingerprint;
+}
+
+export function nextId(kind: ResourceKind, resources: LabResource[]): string {
+  let n = resources.filter((r) => r.kind === kind).length + 1;
+  const ids = new Set(resources.map((r) => r.id));
+  while (ids.has(`${kind}-${n}`)) n += 1;
+  return `${kind}-${n}`;
+}
+
+/** Default custom rule for the "add inbound deny" action (fully editable). */
+export function defaultDenyRule(existing: NsgRule[]): NsgRule {
+  const used = new Set(
+    existing.filter((r) => r.direction === 'inbound').map((r) => r.priority),
+  );
+  let priority = 100;
+  while (used.has(priority)) priority += 10;
+  return {
+    name: 'DenyAllInbound',
+    priority,
+    direction: 'inbound',
+    access: 'Deny',
+    protocol: '*',
+    source: '*',
+    destination: '*',
+    source_port: '*',
+    destination_port: '*',
+  };
+}
+
+/** Project document contract (schema v3): simcore topology + frontend layout. */
+export function toProjectDocument(name: string, resources: LabResource[]) {
+  // Backend B2 contract: layout is {resource_id: {x, y}} (extra keys kept).
+  // Display name + NSG canvas nesting ride in the layout entry; semantics
+  // (incl. NSG rules/association) live in topology only.
+  return {
+    name,
+    schema_version: 3 as const,
+    topology: toSimcoreTopology(resources),
+    layout: Object.fromEntries(
+      resources.map((r) => [
+        r.id,
+        {
+          x: r.x, y: r.y, name: r.name,
+          ...(r.kind === 'nsg' && r.parentId ? { parentId: r.parentId } : {}),
+        },
+      ]),
+    ) as Record<string, { x: number; y: number; name: string; parentId?: string }>,
+  };
+}
+
+const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'nsg'];
+function cleanResource(raw: unknown): LabResource | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !KINDS.includes(r.kind as ResourceKind)) return null;
+  return {
+    id: r.id,
+    kind: r.kind as ResourceKind,
+    name: typeof r.name === 'string' && r.name ? r.name : r.id,
+    ...(typeof r.parentId === 'string' ? { parentId: r.parentId } : {}),
+    ...(typeof r.addressSpace === 'string' ? { addressSpace: r.addressSpace } : {}),
+    ...(typeof r.prefix === 'string' ? { prefix: r.prefix } : {}),
+    ...(typeof r.privateIp === 'string' ? { privateIp: r.privateIp } : {}),
+    ...(typeof r.nsgId === 'string' ? { nsgId: r.nsgId } : {}),
+    ...(Array.isArray(r.rules) ? { rules: r.rules as NsgRule[] } : {}),
+    x: typeof r.x === 'number' ? r.x : 40,
+    y: typeof r.y === 'number' ? r.y : 40,
+  };
+}
+
+/** Rebuild workspace resources from a bare simcore topology (import fallback
+ *  when no layout was saved). Names fall back to ids; positions are a grid. */
+export function fromSimcoreTopology(topology: unknown): LabResource[] {
+  const resources = (topology as { resources?: unknown[] })?.resources ?? [];
+  const out: LabResource[] = [];
+  const counters: Record<string, number> = {};
+  for (const raw of resources) {
+    const r = raw as Record<string, unknown>;
+    const kind = KIND[String(r.type)];
+    if (!kind || typeof r.id !== 'string') continue;
+    const cfg = (r.config ?? {}) as Record<string, unknown>;
+    const i = (counters[kind] = (counters[kind] ?? 0) + 1) - 1;
+    out.push({
+      id: r.id,
+      kind,
+      name: r.id,
+      ...(typeof r.parent_id === 'string' ? { parentId: r.parent_id } : {}),
+      ...(kind === 'vnet'
+        ? { addressSpace: String((cfg.address_spaces as string[])?.[0] ?? '') }
+        : {}),
+      ...(kind === 'subnet' ? { prefix: String(cfg.prefix ?? '') } : {}),
+      ...(kind === 'vm' ? { privateIp: String(cfg.private_ip ?? '') } : {}),
+      ...(typeof cfg.nsg_id === 'string' ? { nsgId: cfg.nsg_id } : {}),
+      ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
+      x: 40 + (i % 3) * 300,
+      y: 40 + Math.floor(i / 3) * 240,
+    });
+  }
+  // Nest each NSG visually inside the subnet that references it.
+  for (const r of out) {
+    if (r.kind === 'nsg' && !r.parentId) {
+      const owner = out.find((s) => s.kind === 'subnet' && s.nsgId === r.id);
+      if (owner) { r.parentId = owner.id; r.x = 40; r.y = 140; }
+    }
+  }
+  return out;
+}
+
+/** Parse an imported/exported project JSON document.
+ *  Accepts schema-v3 {name, topology, layout}, {layout:{resources}},
+ *  {resources:[...]}, or a bare simcore topology. Throws on anything else. */
+export function parseProjectDocument(text: string): { name: string; resources: LabResource[] } {
+  const doc = JSON.parse(text) as Record<string, unknown>;
+  const name = typeof doc.name === 'string' && doc.name ? doc.name : 'Imported lab';
+  const layout = doc.layout as
+    | { resources?: unknown[] }
+    | Record<string, { x?: number; y?: number; name?: string; parentId?: string }>
+    | undefined;
+  const rawList = (layout as { resources?: unknown[] })?.resources
+    ?? (doc.resources as unknown[] | undefined);
+  if (Array.isArray(rawList) && rawList.length && (rawList[0] as Record<string, unknown>)?.kind) {
+    const resources = rawList.map(cleanResource).filter((r): r is LabResource => !!r);
+    if (resources.length) return { name, resources };
+  }
+  if (doc.topology) {
+    const resources = fromSimcoreTopology(doc.topology);
+    // Apply B2 layout map {resource_id: {x, y, name?, parentId?}}.
+    if (layout && !Array.isArray((layout as { resources?: unknown[] }).resources)) {
+      const map = layout as Record<string, { x?: number; y?: number; name?: string; parentId?: string }>;
+      for (const r of resources) {
+        const pos = map[r.id];
+        if (!pos) continue;
+        if (typeof pos.x === 'number') r.x = pos.x;
+        if (typeof pos.y === 'number') r.y = pos.y;
+        if (pos.name) r.name = pos.name;
+        if (pos.parentId) r.parentId = pos.parentId;
+      }
+    }
+    if (resources.length) return { name, resources };
+  }
+  if (Array.isArray(doc.resources)) {
+    const resources = fromSimcoreTopology(doc);
+    if (resources.length) return { name, resources };
+  }
+  throw new Error('Unrecognised project file: expected schema_version 3 document with topology/layout.');
+}

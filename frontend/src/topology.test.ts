@@ -1,0 +1,147 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  defaultDenyRule, defaultLab, fromSimcoreTopology, isResultStale, nextId,
+  parseProjectDocument, toProjectDocument, toSimcoreTopology, topologyFingerprint,
+} from './topology';
+import { selectStale, useStore } from './store';
+
+beforeEach(() => {
+  useStore.getState().replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })));
+});
+
+describe('toSimcoreTopology', () => {
+  it('maps the default lab incl. NSG resource + subnet nsg_id association', () => {
+    const t = toSimcoreTopology(defaultLab);
+    expect(t.resources).toHaveLength(6);
+    expect(t.resources[0]).toEqual({
+      id: 'vnet-a', type: 'azure.virtualNetwork',
+      config: { address_spaces: ['10.0.0.0/16'] },
+    });
+    expect(t.resources.find((r) => r.id === 'sn-app')).toEqual({
+      id: 'sn-app', type: 'azure.subnet', parent_id: 'vnet-a',
+      config: { prefix: '10.0.2.0/24', nsg_id: 'nsg-app' },
+    });
+    // NSG is top-level (canvas nesting must not leak as parent_id), rules carried.
+    expect(t.resources.find((r) => r.id === 'nsg-app')).toEqual({
+      id: 'nsg-app', type: 'azure.networkSecurityGroup', config: { rules: [] },
+    });
+    expect(t.resources.find((r) => r.id === 'nic-a')).toEqual({
+      id: 'nic-a', type: 'azure.networkInterface', parent_id: 'sn-web',
+      config: { private_ip: '10.0.1.4' },
+    });
+  });
+
+  it('carries custom NSG rules verbatim', () => {
+    const resources = defaultLab.map((r) =>
+      r.id === 'nsg-app' ? { ...r, rules: [defaultDenyRule([])] } : r);
+    const nsg = toSimcoreTopology(resources).resources.find((r) => r.id === 'nsg-app');
+    expect(nsg?.config).toEqual({
+      rules: [{
+        name: 'DenyAllInbound', priority: 100, direction: 'inbound', access: 'Deny',
+        protocol: '*', source: '*', destination: '*', source_port: '*', destination_port: '*',
+      }],
+    });
+  });
+
+  it('defaultDenyRule bumps priority past collisions', () => {
+    expect(defaultDenyRule([defaultDenyRule([])]).priority).toBe(110);
+  });
+
+  it('nextId avoids collisions', () => {
+    expect(nextId('vm', defaultLab)).toBe('vm-3');
+    expect(nextId('nsg', defaultLab)).toBe('nsg-2');
+  });
+});
+
+describe('project document (schema v3) + import', () => {
+  it('builds {name, schema_version:3, topology, layout} and round-trips', () => {
+    const doc = toProjectDocument('Basic VNet lab', defaultLab);
+    expect(doc.schema_version).toBe(3);
+    expect(doc.topology.resources).toHaveLength(6);
+    expect(Object.keys(doc.layout)).toHaveLength(6);
+    expect(doc.layout['nsg-app']).toEqual({ x: 40, y: 140, name: 'nsg-app', parentId: 'sn-app' });
+    const back = parseProjectDocument(JSON.stringify(doc));
+    expect(back.name).toBe('Basic VNet lab');
+    expect(back.resources.find((r) => r.id === 'sn-app')?.nsgId).toBe('nsg-app');
+    expect(back.resources.find((r) => r.id === 'nsg-app')?.parentId).toBe('sn-app');
+  });
+
+  it('imports a bare simcore topology, rebuilding NSG association + nesting', () => {
+    const resources = fromSimcoreTopology(toSimcoreTopology(defaultLab));
+    expect(resources.find((r) => r.id === 'sn-app')?.nsgId).toBe('nsg-app');
+    expect(resources.find((r) => r.id === 'nsg-app')?.parentId).toBe('sn-app');
+    expect(resources.find((r) => r.id === 'nic-b')?.privateIp).toBe('10.0.2.4');
+    const parsed = parseProjectDocument(
+      JSON.stringify({ name: 'x', schema_version: 3, topology: toSimcoreTopology(defaultLab) }),
+    );
+    expect(parsed.resources).toHaveLength(6);
+  });
+
+  it('rejects unrecognised documents', () => {
+    expect(() => parseProjectDocument('{"hello":1}')).toThrow(/Unrecognised/);
+  });
+});
+
+describe('stale-result logic', () => {
+  it('topology edits stale a result; layout moves and renames do not', () => {
+    const s = useStore.getState();
+    const fp = topologyFingerprint(s.resources);
+    s.setResult({ outcome: 'delivered', explanation: 'ok', events: [] }, fp);
+    expect(selectStale(useStore.getState())).toBe(false);
+    expect(isResultStale(useStore.getState().resources, fp)).toBe(false);
+
+    useStore.getState().move('nic-a', 99, 99); // layout only
+    useStore.getState().update('nic-a', { name: 'renamed' }); // not in topology
+    expect(selectStale(useStore.getState())).toBe(false);
+
+    useStore.getState().addRule('nsg-app'); // semantic edit
+    expect(selectStale(useStore.getState())).toBe(true);
+
+    useStore.getState().resetSim();
+    expect(selectStale(useStore.getState())).toBe(false);
+  });
+});
+
+describe('simulation store', () => {
+  it('steps through server events and stops at the end', () => {
+    const s = useStore.getState();
+    s.setResult({
+      outcome: 'delivered', explanation: 'ok',
+      events: [{ kind: 'a', explanation: '1' }, { kind: 'b', explanation: '2' }],
+    });
+    expect(useStore.getState().playhead).toBe(0);
+    s.step(); s.step();
+    expect(useStore.getState().playhead).toBe(1);
+    s.resetSim();
+    expect(useStore.getState().result).toBeNull();
+  });
+
+  it('inspector edits and NSG rule edits flow into topology', () => {
+    const s = useStore.getState();
+    s.update('nic-a', { privateIp: '10.0.1.9' });
+    s.addRule('nsg-app');
+    s.updateRule('nsg-app', 0, { name: 'DenyWeb', source: '10.0.1.0/24' });
+    const t = toSimcoreTopology(useStore.getState().resources);
+    expect(t.resources.find((r) => r.id === 'nic-a')?.config)
+      .toEqual({ private_ip: '10.0.1.9' });
+    const rules = (t.resources.find((r) => r.id === 'nsg-app')?.config as { rules: { name: string }[] }).rules;
+    expect(rules[0].name).toBe('DenyWeb');
+    s.removeRule('nsg-app', 0);
+    expect(useStore.getState().resources.find((r) => r.id === 'nsg-app')?.rules).toEqual([]);
+  });
+
+  it('deleting an NSG clears subnet association; deleting a subnet cascades', () => {
+    useStore.getState().remove('nsg-app');
+    expect(useStore.getState().resources.find((r) => r.id === 'sn-app')?.nsgId).toBeUndefined();
+    useStore.getState().remove('sn-web');
+    expect(useStore.getState().resources.some((r) => r.id === 'nic-a')).toBe(false);
+  });
+
+  it('adding an NSG associates it to a subnet without one', () => {
+    useStore.getState().add('nsg');
+    const resources = useStore.getState().resources;
+    const added = resources[resources.length - 1];
+    expect(added.kind).toBe('nsg');
+    expect(resources.find((r) => r.id === 'sn-web')?.nsgId).toBe(added.id);
+  });
+});
