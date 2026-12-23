@@ -1,0 +1,256 @@
+{
+ "controlsAvailable": [
+  "waf",
+  "private_endpoint",
+  "private_dns_linked",
+  "managed_identity",
+  "ddos",
+  "backup"
+ ],
+ "debrief": {
+  "quiz": [
+   {
+    "correct": "Platform hub",
+    "options": [
+     "Every workload spoke",
+     "Platform hub",
+     "Public internet"
+    ],
+    "q": "Where do shared Firewall, gateway, Bastion, and DNS belong?"
+   },
+   {
+    "correct": "No \u2014 disable/restrict public access too",
+    "options": [
+     "Yes, automatically",
+     "No \u2014 disable/restrict public access too",
+     "Only on weekends"
+    ],
+    "q": "A Private Endpoint exists, but public network access is still enabled. Private-only?"
+   }
+  ],
+  "teachBack": "Explain platform vs workload landing zone, then why guardrails must be assigned and configured \u2014 not just drawn."
+ },
+ "decisions": [
+  {
+   "correct": "B. Impact \u2014 public data path is still open",
+   "explanation": "An Azure landing zone separates the platform foundation (management groups, Policy, identity, hub connectivity, monitoring) from workload landing zones. That structure does not make a workload private by itself: Policy only enforces the assignments/effects you configure, and a Private Endpoint does not automatically disable public network access. In this lab, toggle Private EP on to represent the completed private-only configuration (private endpoint + public access disabled/restricted + DNS), then re-run.",
+   "options": [
+    "A. Blocked \u2014 private-only data path",
+    "B. Impact \u2014 public data path is still open",
+    "C. Hub firewall makes every spoke private automatically"
+   ],
+   "outcomeOptions": {
+    "blocked": "A. Blocked \u2014 private-only data path",
+    "impact": "B. Impact \u2014 public data path is still open"
+   },
+   "prompt": "Platform hub + Policy exist. Workload SQL still allows public network access. Exfiltration path?",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone?tabs=conceptual%2Chubspoke"
+  }
+ ],
+ "facts": [
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "An Azure landing zone has a platform landing zone (centralized governance, security, and shared resources) and workload landing zones where workload teams deploy within platform guardrails.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone?tabs=conceptual%2Chubspoke",
+   "status": "PASS"
+  },
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "In hub-and-spoke, the hub hosts shared services such as firewall, gateway, and Bastion; spokes peer to the hub and host workloads; VNet peering is non-transitive without routing or direct peering.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/networking/design-guide/hub-spoke?pivots=lift-shift",
+   "status": "PASS"
+  },
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "Creating a private endpoint does not automatically restrict public network access; public access must be disabled or restricted separately for private-only access.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/healthcare-apis/deidentification/configure-private-endpoints",
+   "status": "PASS"
+  },
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "Exact management-group hierarchy, subscription count, IP ranges, and Policy assignments for Alex's environment are not modelled here.",
+   "sourceUrl": "",
+   "status": "MISSING"
+  }
+ ],
+ "id": "azure-landing-zone",
+ "initialState": {
+  "controls": {
+   "backup": true,
+   "ddos": false,
+   "managed_identity": true,
+   "private_dns_linked": true,
+   "private_endpoint": false,
+   "waf": true
+  },
+  "edges": [
+   {
+    "from": "vpn",
+    "kind": "hybrid-identity",
+    "to": "entra"
+   },
+   {
+    "from": "entra",
+    "kind": "identity",
+    "to": "policy"
+   },
+   {
+    "from": "policy",
+    "kind": "guardrail",
+    "to": "defender"
+   },
+   {
+    "from": "defender",
+    "kind": "security",
+    "to": "monitor"
+   },
+   {
+    "from": "vpn",
+    "kind": "hybrid",
+    "to": "firewall"
+   },
+   {
+    "from": "firewall",
+    "kind": "inspect",
+    "to": "hub-vnet"
+   },
+   {
+    "from": "hub-vnet",
+    "kind": "admin",
+    "to": "bastion"
+   },
+   {
+    "from": "hub-vnet",
+    "kind": "peering",
+    "to": "spoke-vnet"
+   },
+   {
+    "from": "spoke-vnet",
+    "kind": "dns",
+    "to": "dns"
+   },
+   {
+    "from": "spoke-vnet",
+    "kind": "workload",
+    "to": "appgw"
+   },
+   {
+    "from": "appgw",
+    "kind": "traffic",
+    "to": "app"
+   },
+   {
+    "from": "app",
+    "kind": "private",
+    "to": "private-link"
+   },
+   {
+    "from": "private-link",
+    "kind": "data",
+    "to": "sql"
+   },
+   {
+    "from": "monitor",
+    "kind": "telemetry",
+    "to": "app"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "entra",
+    "service": "ms-entra-id",
+    "tier": "security",
+    "zone": "global"
+   },
+   {
+    "id": "policy",
+    "service": "policy",
+    "tier": "ops",
+    "zone": "global"
+   },
+   {
+    "id": "defender",
+    "service": "ms-defender-for-cloud",
+    "tier": "security",
+    "zone": "global"
+   },
+   {
+    "id": "hub-vnet",
+    "service": "virtual-network",
+    "tier": "network",
+    "zone": "az1"
+   },
+   {
+    "id": "vpn",
+    "service": "vpn-gateway",
+    "tier": "entry",
+    "zone": "az1"
+   },
+   {
+    "id": "firewall",
+    "service": "firewall",
+    "tier": "security",
+    "zone": "az1"
+   },
+   {
+    "id": "bastion",
+    "service": "bastion",
+    "tier": "security",
+    "zone": "az1"
+   },
+   {
+    "id": "spoke-vnet",
+    "service": "virtual-network",
+    "tier": "network",
+    "zone": "az2"
+   },
+   {
+    "id": "dns",
+    "service": "dns-private-resolver",
+    "tier": "network",
+    "zone": "az3"
+   },
+   {
+    "id": "appgw",
+    "service": "application-gateway-v2",
+    "tier": "entry",
+    "zone": "az2"
+   },
+   {
+    "id": "app",
+    "service": "app-service",
+    "tier": "compute",
+    "zone": "az2"
+   },
+   {
+    "id": "private-link",
+    "service": "private-link-service",
+    "tier": "network",
+    "zone": "az3"
+   },
+   {
+    "id": "sql",
+    "service": "sql-database",
+    "tier": "data",
+    "zone": "az3"
+   },
+   {
+    "id": "monitor",
+    "service": "monitor-logs",
+    "tier": "ops",
+    "zone": "az1"
+   }
+  ]
+ },
+ "injects": [
+  {
+   "attack": "exfil",
+   "kind": "attack"
+  }
+ ],
+ "objective": "Landing zone hub + spoke guardrails",
+ "question": "Does a landing zone make workload data private automatically?",
+ "seed": 42,
+ "title": "Azure Landing Zone",
+ "weakArea": "Platform vs workload landing zone; Policy effect + private-only data access"
+}

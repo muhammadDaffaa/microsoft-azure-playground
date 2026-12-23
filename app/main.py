@@ -1,0 +1,758 @@
+"""Azure Playground — FastAPI + SQLite.
+Public VM deployment (anonymous sessions, no login) or private LAN/Tailscale,
+selected by PUBLIC_SESSIONS; see README "Deployment truth".
+No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
+Blast radius: writes only its own SQLite DB (designs) under DATA_DIR.
+MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
+"""
+import hashlib, json, os, re, secrets, sqlite3, time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from app.mcp_api import (ControlsInput, NodeInput, build_mcp_server,
+                         public_scenario, streamable_http_app)
+from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scenario
+from app.regions import REGIONS, communication, region_availability
+from app.pricing import estimate as cost_estimate
+from app.registry import build_registry
+from app.simcore import (dns_lookup as _dns_lookup,
+                         effective_routes_view as _effective_routes_view,
+                         http_test as _http_test, nsg_trace as _nsg_trace,
+                         ping as _ping, tcp_test as _tcp_test,
+                         traceroute as _traceroute, validate_topology as _validate_topology)
+from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
+                                 config_findings, schemas_payload)
+
+BASE = Path(__file__).parent
+DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
+DB = DATA / "playground.db"
+CATALOG = json.loads((BASE / "catalog.json").read_text())
+BY_ID = {s["id"]: s for s in CATALOG}
+PRESETS = [
+ {"id":"web-3tier","name":"Web app 3-tier","nodes":[
+   {"service":"front-door","az":0},{"service":"application-gateway-v2","az":1},
+   {"service":"app-service","az":1},{"service":"app-service","az":2},
+   {"service":"sql-database","az":2},{"service":"key-vault","az":3}]},
+ {"id":"hub-spoke","name":"Hub-spoke hybrid","nodes":[
+   {"service":"vpn-gateway","az":1},{"service":"firewall","az":1},{"service":"firewall","az":2},
+   {"service":"bastion","az":1},{"service":"virtual-network","az":2},
+   {"service":"virtual-machines","az":2},{"service":"virtual-machines","az":3},
+   {"service":"dns-private-resolver","az":3}]},
+ {"id":"landing-zone","name":"Azure Landing Zone (hub + spoke)","nodes":[
+   {"service":"ms-entra-id","az":0},{"service":"policy","az":0},
+   {"service":"ms-defender-for-cloud","az":0},
+   {"service":"virtual-network","az":1},{"service":"vpn-gateway","az":1},
+   {"service":"firewall","az":1},{"service":"bastion","az":1},
+   {"service":"virtual-network","az":2},
+   {"service":"application-gateway-v2","az":2},{"service":"app-service","az":2},
+   {"service":"dns-private-resolver","az":3},{"service":"private-link-service","az":3},
+   {"service":"sql-database","az":3},{"service":"monitor-logs","az":1}]},
+ {"id":"multi-region","name":"Multi-region active-active","nodes":[
+   {"service":"front-door","az":0},{"service":"virtual-network","az":1},
+   {"service":"application-gateway-v2","az":1},{"service":"app-service","az":1},
+   {"service":"virtual-network","az":2},{"service":"app-service","az":2},
+   {"service":"sql-database","az":2},{"service":"virtual-wan","az":3}]},
+ {"id":"private-api","name":"Private API + data","nodes":[
+   {"service":"api-management","az":1},{"service":"container-apps","az":1},
+   {"service":"container-apps","az":2},{"service":"service-bus","az":3},
+   {"service":"cosmos-db","az":3},{"service":"private-link-service","az":2},
+   {"service":"key-vault","az":3},{"service":"monitor-logs","az":3}]},
+]
+SCENARIOS = {}
+for _p in sorted((BASE / "scenarios").glob("*.json")):
+    _s = json.loads(_p.read_text())
+    _errs = validate_scenario(_s, BY_ID)
+    if _errs:
+        raise RuntimeError(f"invalid scenario {_p.name}: {_errs}")
+    SCENARIOS[_s["id"]] = _s
+
+def validate_design(nodes, controls):
+    """Rule checks over playable metadata only. Shared by REST + MCP."""
+    findings, tiers = [], {}
+    controls = controls or {}
+    for n in nodes:
+        svc = BY_ID.get(n.get("service"))
+        if not svc:
+            findings.append({"severity":"warn","msg":f"Unknown service {n.get('service')} — MISSING in catalog"})
+            continue
+        tiers.setdefault(svc["role"], []).append((svc, n.get("az", 0)))
+    for role in ("entry","compute","data"):
+        if role not in tiers: findings.append({"severity":"warn","msg":f"No {role} tier in design"})
+    for role, items in tiers.items():
+        azs = {az for _, az in items if az in (1,2,3)}
+        zonal_only = all(svc["az_model"] == "zonal" for svc, _ in items)
+        if len(azs) == 1 and zonal_only:
+            findings.append({"severity":"high","msg":f"{role} tier zonal in single AZ {list(azs)[0]} — AZ failure = tier down",
+                             "source":"https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support"})
+    if "data" in tiers and not controls.get("private_endpoint"):
+        findings.append({"severity":"warn","msg":"Data tier without Private Endpoint control — check public network access"})
+    if "compute" in tiers and not controls.get("managed_identity"):
+        findings.append({"severity":"warn","msg":"Compute without Managed Identity control — secrets likely in config"})
+    if "entry" in tiers and not controls.get("waf"):
+        findings.append({"severity":"info","msg":"Entry tier without Azure WAF (AWAF) — set AWAF Prevention in ① Setup"})
+    findings += config_findings(nodes, BY_ID)
+    if "ops" not in tiers:
+        findings.append({"severity":"info","msg":"No ops/monitoring tier (Monitor/Network Watcher)"})
+    return {"findings": findings, "checked_at": "2026-12-22"}
+
+mcp_server = build_mcp_server(catalog=CATALOG, by_id=BY_ID, presets=PRESETS,
+                              scenarios=SCENARIOS, validate_fn=validate_design)
+mcp_app = streamable_http_app(mcp_server)
+
+@asynccontextmanager
+async def lifespan(app):
+    # Mounted MCP app lifespan never runs by itself; host app owns it.
+    async with mcp_server.session_manager.run():
+        yield
+
+app = FastAPI(
+    title="Azure Playground", version="0.3.0", lifespan=lifespan,
+    description="Docs-validated Azure catalog + deterministic architecture simulator. "
+                "REST under /api, MCP (Streamable HTTP, read/simulate only) at /mcp. "
+                "Educational model; no real Azure resources.")
+
+# Public deployment (Alex, 23 Dec 2026): no login. Each visitor gets
+# an anonymous session cookie; projects/designs/runs are scoped to
+# that session (owner = SHA-256 of the cookie token, raw token never
+# stored), so concurrent users cannot see or overwrite each other.
+# Enable with PUBLIC_SESSIONS=1 (VM compose). Private Pi deployment
+# (flag off) keeps one shared workspace, including pre-existing rows.
+def _public_sessions() -> bool:
+    return (os.environ.get("PUBLIC_SESSIONS") == "1"
+            or os.environ.get("PUBLIC_READONLY") == "1")
+SESSION_COOKIE = "pg_session"
+MAX_PER_SESSION = 50
+
+def _owner(request: Request) -> str:
+    if not _public_sessions():
+        return "private"
+    return getattr(request.state, "owner", "anonymous")
+
+def _owner_where(request: Request):
+    """(sql_fragment, params) scoping a query to the caller."""
+    if _public_sessions():
+        return "owner=?", (_owner(request),)
+    return "(owner='private' OR owner IS NULL)", ()
+
+# --- Public-deployment guards (M0.5): payload bound + rate limiting. -------
+# Limits (per client IP + session cookie, sliding 60 s window):
+#   writes (POST/PUT/DELETE /api/*)  RATE_LIMIT_WRITE_PER_MIN   default 300
+#   simulate/cost/scenario-run       RATE_LIMIT_SIMULATE_PER_MIN default 120
+# Request bodies over MAX_BODY_BYTES (default 512 KiB) -> 413.
+# In-memory per process: correct for the single-container deployment;
+# a multi-replica deployment must move this to the edge (documented limit).
+import collections as _collections
+_rate_buckets = _collections.defaultdict(_collections.deque)
+
+def _rate_limit(request: Request):
+    path, method = request.url.path, request.method
+    if not path.startswith("/api/"):
+        return None
+    if path in ("/api/simulate", "/api/cost") or path.startswith("/api/diagnostics/") or path.endswith("/run"):
+        return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
+    if method in ("POST", "PUT", "DELETE"):
+        return "write", int(os.environ.get("RATE_LIMIT_WRITE_PER_MIN", "300"))
+    return None
+
+@app.middleware("http")
+async def guards(request: Request, call_next):
+    max_body = int(os.environ.get("MAX_BODY_BYTES", str(512 * 1024)))
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > max_body:
+        return JSONResponse({"detail": f"request body over {max_body} bytes"},
+                            status_code=413)
+    limit = _rate_limit(request)
+    if limit:
+        bucket, per_min = limit
+        client = request.client.host if request.client else "unknown"
+        session = request.cookies.get(SESSION_COOKIE, "anon")
+        key = (bucket, client, hashlib.sha256(session.encode()).hexdigest()[:16])
+        now = time.time()
+        window = _rate_buckets[key]
+        while window and window[0] <= now - 60:
+            window.popleft()
+        if len(window) >= per_min:
+            return JSONResponse(
+                {"detail": f"rate limit: {per_min} {bucket} requests/minute"},
+                status_code=429, headers={"Retry-After": "60"})
+        window.append(now)
+    return await call_next(request)
+
+@app.middleware("http")
+async def anonymous_session(request: Request, call_next):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    fresh = not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", token or "")
+    if fresh:
+        token = secrets.token_urlsafe(32)
+    request.state.owner = hashlib.sha256(token.encode()).hexdigest()
+    response = await call_next(request)
+    if fresh and _public_sessions():
+        https = (request.headers.get("x-forwarded-proto") == "https"
+                 or request.url.scheme == "https")
+        response.set_cookie(SESSION_COOKIE, token, max_age=180*24*3600,
+                            path="/", httponly=True, samesite="lax",
+                            secure=https)
+    return response
+
+def db():
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE IF NOT EXISTS designs(id INTEGER PRIMARY KEY,name TEXT,graph_json TEXT,created_at REAL,updated_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,project_json TEXT,created_at REAL,updated_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS scenario_runs(id INTEGER PRIMARY KEY,scenario_id TEXT,prediction TEXT,correct INTEGER,outcome_key TEXT,weak_area TEXT,log_json TEXT,created_at REAL)")
+    for table in ("designs", "projects", "scenario_runs"):
+        cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        if "owner" not in cols:  # anonymous-session isolation migration
+            c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+    return c
+
+def _check_cap(c, table, request):
+    where, params = _owner_where(request)
+    n = c.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", params).fetchone()[0]
+    if n >= MAX_PER_SESSION:
+        raise HTTPException(409, f"Limit {MAX_PER_SESSION} saved items per "
+                                 "browser session; delete one first")
+
+@app.get("/health")
+def health():
+    return {"status":"ok","catalog":len(CATALOG),
+            "playable":sum(1 for s in CATALOG if s["depth"]=="playable"),
+            "scenarios":len(SCENARIOS),"regions":len(REGIONS),"engine":"dynamic-v2",
+            "config_schemas":len(CONFIG_SCHEMAS),
+            "mcp":{"endpoint":"/mcp","transport":"streamable-http",
+                   "tools":14,"mode":"read-simulate-only"},
+            "checked_at":"2026-12-22"}
+
+@app.get("/api/catalog")
+def catalog(q: str = "", depth: str = "", category: str = ""):
+    rows = CATALOG
+    if q: rows = [s for s in rows if q.lower() in (s["name"]+" "+s["category"]+" "+s["az700_domain"]).lower()]
+    if depth: rows = [s for s in rows if s["depth"] == depth]
+    if category: rows = [s for s in rows if s["category"] == category]
+    return {"count": len(rows), "services": rows}
+
+@app.get("/api/catalog/{sid}")
+def service(sid: str):
+    if sid not in BY_ID: raise HTTPException(404, "service not in catalog (MISSING)")
+    return BY_ID[sid]
+
+@app.get("/api/registry")
+def registry():
+    """Resource type registry: capabilities/ports/schemas at honest status."""
+    return build_registry(CATALOG, CONFIG_SCHEMAS)
+
+@app.get("/api/config-schemas")
+def config_schemas():
+    """Per-resource settings (network/App Service/data/...) for the inspector."""
+    return schemas_payload(CATALOG)
+
+@app.get("/api/presets")
+def presets(): return {"presets": PRESETS}
+
+@app.get("/api/regions")
+def regions(): return {"count": len(REGIONS), "regions": REGIONS,
+                       "checked_at": "2026-12-22"}
+
+@app.get("/api/regions/{rid}/availability")
+def availability(rid: str):
+    r = region_availability(rid, CATALOG)
+    if not r: raise HTTPException(404, "region not in snapshot (MISSING)")
+    return r
+
+@app.get("/api/regions/{a}/communication/{b}")
+def region_communication(a: str, b: str):
+    r = communication(a, b)
+    if not r: raise HTTPException(404, "region not in snapshot (MISSING)")
+    return r
+
+class Design(BaseModel):
+    name: str; graph: dict
+
+@app.post("/api/designs")
+def save_design(d: Design, request: Request):
+    now = time.time()
+    with db() as c:
+        _check_cap(c, "designs", request)
+        cur = c.execute("INSERT INTO designs(name,graph_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (d.name[:120], json.dumps(d.graph), now, now, _owner(request)))
+        return {"id": cur.lastrowid, "name": d.name}
+
+@app.get("/api/designs")
+def list_designs(request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        return {"designs":[dict(r) for r in c.execute(
+            f"SELECT id,name,created_at,updated_at FROM designs WHERE {where} ORDER BY id DESC LIMIT 100", params)]}
+
+@app.get("/api/designs/{did}")
+def get_design(did: int, request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        r = c.execute(f"SELECT * FROM designs WHERE id=? AND {where}", (did, *params)).fetchone()
+    if not r: raise HTTPException(404, "design not found")
+    d = dict(r); d.pop("owner", None); d["graph"] = json.loads(d.pop("graph_json")); return d
+
+# --- User simulation projects: design + edges + controls + regions + sim setup.
+# Stored only in this app's SQLite. Nodes must be playable catalog services so a
+# saved project always simulates; catalog-only behaviour stays MISSING.
+REGION_IDS = {r["id"] for r in REGIONS}
+# Real-world hierarchy: Management Group -> Subscription -> Resource Group ->
+# resource. Educational model only; names/IDs are the user's, never real Azure.
+DEFAULT_HIERARCHY = {
+ "management_groups":[
+  {"id":"mg-root","name":"Tenant Root Group","parent_id":None},
+  {"id":"mg-platform","name":"Platform","parent_id":"mg-root"},
+  {"id":"mg-landing-zones","name":"Landing Zones","parent_id":"mg-root"}],
+ "subscriptions":[
+  {"id":"sub-platform","name":"Platform","management_group_id":"mg-platform"},
+  {"id":"sub-production","name":"Production","management_group_id":"mg-landing-zones"}],
+ "resource_groups":[
+  {"id":"rg-hub-network","name":"rg-hub-network","subscription_id":"sub-platform","region_id":"indonesiacentral"},
+  {"id":"rg-app-prod","name":"rg-app-prod","subscription_id":"sub-production","region_id":"indonesiacentral"},
+  {"id":"rg-data-prod","name":"rg-data-prod","subscription_id":"sub-production","region_id":"indonesiacentral"}]}
+ROLE_RG = {"entry":"rg-hub-network","network":"rg-hub-network","security":"rg-hub-network",
+           "ops":"rg-hub-network","compute":"rg-app-prod","messaging":"rg-app-prod",
+           "data":"rg-data-prod","catalog":"rg-app-prod"}
+
+def clean_hierarchy(h, default_region: str = "indonesiacentral") -> dict:
+    h = DEFAULT_HIERARCHY if h is None else h
+    if not isinstance(h, dict): raise HTTPException(422, "hierarchy must be an object")
+    def rows(key, limit):
+        out, ids = [], set()
+        for r in h.get(key) or []:
+            if not isinstance(r, dict): raise HTTPException(422, f"{key} entries must be objects")
+            rid, name = str(r.get("id") or "").strip(), str(r.get("name") or "").strip()
+            if not rid or len(rid) > 64 or not name or len(name) > 90:
+                raise HTTPException(422, f"{key} needs id (<=64) and name (<=90)")
+            if rid in ids: raise HTTPException(422, f"duplicate {key} id {rid}")
+            ids.add(rid); out.append((rid, name, r))
+        if len(out) > limit: raise HTTPException(422, f"too many {key} (max {limit})")
+        return out, ids
+    mg_rows, mg_ids = rows("management_groups", 20)
+    mgs = []
+    for rid, name, r in mg_rows:
+        parent = r.get("parent_id") or None
+        if parent is not None and str(parent) not in mg_ids:
+            raise HTTPException(422, f"management group {rid} parent MISSING")
+        mgs.append({"id": rid, "name": name, "parent_id": str(parent) if parent else None})
+    parent_of = {m["id"]: m["parent_id"] for m in mgs}
+    for m in mgs:  # cycle check
+        seen, cur = set(), m["id"]
+        while cur:
+            if cur in seen: raise HTTPException(422, "management group cycle")
+            seen.add(cur); cur = parent_of.get(cur)
+    sub_rows, _ = rows("subscriptions", 20)
+    subs = []
+    for rid, name, r in sub_rows:
+        if str(r.get("management_group_id") or "") not in mg_ids:
+            raise HTTPException(422, f"subscription {rid} management group MISSING")
+        subs.append({"id": rid, "name": name,
+                     "management_group_id": str(r["management_group_id"])})
+    rg_rows, _ = rows("resource_groups", 50)
+    sub_ids = {s["id"] for s in subs}; rgs = []
+    for rid, name, r in rg_rows:
+        if str(r.get("subscription_id") or "") not in sub_ids:
+            raise HTTPException(422, f"resource group {rid} subscription MISSING")
+        region = str(r.get("region_id") or default_region)
+        if region not in REGION_IDS:
+            raise HTTPException(422, f"resource group {rid} region MISSING in snapshot")
+        rgs.append({"id": rid, "name": name, "subscription_id": str(r["subscription_id"]),
+                    "region_id": region})
+    if not rgs: raise HTTPException(422, "hierarchy needs at least one resource group")
+    return {"management_groups": mgs, "subscriptions": subs, "resource_groups": rgs}
+
+AWAF_MODES = ("Prevention", "Detection", "Off")
+
+def default_setup(hierarchy: dict, controls: dict | None = None) -> dict:
+    """Landing Zone setup target: MG -> Subscription -> RG (+ AWAF mode).
+
+    Prefers the workload chain (rg-app-prod) so new resources land in the
+    landing-zone RG by default; falls back to the first RG chain.
+    """
+    rgs = hierarchy["resource_groups"]
+    rg = next((r for r in rgs if r["id"] == "rg-app-prod"), rgs[0])
+    sub = next(x for x in hierarchy["subscriptions"] if x["id"] == rg["subscription_id"])
+    return {"management_group_id": sub["management_group_id"],
+            "subscription_id": sub["id"], "resource_group_id": rg["id"],
+            "awaf_mode": "Prevention" if (controls or {}).get("waf", True) else "Off"}
+
+def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
+    """Validate the ① Setup target chain; broken chain = 422, never guessed."""
+    if setup is None:
+        return default_setup(hierarchy, controls)
+    if not isinstance(setup, dict):
+        raise HTTPException(422, "setup must be an object")
+    mg_id = str(setup.get("management_group_id") or "")
+    sub_id = str(setup.get("subscription_id") or "")
+    rg_id = str(setup.get("resource_group_id") or "")
+    awaf = str(setup.get("awaf_mode") or "Prevention")
+    if awaf not in AWAF_MODES:
+        raise HTTPException(422, f"awaf_mode must be one of {AWAF_MODES}")
+    sub = next((x for x in hierarchy["subscriptions"] if x["id"] == sub_id), None)
+    rg = next((x for x in hierarchy["resource_groups"] if x["id"] == rg_id), None)
+    if mg_id not in {m["id"] for m in hierarchy["management_groups"]}:
+        raise HTTPException(422, "setup management group MISSING in hierarchy")
+    if sub is None or sub["management_group_id"] != mg_id:
+        raise HTTPException(422, "setup subscription is not under the setup management group")
+    if rg is None or rg["subscription_id"] != sub_id:
+        raise HTTPException(422, "setup resource group is not under the setup subscription")
+    return {"management_group_id": mg_id, "subscription_id": sub_id,
+            "resource_group_id": rg_id, "awaf_mode": awaf}
+
+PROJECT_SCHEMA_VERSION = 2  # v1/absent = legacy node/edge document
+
+class Project(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    schema_version: int | None = None
+    nodes: list[dict] = Field(default_factory=list, max_length=100)
+    edges: list[list] = Field(default_factory=list, max_length=400)
+    connections: list[dict] = Field(default_factory=list, max_length=400)
+    controls: dict = {}
+    region_a: str = "indonesiacentral"; region_b: str = "southeastasia"
+    down_zones: list[int] = Field(default_factory=list, max_length=3)
+    attack: str | None = None
+    hierarchy: dict | None = None
+    setup: dict | None = None
+
+def clean_project(p: Project) -> dict:
+    if p.schema_version is not None and not 1 <= p.schema_version <= PROJECT_SCHEMA_VERSION:
+        raise HTTPException(422, f"unsupported project schema_version "
+                                 f"{p.schema_version} (supported: 1-{PROJECT_SCHEMA_VERSION})")
+    if p.region_a not in REGION_IDS or p.region_b not in REGION_IDS:
+        raise HTTPException(422, "unknown region (MISSING in snapshot)")
+    if p.attack is not None and p.attack not in ATTACKS:
+        raise HTTPException(422, "unknown attack")
+    hierarchy = clean_hierarchy(p.hierarchy, p.region_a)
+    rg_ids = {r["id"] for r in hierarchy["resource_groups"]}
+    nodes, ids = [], set()
+    for i, n in enumerate(p.nodes):
+        svc = BY_ID.get(n.get("service"))
+        if not svc: raise HTTPException(422, f"unknown service {n.get('service')}")
+        if svc["depth"] != "playable":
+            raise HTTPException(422, f"{svc['name']} is catalog-only — behaviour MISSING, cannot simulate")
+        az = n.get("az", 1)
+        if az not in (0, 1, 2, 3): raise HTTPException(422, "az must be 0-3")
+        nid = str(n.get("id") or f"n{i+1}")
+        if nid in ids: raise HTTPException(422, f"duplicate node id {nid}")
+        ids.add(nid)
+        rname = str(n.get("name") or svc["name"]).strip()
+        if not rname or len(rname) > 80:
+            raise HTTPException(422, "resource name must be 1-80 chars")
+        rg = str(n.get("resource_group_id") or ROLE_RG.get(svc["role"], ""))
+        if rg not in rg_ids: rg = hierarchy["resource_groups"][0]["id"]
+        if n.get("resource_group_id") and str(n["resource_group_id"]) not in rg_ids:
+            raise HTTPException(422, f"resource group {n['resource_group_id']} MISSING in hierarchy")
+        try:
+            cfg = clean_config(svc["id"], n.get("config") or {})
+        except ValueError as e:
+            raise HTTPException(422, f"{svc['name']} config: {e}")
+        node = {"id": nid, "service": svc["id"], "az": az,
+                "name": rname, "resource_group_id": rg, "config": cfg,
+                "down": bool(n.get("down"))}
+        for k in ("x", "y"):
+            if isinstance(n.get(k), (int, float)): node[k] = max(0.0, min(100.0, float(n[k])))
+        nodes.append(node)
+    edges = []
+    for e in p.edges:
+        if len(e) != 2 or str(e[0]) not in ids or str(e[1]) not in ids or str(e[0]) == str(e[1]):
+            raise HTTPException(422, "edge must connect two project nodes")
+        edges.append([str(e[0]), str(e[1])])
+    # Typed connections (schema v2). Legacy edges upgrade to visual links:
+    # explicitly non-semantic, never reinterpreted as connectivity.
+    connections, findings = [], []
+    for i, c in enumerate(p.connections):
+        if not isinstance(c, dict) or c.get("kind") not in (
+                "containment", "association", "connectivity", "visual"):
+            raise HTTPException(422, "connection kind must be containment|"
+                                     "association|connectivity|visual")
+        for end in ("from", "to"):
+            ref = (c.get(end) or {}).get("resource") if isinstance(c.get(end), dict) \
+                else c.get(end)
+            if str(ref) not in ids:
+                raise HTTPException(422, f"connection {end} resource {ref!r} "
+                                         "MISSING in project nodes")
+        connections.append({"id": str(c.get("id") or f"conn-{i+1}"),
+                            "kind": c["kind"], "type": str(c.get("type") or "visual-link"),
+                            "from": c["from"], "to": c["to"],
+                            "config": c.get("config") or {}})
+    if edges and not connections:
+        connections = [{"id": f"legacy-{i+1}", "kind": "visual",
+                        "type": "visual-link",
+                        "from": {"resource": a}, "to": {"resource": b}, "config": {}}
+                       for i, (a, b) in enumerate(edges)]
+        findings.append({"severity": "info", "code": "legacy-edges-visual",
+                         "msg": "legacy link(s) upgraded to visual connections — "
+                                "no network semantics; re-wire as typed "
+                                "connections to simulate"})
+    controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
+    setup = clean_setup(p.setup, hierarchy, controls)
+    controls["waf"] = setup["awaf_mode"] == "Prevention"  # AWAF setup is authoritative
+    return {"name": p.name.strip(), "schema_version": PROJECT_SCHEMA_VERSION,
+            "nodes": nodes, "edges": edges, "connections": connections,
+            "findings": findings,
+            "controls": controls, "setup": setup,
+            "region_a": p.region_a, "region_b": p.region_b,
+            "down_zones": sorted({z for z in p.down_zones if z in (1, 2, 3)}),
+            "attack": p.attack, "hierarchy": hierarchy}
+
+@app.post("/api/projects", status_code=201)
+def create_project(p: Project, request: Request):
+    proj, now = clean_project(p), time.time()
+    with db() as c:
+        _check_cap(c, "projects", request)
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now, _owner(request)))
+        return {"id": cur.lastrowid, **proj}
+
+@app.get("/api/projects")
+def list_projects(request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        return {"projects": [dict(r) for r in c.execute(
+            f"SELECT id,name,created_at,updated_at FROM projects WHERE {where} ORDER BY updated_at DESC LIMIT 100", params)]}
+
+@app.get("/api/projects/{pid}")
+def get_project(pid: int, request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        r = c.execute(f"SELECT * FROM projects WHERE id=? AND {where}", (pid, *params)).fetchone()
+    if not r: raise HTTPException(404, "project not found")
+    proj = json.loads(r["project_json"])
+    proj.setdefault("hierarchy", DEFAULT_HIERARCHY)  # pre-hierarchy projects
+    for rg in proj["hierarchy"].get("resource_groups", []):  # pre-RG-region projects
+        rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
+    if "setup" not in proj:  # pre-setup projects
+        proj["setup"] = default_setup(proj["hierarchy"], proj.get("controls"))
+    if proj.get("schema_version") != PROJECT_SCHEMA_VERSION:
+        # Legacy document: upgrade in the response (stored copy upgrades on
+        # next save). Edges become visual links with a finding.
+        proj["connections"] = proj.get("connections") or [
+            {"id": f"legacy-{i+1}", "kind": "visual", "type": "visual-link",
+             "from": {"resource": a}, "to": {"resource": b}, "config": {}}
+            for i, (a, b) in enumerate(proj.get("edges") or [])]
+        proj.setdefault("findings", []).append(
+            {"severity": "info", "code": "legacy-edges-visual",
+             "msg": "legacy project upgraded to schema v2 on read; links are "
+                    "visual only, no network semantics"})
+        proj["schema_version"] = PROJECT_SCHEMA_VERSION
+    return {"id": r["id"], **proj,
+            "created_at": r["created_at"], "updated_at": r["updated_at"]}
+
+@app.put("/api/projects/{pid}")
+def update_project(pid: int, p: Project, request: Request):
+    proj = clean_project(p)
+    where, params = _owner_where(request)
+    with db() as c:
+        cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
+                        (proj["name"], json.dumps(proj), time.time(), pid, *params))
+        if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"id": pid, **proj}
+
+@app.post("/api/projects/{pid}/duplicate", status_code=201)
+def duplicate_project(pid: int, request: Request):
+    src = get_project(pid, request); now = time.time()
+    proj = {k: src[k] for k in ("schema_version","nodes","edges","connections",
+            "findings","controls","region_a","region_b","down_zones","attack",
+            "hierarchy","setup") if k in src}
+    proj["name"] = (src["name"] + " copy")[:120]
+    with db() as c:
+        _check_cap(c, "projects", request)
+        cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+                        (proj["name"], json.dumps(proj), now, now, _owner(request)))
+        return {"id": cur.lastrowid, **proj}
+
+@app.delete("/api/projects/{pid}")
+def delete_project(pid: int, request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        cur = c.execute(f"DELETE FROM projects WHERE id=? AND {where}", (pid, *params))
+        if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"deleted": pid}
+
+class Graph(BaseModel):
+    nodes: list[NodeInput] = Field(max_length=100)
+    controls: ControlsInput = ControlsInput()
+
+@app.post("/api/validate")
+def validate(g: Graph):
+    """Rule checks over playable metadata only. Findings cite the catalog source."""
+    return validate_design([n.model_dump(exclude_none=True) for n in g.nodes],
+                           g.controls.model_dump())
+
+@app.get("/api/components")
+def components():
+    """Prototype component map — what each dynamic piece does."""
+    return {"components":[
+        {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable; catalog-only behaviour MISSING"},
+        {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
+        {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
+        {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},
+        {"id":"controls","name":"Control toggles","role":"Azure WAF (AWAF), Private Endpoint, Private DNS link, Managed Identity, DDoS, Backup — re-run flips outcome"},
+        {"id":"landing-zone-setup","name":"① Landing Zone setup","role":"Setup first: Management Group -> Subscription -> Resource Group -> Region + Azure WAF (AWAF) mode; new resources land in the setup RG, AWAF applies to Front Door/App Gateway"},
+        {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
+        {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},
+        {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; anonymous-session scoped on the public VM, no Azure credentials"},
+        {"id":"world","name":"World regions","role":"60 public regions, availability category model, multi-region communication paths"},
+        {"id":"mcp","name":"MCP server (/mcp)","role":"Streamable HTTP tools/resources/prompts for agents; read/simulate only, Host/Origin allowlist"},
+        {"id":"resource-config","name":"Per-resource config","role":"Inspector settings per node (VNet CIDR, App Service plan/network/identity, WAF mode, data public access...); config overrides global controls in simulation"},
+    ],"controls":CONTROLS,"attacks":{k:v["label"] for k,v in ATTACKS.items()}}
+
+@app.get("/api/scenarios")
+def scenarios():
+    return {"scenarios":[{"id":s["id"],"title":s["title"],"question":s["question"],
+                           "objective":s["objective"],"weak_area":s.get("weakArea")}
+                          for s in SCENARIOS.values()]}
+
+@app.get("/api/scenarios/{sid}")
+def scenario(sid: str):
+    if sid not in SCENARIOS: raise HTTPException(404, "scenario not found (MISSING)")
+    # Never leak the correct answer before prediction.
+    return public_scenario(SCENARIOS[sid])
+
+class ScenarioRun(BaseModel):
+    prediction: str | None = None; controls: dict = {}
+
+@app.post("/api/scenarios/{sid}/run")
+def scenario_run(sid: str, r: ScenarioRun, request: Request):
+    if sid not in SCENARIOS: raise HTTPException(404, "scenario not found (MISSING)")
+    result = run_scenario(SCENARIOS[sid], BY_ID, r.prediction, r.controls)
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO scenario_runs(scenario_id,prediction,correct,outcome_key,weak_area,log_json,created_at,owner) VALUES(?,?,?,?,?,?,?,?)",
+            (sid, r.prediction,
+             None if not result["grading"] else int(result["grading"]["correct"]),
+             result["outcome_key"],
+             None if not result["grading"] else result["grading"]["weak_area"],
+             json.dumps(result["log"]), time.time(), _owner(request)))
+        result["run_id"] = cur.lastrowid
+        where, params = _owner_where(request)  # keep latest 100 runs/session
+        c.execute(f"DELETE FROM scenario_runs WHERE {where} AND id NOT IN "
+                  f"(SELECT id FROM scenario_runs WHERE {where} ORDER BY id DESC LIMIT 100)",
+                  (*params, *params))
+    return result
+
+@app.get("/api/runs")
+def runs(request: Request, limit: int = 20):
+    where, params = _owner_where(request)
+    with db() as c:
+        return {"runs":[dict(r) for r in c.execute(
+            "SELECT id,scenario_id,prediction,correct,outcome_key,weak_area,created_at "
+            f"FROM scenario_runs WHERE {where} ORDER BY id DESC LIMIT ?",
+            (*params, max(1,min(limit,100))))]}
+
+class Simulate(BaseModel):
+    nodes: list[NodeInput] = Field(max_length=100)
+    controls: ControlsInput = ControlsInput()
+    down_zones: list[int] = Field(default_factory=list, max_length=3)
+    mode: Literal["flow", "attack"] = "flow"
+    attack: Literal["ddos", "sqli", "credential", "exfil", "ransomware"] | None = None
+    seed: int = Field(default=42, ge=0, le=1_000_000)
+
+@app.post("/api/simulate")
+def simulate_endpoint(r: Simulate):
+    try:
+        return simulate({"nodes":[n.model_dump(exclude_none=True) for n in r.nodes],
+                         "controls":r.controls.model_dump(),
+                         "down_zones":r.down_zones,"seed":r.seed},
+                        BY_ID, r.mode, r.attack)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+# --- Diagnostics API (simcore views; read/simulate-only, bounded) ----------
+# All endpoints are views over app.simcore; invalid topology -> 422 with
+# findings. Rate-limited in the simulate bucket (see guards above).
+class DiagnosticRequest(BaseModel):
+    topology: dict
+    source: str | None = Field(default=None, max_length=128)
+    destination: str | None = Field(default=None, max_length=255)
+    destination_host: str | None = Field(default=None, max_length=255)
+    destination_port: int | None = Field(default=None, ge=1, le=65535)
+    subnet_id: str | None = Field(default=None, max_length=128)
+    destination_ip: str | None = Field(default=None, max_length=64)
+    endpoint_id: str | None = Field(default=None, max_length=128)
+    direction: Literal["inbound", "outbound"] = "inbound"
+    packet: dict | None = None
+    scheme: Literal["http", "https"] = "http"
+
+def _diagnostic_topology(r: DiagnosticRequest) -> dict:
+    topo = r.topology or {}
+    resources = topo.get("resources") or []
+    connections = topo.get("connections") or []
+    if not isinstance(resources, list) or len(resources) > 200:
+        raise HTTPException(422, "topology.resources must be a list of <=200")
+    if not isinstance(connections, list) or len(connections) > 400:
+        raise HTTPException(422, "topology.connections must be a list of <=400")
+    findings = _validate_topology(topo)
+    if findings:
+        raise HTTPException(422, {"findings": findings})
+    return topo
+
+@app.post("/api/diagnostics/ping")
+def diagnostics_ping(r: DiagnosticRequest):
+    return _ping(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+
+@app.post("/api/diagnostics/traceroute")
+def diagnostics_traceroute(r: DiagnosticRequest):
+    return _traceroute(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+
+@app.post("/api/diagnostics/tcp")
+def diagnostics_tcp(r: DiagnosticRequest):
+    if r.destination_port is None:
+        raise HTTPException(422, "destination_port is required for tcp test")
+    return _tcp_test(_diagnostic_topology(r), r.source, r.destination,
+                     r.destination_port, r.destination_host)
+
+@app.post("/api/diagnostics/http")
+def diagnostics_http(r: DiagnosticRequest):
+    return _http_test(_diagnostic_topology(r), r.source, r.destination_host, r.scheme)
+
+@app.post("/api/diagnostics/dns")
+def diagnostics_dns(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    return _dns_lookup(topo, r.source, r.destination_host or r.destination)
+
+@app.post("/api/diagnostics/effective-routes")
+def diagnostics_effective_routes(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    try:
+        return _effective_routes_view(topo, r.subnet_id, r.destination_ip)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+@app.post("/api/diagnostics/nsg-trace")
+def diagnostics_nsg_trace(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    if not r.packet:
+        raise HTTPException(422, "packet is required for nsg-trace")
+    try:
+        return _nsg_trace(topo, r.endpoint_id, r.direction, r.packet)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(422, f"nsg-trace: {e}")
+
+class CostRequest(BaseModel):
+    nodes: list = Field(max_length=100)
+    region: str = Field(default="indonesiacentral", max_length=64)
+    currency: str = Field(default="USD", max_length=3)
+
+@app.post("/api/cost")
+def cost(r: CostRequest):
+    """Retail Prices baseline ESTIMATE (PAYG, 730 h/mo, cache 24h, 0-token).
+    Usage-metered services are MISSING/excluded, never guessed."""
+    import re
+    if not re.fullmatch(r"[a-z0-9]+", r.region or ""):
+        raise HTTPException(422, "invalid region")
+    if not re.fullmatch(r"[A-Z]{3}", r.currency or ""):
+        raise HTTPException(422, "invalid currency")
+    return cost_estimate(r.nodes, BY_ID, region=r.region, currency=r.currency,
+                         db_path=str(DB))
+
+@app.get("/")
+def index(): return FileResponse(BASE / "static" / "index.html",
+                                  headers={"Cache-Control": "no-cache"})
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+# MCP last: Mount("/") matches every path, so REST/static routes stay first.
+# Endpoint is /mcp (streamable_http_path inside the mounted app).
+app.mount("/", mcp_app)

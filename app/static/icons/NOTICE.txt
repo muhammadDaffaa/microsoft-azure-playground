@@ -1,0 +1,16 @@
+Service icons in this folder are official Microsoft Azure architecture icons
+(Azure_Public_Service_Icons_V25), copied UNMODIFIED from:
+https://learn.microsoft.com/en-us/azure/architecture/icons
+https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip
+
+Icon terms (Microsoft Learn, checked 22 Dec 2026):
+"Microsoft permits the use of these icons in architectural diagrams, training
+materials, or documentation. You can copy, distribute, and display the icons
+only for the permitted use unless granted explicit permission by Microsoft.
+Microsoft reserves all other rights."
+Guidelines: product name near the icon; do not crop, flip, rotate, distort or
+change icon shape; do not use Microsoft product icons to represent your own
+product or service. This lab is independent and not endorsed by Microsoft.
+Mapping per catalog service: manifest.json (regenerate: scripts/fetch_icons.py).
+Microsoft Entra ID and Microsoft Fabric have no icon in the Azure pack
+(separate Microsoft icon packs) and fall back to a generic glyph.

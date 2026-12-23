@@ -1,0 +1,10 @@
+services:
+  azure-playground:
+    build: .
+    container_name: azure-playground
+    restart: unless-stopped
+    environment: ["DATA_DIR=/data"]
+    volumes: ["./data:/data"]
+    ports:
+      - "192.168.1.6:8030:8000"
+      - "100.72.191.116:8030:8000"

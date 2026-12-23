@@ -1,0 +1,152 @@
+{
+ "controlsAvailable": [
+  "waf",
+  "private_endpoint",
+  "private_dns_linked",
+  "managed_identity",
+  "ddos",
+  "backup"
+ ],
+ "debrief": {
+  "quiz": [
+   {
+    "q": "Compute is zonal in AZ 2 only. AZ 2 fails?",
+    "options": [
+     "Stays up",
+     "Tier down until failover",
+     "Auto-moves region"
+    ],
+    "correct": "Tier down until failover"
+   },
+   {
+    "q": "Who runs zone-redundant failover?",
+    "options": [
+     "You, manually",
+     "Microsoft / the service",
+     "Nobody"
+    ],
+    "correct": "Microsoft / the service"
+   }
+  ],
+  "teachBack": "Explain: zonal vs zone-redundant. Why degraded, not normal?"
+ },
+ "decisions": [
+  {
+   "correct": "B. Up, degraded — AZ 1 compute + zone-redundant SQL",
+   "explanation": "Zone-redundant resources are replicated/distributed across zones and survive one zone failure; zonal resources pinned to the failed zone do not. Here compute has an AZ 1 instance and SQL is modelled zone-redundant, so the flow survives degraded — capacity/redundancy is reduced, not normal.",
+   "options": [
+    "A. Down — SQL is in AZ 2",
+    "B. Up, degraded — AZ 1 compute + zone-redundant SQL",
+    "C. Up, normal — AZs don't matter"
+   ],
+   "outcomeOptions": {
+    "breaks": "A. Down — SQL is in AZ 2",
+    "survives": "B. Up, degraded — AZ 1 compute + zone-redundant SQL"
+   },
+   "prompt": "AZ 2 is down. Your prediction?",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-zonal-resource-resiliency"
+  }
+ ],
+ "facts": [
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "Zone-redundant resources are spread across multiple zones and resilient to a single zone failure; zonal resources are pinned to one zone and are not automatically resilient.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-zonal-resource-resiliency",
+   "status": "PASS"
+  },
+  {
+   "claim": "Exact failover time / RTO for this design in Indonesia Central.",
+   "status": "MISSING"
+  }
+ ],
+ "id": "az2-down-web",
+ "initialState": {
+  "controls": {
+   "managed_identity": true,
+   "private_dns_linked": true,
+   "private_endpoint": true,
+   "waf": true
+  },
+  "edges": [
+   {
+    "from": "frontdoor",
+    "kind": "traffic",
+    "to": "appgw"
+   },
+   {
+    "from": "appgw",
+    "kind": "traffic",
+    "to": "app-az1"
+   },
+   {
+    "from": "appgw",
+    "kind": "traffic",
+    "to": "app-az2"
+   },
+   {
+    "from": "app-az1",
+    "kind": "data",
+    "to": "sql"
+   },
+   {
+    "from": "app-az2",
+    "kind": "data",
+    "to": "sql"
+   },
+   {
+    "from": "app-az1",
+    "kind": "secrets",
+    "to": "kv"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "frontdoor",
+    "service": "front-door",
+    "tier": "entry",
+    "zone": "global"
+   },
+   {
+    "id": "appgw",
+    "service": "application-gateway-v2",
+    "tier": "entry",
+    "zone": "az1"
+   },
+   {
+    "id": "app-az1",
+    "service": "app-service",
+    "tier": "compute",
+    "zone": "az1"
+   },
+   {
+    "id": "app-az2",
+    "service": "app-service",
+    "tier": "compute",
+    "zone": "az2"
+   },
+   {
+    "id": "sql",
+    "service": "sql-database",
+    "tier": "data",
+    "zone": "az2"
+   },
+   {
+    "id": "kv",
+    "service": "key-vault",
+    "tier": "security",
+    "zone": "az3"
+   }
+  ]
+ },
+ "injects": [
+  {
+   "kind": "zone-down",
+   "zone": "az2"
+  }
+ ],
+ "objective": "Design/implement core networking + resilience",
+ "question": "AZ 2 fails. Does the app stay up?",
+ "seed": 42,
+ "title": "AZ 2 down",
+ "weakArea": "AZ zonal vs zone-redundant"
+}

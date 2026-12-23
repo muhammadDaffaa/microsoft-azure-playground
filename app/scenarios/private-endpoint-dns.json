@@ -1,0 +1,107 @@
+{
+ "controlsAvailable": [
+  "waf",
+  "private_endpoint",
+  "private_dns_linked",
+  "managed_identity",
+  "ddos",
+  "backup"
+ ],
+ "debrief": {
+  "quiz": [
+   {
+    "q": "First check: PE FQDN resolves to a public IP?",
+    "options": [
+     "Resize the VM",
+     "DNS zone link to VNet + A record",
+     "Change region"
+    ],
+    "correct": "DNS zone link to VNet + A record"
+   }
+  ],
+  "teachBack": "Explain: why a Private Endpoint without correct DNS may not be private."
+ },
+ "decisions": [
+  {
+   "correct": "B. FQDN resolves public — private path bypassed",
+   "explanation": "A private endpoint FQDN resolving to a public IP is commonly caused by the private DNS zone not being linked to the querying VNet (or a missing/stale A record). Creating the endpoint alone does not fix name resolution. Toggle Private DNS linked on and re-run.",
+   "options": [
+    "A. Private automatically — endpoint exists",
+    "B. FQDN resolves public — private path bypassed",
+    "C. Stops at Application Gateway"
+   ],
+   "outcomeOptions": {
+    "breaks": "B. FQDN resolves public — private path bypassed",
+    "survives": "A. Private automatically — endpoint exists"
+   },
+   "prompt": "Private Endpoint created. DNS zone not linked. Flow to data?",
+   "sourceUrl": "https://learn.microsoft.com/en-us/troubleshoot/azure/private-link/troubleshoot-private-endpoint-dns-resolution"
+  }
+ ],
+ "facts": [
+  {
+   "checkedDate": "2026-12-22",
+   "claim": "Private endpoint FQDN resolving to public IP/NXDOMAIN is usually caused by the private DNS zone not linked to the querying VNet, missing/stale A record, or forwarder issues.",
+   "sourceUrl": "https://learn.microsoft.com/en-us/troubleshoot/azure/private-link/troubleshoot-private-endpoint-dns-resolution",
+   "status": "PASS"
+  }
+ ],
+ "id": "private-endpoint-dns",
+ "initialState": {
+  "controls": {
+   "managed_identity": true,
+   "private_dns_linked": false,
+   "private_endpoint": true,
+   "waf": true
+  },
+  "edges": [
+   {
+    "from": "appgw",
+    "kind": "traffic",
+    "to": "app"
+   },
+   {
+    "from": "app",
+    "kind": "private",
+    "to": "pe"
+   },
+   {
+    "from": "pe",
+    "kind": "data",
+    "to": "sql"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "appgw",
+    "service": "application-gateway-v2",
+    "tier": "entry",
+    "zone": "az1"
+   },
+   {
+    "id": "app",
+    "service": "app-service",
+    "tier": "compute",
+    "zone": "az1"
+   },
+   {
+    "id": "pe",
+    "service": "private-link-service",
+    "tier": "network",
+    "zone": "az2"
+   },
+   {
+    "id": "sql",
+    "service": "sql-database",
+    "tier": "data",
+    "zone": "az2"
+   }
+  ]
+ },
+ "injects": [],
+ "objective": "Private access + name resolution",
+ "question": "Private DNS zone not linked to the app VNet.",
+ "seed": 42,
+ "title": "Private Endpoint, bad DNS",
+ "weakArea": "Private Endpoint DNS zone link scope"
+}
