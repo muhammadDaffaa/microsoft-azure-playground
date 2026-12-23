@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local mirror of .github/workflows/ci.yml — same gate, no deploy.
+# Local CI gate (no GitHub Actions workflow by owner decision) — no deploy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PYTHON:-}"
