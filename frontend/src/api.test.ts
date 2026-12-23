@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchMvpLab, fetchMvpLabs, fetchSimulationRuns, replaySimulationRun,
-  validateMvpLab,
+  createShare, fetchAccount, fetchMvpLab, fetchMvpLabs, fetchSimulationRuns,
+  getSharedProject, importAzureSnapshot, loginAccount, registerAccount,
+  replaySimulationRun, validateMvpLab,
 } from './api';
 import type { SimTopology } from './labs';
 
@@ -63,5 +64,34 @@ describe('M3/M1.4 API client (mocked backend)', () => {
     expect(replay.matches_original).toBe(true);
     expect(fn.mock.calls[0][0]).toBe('/api/simulation-runs/1/replay');
     expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST');
+  });
+
+  it('uses account, share, and connected-import endpoints', async () => {
+    let fn = mockFetch({ authenticated: false, handle: null, anonymous_workspace: true });
+    expect((await fetchAccount()).anonymous_workspace).toBe(true);
+    expect(fn.mock.calls[0][0]).toBe('/api/account/me');
+
+    fn = mockFetch({ handle: 'alex', authenticated: true });
+    await registerAccount('alex', 'correct horse battery');
+    expect(fn.mock.calls[0][0]).toBe('/api/account/register');
+    fn = mockFetch({ handle: 'alex', authenticated: true });
+    await loginAccount('alex', 'correct horse battery');
+    expect(fn.mock.calls[0][0]).toBe('/api/account/login');
+
+    fn = mockFetch({ id: 4, share_path: '/?share=tok', expires_at: 1 });
+    expect((await createShare(9)).share_path).toBe('/?share=tok');
+    expect(fn.mock.calls[0][0]).toBe('/api/projects/9/share');
+    fn = mockFetch({ permission: 'read', project: { name: 'Shared' } });
+    expect((await getSharedProject('tok')).permission).toBe('read');
+    expect(fn.mock.calls[0][0]).toBe('/api/shared/tok');
+
+    fn = mockFetch({
+      name: 'Connected Azure snapshot (read-only)', resources: [], findings: [],
+      unsupported: [], summary: { input: 0, mapped: 0, unsupported: 0 },
+      read_only: true, credentials_used: false, azure_mutated: false,
+    });
+    const imported = await importAzureSnapshot({ resources: [] });
+    expect(imported.credentials_used).toBe(false);
+    expect(fn.mock.calls[0][0]).toBe('/api/connected/import');
   });
 });

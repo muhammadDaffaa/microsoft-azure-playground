@@ -7,7 +7,7 @@ deterministically, with no Azure subscription and no credentials.
 **Status (23 Dec 2026): active development** — Phase 0 (truth/foundations) +
 simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
 `docs/`. Live instance: https://azureplayground.eastasia.cloudapp.azure.com/
-(public Azure VM, anonymous session-cookie isolation, no login).
+(public Azure VM, anonymous session-cookie isolation, optional account).
 
 **UI cutover (23 Dec 2026, owner decision):** the classic UI
 (`app/static/index.html`, formerly `/classic`) is removed entirely.
@@ -20,9 +20,18 @@ served under `/static/icons/` for the workspace frontend.
 ## Deployment truth (Phase 0, 23 Dec 2026)
 
 - **Public**: Azure VM at https://azureplayground.eastasia.cloudapp.azure.com/
-  with `PUBLIC_SESSIONS=1` — no login; each visitor gets an anonymous
+  with `PUBLIC_SESSIONS=1` — login optional; each visitor gets an anonymous
   session cookie and projects/designs/runs are scoped to that session
-  (owner stored as SHA-256 of the token). Template: `docker-compose.public.yml`.
+  (owner stored as SHA-256 of the token). An optional handle+passphrase
+  account (scrypt hash, server-side session cookie) claims that workspace
+  for cross-device access. Saved projects can be shared with revocable,
+  expiring read-only links. Template: `docker-compose.public.yml`.
+- **Connected read-only snapshot import**: upload an exported Azure JSON
+  snapshot (`az resource list`, Resource Graph, or ARM template shape).
+  VNet/subnet/NSG/NIC resources map to the canvas; unsupported resources
+  and missing fields are reported, never guessed. No Azure credentials are
+  received, no ARM calls are made, and Azure is never mutated. A live
+  OAuth/ARM connected mode is not implemented.
 - **Private**: Raspberry Pi profile in `docker-compose.yml` (LAN/Tailscale
   binds, shared workspace, flag off).
 - **MCP exposure decision**: `/mcp` is **private by default**. The default

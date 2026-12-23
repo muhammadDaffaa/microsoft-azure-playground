@@ -168,5 +168,11 @@ rejected in UDRs per Microsoft Learn), IPv6 dual-stack, Bicep export,
 PNG export, official Azure service icons on workspace canvas/palette,
 classic UI removed entirely (legacy `/classic` + `/workspace` redirect
 to workspace-only `/`).
-Remaining after-MVP: accounts/sharing, connected read-only Azure mode,
-additional providers — each still needs its own approval.
+Done after MVP (owner priority 23 Dec 2026): optional handle+passphrase
+accounts claiming the anonymous workspace (scrypt, server-side sessions,
+cross-device login), revocable expiring read-only project share links with
+copy-to-workspace, and connected read-only Azure snapshot import
+(exported JSON only; VNet/subnet/NSG/NIC mapped, unsupported/MISSING
+reported, no credentials/ARM calls/mutation). Live OAuth/ARM connected
+mode and additional providers remain unimplemented and need separate
+approval.

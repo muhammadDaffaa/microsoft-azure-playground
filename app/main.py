@@ -5,7 +5,7 @@ No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
 Blast radius: writes only its own SQLite DB (designs) under DATA_DIR.
 MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
 """
-import hashlib, json, os, re, secrets, sqlite3, time
+import hashlib, hmac, json, os, re, secrets, sqlite3, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -29,6 +29,7 @@ from app.simcore import (ENGINE_VERSION as _ENGINE_VERSION,
                          traceroute as _traceroute, validate_topology as _validate_topology)
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
+from app.connected import import_azure_snapshot
 
 BASE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
@@ -128,6 +129,7 @@ def _public_sessions() -> bool:
     return (os.environ.get("PUBLIC_SESSIONS") == "1"
             or os.environ.get("PUBLIC_READONLY") == "1")
 SESSION_COOKIE = "pg_session"
+ACCOUNT_COOKIE = "pg_account"
 MAX_PER_SESSION = 50
 
 def _owner(request: Request) -> str:
@@ -159,6 +161,8 @@ def _rate_limit(request: Request):
             or (path.startswith("/api/mvp-labs/") and path.endswith("/validate")) \
             or (path.startswith("/api/simulation-runs/") and path.endswith("/replay")):
         return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
+    if path.startswith("/api/account/") and method == "POST":
+        return "auth", int(os.environ.get("RATE_LIMIT_AUTH_PER_MIN", "10"))
     if method in ("POST", "PUT", "DELETE"):
         return "write", int(os.environ.get("RATE_LIMIT_WRITE_PER_MIN", "300"))
     return None
@@ -194,13 +198,37 @@ async def anonymous_session(request: Request, call_next):
     if fresh:
         token = secrets.token_urlsafe(32)
     request.state.owner = hashlib.sha256(token.encode()).hexdigest()
+    request.state.account_handle = None
+    clear_account_cookie = False
+    # Optional account (23 Dec 2026): a server-side account session maps
+    # this browser to the workspace owner claimed at registration, so the
+    # same projects are reachable from another device.  Anonymous use
+    # remains the default; no account is required.
+    account_token = request.cookies.get(ACCOUNT_COOKIE, "")
+    if (_public_sessions() and request.url.path.startswith("/api/")
+            and re.fullmatch(r"[A-Za-z0-9_-]{32,64}", account_token or "")):
+        token_hash = hashlib.sha256(account_token.encode()).hexdigest()
+        with db() as c:
+            row = c.execute(
+                "SELECT a.handle, a.owner FROM account_sessions s "
+                "JOIN accounts a ON a.id=s.account_id "
+                "WHERE s.token_hash=? AND s.expires_at>?",
+                (token_hash, time.time())).fetchone()
+        if row:
+            request.state.owner = row["owner"]
+            request.state.account_handle = row["handle"]
+        else:
+            clear_account_cookie = True
     response = await call_next(request)
+    https = (request.headers.get("x-forwarded-proto") == "https"
+             or request.url.scheme == "https")
     if fresh and _public_sessions():
-        https = (request.headers.get("x-forwarded-proto") == "https"
-                 or request.url.scheme == "https")
         response.set_cookie(SESSION_COOKIE, token, max_age=180*24*3600,
                             path="/", httponly=True, samesite="lax",
                             secure=https)
+    if clear_account_cookie:
+        response.delete_cookie(ACCOUNT_COOKIE, path="/", httponly=True,
+                               samesite="lax", secure=https)
     return response
 
 def db():
@@ -211,6 +239,12 @@ def db():
     # M1.4: persisted diagnostics + lab-validation runs, session-scoped.
     c.execute("CREATE TABLE IF NOT EXISTS simulation_runs(id INTEGER PRIMARY KEY,owner TEXT,kind TEXT,lab_id TEXT,request_json TEXT,topology_json TEXT,result_json TEXT,snapshot_hash TEXT,engine_version TEXT,outcome TEXT,replay_of INTEGER,created_at REAL)")
     c.execute("CREATE INDEX IF NOT EXISTS simulation_runs_owner_id ON simulation_runs(owner,id)")
+    # Optional accounts + read-only share links.  Passphrases are scrypt
+    # hashes; account/share tokens are stored only as SHA-256 hashes.
+    c.execute("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,handle TEXT UNIQUE COLLATE NOCASE,passphrase_hash TEXT,owner TEXT UNIQUE,created_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS account_sessions(token_hash TEXT PRIMARY KEY,account_id INTEGER,created_at REAL,expires_at REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS project_shares(id INTEGER PRIMARY KEY,project_id INTEGER,owner TEXT,token_hash TEXT UNIQUE,permission TEXT,created_at REAL,expires_at REAL,revoked_at REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS project_shares_project ON project_shares(project_id,owner)")
     for table in ("designs", "projects", "scenario_runs"):
         cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         if "owner" not in cols:  # anonymous-session isolation migration
@@ -784,6 +818,196 @@ def delete_project(pid: int, request: Request):
         cur = c.execute(f"DELETE FROM projects WHERE id=? AND {where}", (pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
     return {"deleted": pid}
+
+# --- Optional accounts, read-only sharing, connected snapshot import -----
+class AccountCredentials(BaseModel):
+    handle: str = Field(max_length=32)
+    passphrase: str = Field(max_length=128)
+
+class ShareRequest(BaseModel):
+    expires_days: int = Field(default=30, ge=1, le=90)
+
+class ConnectedImport(BaseModel):
+    snapshot: Any
+
+def _clean_handle(handle: str) -> str:
+    handle = handle.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,31}", handle):
+        raise HTTPException(422, "handle must be 3-32 chars: letters, digits, _ or -")
+    return handle
+
+def _check_passphrase(passphrase: str):
+    if not 12 <= len(passphrase) <= 128:
+        raise HTTPException(422, "passphrase must be 12-128 characters")
+
+def _hash_passphrase(passphrase: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(passphrase.encode(), salt=salt, n=16384, r=8, p=1,
+                            dklen=32)
+    return f"scrypt$16384$8$1${salt.hex()}${digest.hex()}"
+
+def _verify_passphrase(passphrase: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt_hex, digest_hex = stored.split("$")
+        digest = hashlib.scrypt(passphrase.encode(),
+                                salt=bytes.fromhex(salt_hex),
+                                n=int(n), r=int(r), p=int(p), dklen=32)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(digest.hex(), digest_hex)
+
+def _account_response(request: Request, handle: str, account_id: int,
+                      status_code: int = 200):
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT INTO account_sessions(token_hash,account_id,created_at,expires_at) VALUES(?,?,?,?)",
+                  (hashlib.sha256(token.encode()).hexdigest(), account_id,
+                   now, now + 30 * 24 * 3600))
+    response = JSONResponse({"handle": handle, "authenticated": True},
+                            status_code=status_code)
+    https = (request.headers.get("x-forwarded-proto") == "https"
+             or request.url.scheme == "https")
+    response.set_cookie(ACCOUNT_COOKIE, token, max_age=30*24*3600, path="/",
+                        httponly=True, samesite="lax", secure=https)
+    return response
+
+@app.post("/api/account/register", status_code=201)
+def register_account(body: AccountCredentials, request: Request):
+    """Claim the current anonymous workspace under a handle+passphrase."""
+    if not _public_sessions():
+        raise HTTPException(409, "accounts require the public-session deployment")
+    if getattr(request.state, "account_handle", None):
+        raise HTTPException(409, "already logged in")
+    handle = _clean_handle(body.handle)
+    _check_passphrase(body.passphrase)
+    try:
+        with db() as c:
+            cur = c.execute(
+                "INSERT INTO accounts(handle,passphrase_hash,owner,created_at) VALUES(?,?,?,?)",
+                (handle, _hash_passphrase(body.passphrase), _owner(request),
+                 time.time()))
+            account_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "handle taken or workspace already claimed")
+    return _account_response(request, handle, account_id, status_code=201)
+
+@app.post("/api/account/login")
+def login_account(body: AccountCredentials, request: Request):
+    if not _public_sessions():
+        raise HTTPException(409, "accounts require the public-session deployment")
+    handle = _clean_handle(body.handle)
+    _check_passphrase(body.passphrase)
+    with db() as c:
+        row = c.execute("SELECT * FROM accounts WHERE handle=?",
+                        (handle,)).fetchone()
+    # Verify against a dummy hash for unknown handles (timing hygiene).
+    stored = row["passphrase_hash"] if row else _hash_passphrase("dummy-passphrase")
+    if not row or not _verify_passphrase(body.passphrase, stored):
+        raise HTTPException(401, "invalid handle or passphrase")
+    return _account_response(request, row["handle"], row["id"])
+
+@app.get("/api/account/me")
+def account_me(request: Request):
+    handle = getattr(request.state, "account_handle", None)
+    return {"authenticated": bool(handle), "handle": handle,
+            "anonymous_workspace": not handle}
+
+@app.post("/api/account/logout")
+def logout_account(request: Request):
+    token = request.cookies.get(ACCOUNT_COOKIE, "")
+    if token:
+        with db() as c:
+            c.execute("DELETE FROM account_sessions WHERE token_hash=?",
+                      (hashlib.sha256(token.encode()).hexdigest(),))
+    response = JSONResponse({"authenticated": False})
+    https = (request.headers.get("x-forwarded-proto") == "https"
+             or request.url.scheme == "https")
+    response.delete_cookie(ACCOUNT_COOKIE, path="/", httponly=True,
+                           samesite="lax", secure=https)
+    return response
+
+@app.post("/api/projects/{pid}/share", status_code=201)
+def create_share(pid: int, body: ShareRequest, request: Request):
+    get_project(pid, request)  # owner check: other sessions 404
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    expires_at = now + body.expires_days * 24 * 3600
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO project_shares(project_id,owner,token_hash,permission,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+            (pid, _owner(request),
+             hashlib.sha256(token.encode()).hexdigest(), "read", now, expires_at))
+        share_id = cur.lastrowid
+    return {"id": share_id, "project_id": pid, "permission": "read",
+            "expires_at": expires_at, "share_path": f"/?share={token}"}
+
+@app.get("/api/projects/{pid}/shares")
+def list_shares(pid: int, request: Request):
+    get_project(pid, request)
+    with db() as c:
+        rows = c.execute(
+            "SELECT id,project_id,permission,created_at,expires_at,revoked_at "
+            "FROM project_shares WHERE project_id=? AND owner=? ORDER BY id DESC",
+            (pid, _owner(request))).fetchall()
+    return {"shares": [dict(r) for r in rows]}
+
+@app.delete("/api/projects/{pid}/shares/{share_id}")
+def revoke_share(pid: int, share_id: int, request: Request):
+    get_project(pid, request)
+    with db() as c:
+        cur = c.execute(
+            "UPDATE project_shares SET revoked_at=? WHERE id=? AND project_id=? AND owner=? AND revoked_at IS NULL",
+            (time.time(), share_id, pid, _owner(request)))
+        if not cur.rowcount:
+            raise HTTPException(404, "share not found")
+    return {"revoked": share_id}
+
+def _shared_project_row(token: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", token or ""):
+        raise HTTPException(404, "shared project not found")
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    with db() as c:
+        share = c.execute(
+            "SELECT * FROM project_shares WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+            (token_hash, time.time())).fetchone()
+        if not share:
+            raise HTTPException(404, "shared project not found")
+        row = c.execute("SELECT * FROM projects WHERE id=?",
+                        (share["project_id"],)).fetchone()
+    if not row:
+        raise HTTPException(404, "shared project not found")
+    return share, row
+
+@app.get("/api/shared/{token}")
+def get_shared_project(token: str):
+    share, row = _shared_project_row(token)
+    proj = json.loads(row["project_json"])
+    return {"permission": "read", "expires_at": share["expires_at"],
+            "project": {"id": row["id"], **proj,
+                        "created_at": row["created_at"],
+                        "updated_at": row["updated_at"]}}
+
+@app.post("/api/shared/{token}/copy", status_code=201)
+def copy_shared_project(token: str, request: Request):
+    _, row = _shared_project_row(token)
+    proj = json.loads(row["project_json"])
+    proj["name"] = (str(proj.get("name") or row["name"]) + " (shared copy)")[:120]
+    now = time.time()
+    with db() as c:
+        _check_cap(c, "projects", request)
+        cur = c.execute(
+            "INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
+            (proj["name"], json.dumps(proj), now, now, _owner(request)))
+        return {"id": cur.lastrowid, **proj}
+
+@app.post("/api/connected/import")
+def connected_import(body: ConnectedImport):
+    """Read-only Azure snapshot import; no credentials, no ARM calls."""
+    try:
+        return import_azure_snapshot(body.snapshot)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 class Graph(BaseModel):
     nodes: list[NodeInput] = Field(max_length=100)
