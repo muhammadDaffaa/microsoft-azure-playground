@@ -3,7 +3,7 @@ html, body { margin: 0; max-width: 100%; overflow-x: hidden; }
 body { font-family: system-ui, sans-serif; color: #17202a; }
 .shell {
   display: grid; height: 100dvh;
-  grid-template: "head head head" auto "projects projects projects" auto "left main right" 1fr "bottom bottom bottom" 260px / 250px minmax(0, 1fr) 290px;
+  grid-template: "head head head" auto "projects projects projects" auto "left main right" 1fr "bottom bottom bottom" 260px "foot foot foot" auto / 250px minmax(0, 1fr) 290px;
 }
 .projects { grid-area: projects; display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid #d5dbe1; background: #f7fafc; max-height: 180px; overflow: auto; }
 .projects ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
@@ -63,7 +63,7 @@ h3, h4 { margin: 4px 0 8px; }
 /* Phone (incl. 390px): single column, panels stack, no horizontal overflow. */
 @media (max-width: 760px) {
   .shell {
-    grid-template: "head" auto "projects" auto "main" 44dvh "left" auto "right" auto "bottom" auto / minmax(0, 1fr);
+    grid-template: "head" auto "projects" auto "main" 44dvh "left" auto "right" auto "bottom" auto "foot" auto / minmax(0, 1fr);
     height: auto; min-height: 100dvh;
   }
   .left, .right { border-right: 0; border-left: 0; border-top: 1px solid #d5dbe1; overflow: visible; }
@@ -97,3 +97,13 @@ h3, h4 { margin: 4px 0 8px; }
 .run-history { border-top: 1px solid #d5dbe1; margin-top: 12px; padding-top: 4px; }
 .run-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; overflow-wrap: anywhere; }
 .run-row span:first-child { flex: 1 1 160px; min-width: 0; }
+
+footer { grid-area: foot; padding: 4px 12px; border-top: 1px solid #d5dbe1; }
+.service-icon { width: 22px; height: 22px; flex: none; vertical-align: middle; }
+.service-icon.glyph { display: inline-flex; align-items: center; justify-content: center; color: #68737d; font-size: 15px; }
+.node-head { display: flex; align-items: center; gap: 7px; }
+.rf-node .product-name { color: #0b5cad; font-size: 11px; font-weight: 600; }
+.group-label { display: flex; align-items: center; gap: 7px; }
+.mvp button { display: flex; align-items: center; gap: 7px; text-align: left; }
+.catalog li { display: flex; align-items: center; gap: 7px; }
+.catalog .service-icon { width: 18px; height: 18px; }

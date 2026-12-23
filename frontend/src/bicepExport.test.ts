@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { bicepFilename, bicepString, designToBicep, type BicepResource } from './bicepExport';
+import { defaultLab } from './topology';
+
+const withRule: BicepResource[] = defaultLab.map((r) =>
+  r.kind === 'nsg'
+    ? {
+        ...r,
+        rules: [{
+          name: 'DenyAllInbound', priority: 100, direction: 'inbound' as const,
+          access: 'Deny' as const, protocol: '*', source: '*',
+          destination: '*', source_port: '*', destination_port: '443',
+        }],
+      }
+    : r);
+
+describe('bicep export', () => {
+  it('emits NSG+rules, VNet+subnets, NICs from the default lab', () => {
+    const bicep = designToBicep('Basic VNet lab', withRule);
+    expect(bicep).toContain("resource nsgApp 'Microsoft.Network/networkSecurityGroups@2022-07-01'");
+    expect(bicep).toContain("name: 'DenyAllInbound'");
+    expect(bicep).toContain('priority: 100');
+    expect(bicep).toContain("direction: 'Inbound'");
+    expect(bicep).toContain("destinationPortRange: '443'");
+    expect(bicep).toContain("resource vnetA 'Microsoft.Network/virtualNetworks@2024-05-01'");
+    expect(bicep).toContain("addressPrefixes: ['10.0.0.0/16']");
+    expect(bicep).toContain("name: 'sn-app'");
+    expect(bicep).toContain("addressPrefix: '10.0.2.0/24'");
+    expect(bicep).toContain('id: nsgApp.id'); // subnet NSG association
+    expect(bicep).toContain("resource nicA 'Microsoft.Network/networkInterfaces@2022-07-01'");
+    expect(bicep).toContain("name: 'vm-web-nic'");
+    expect(bicep).toContain("privateIPAllocationMethod: 'Static'");
+    expect(bicep).toContain("privateIPAddress: '10.0.1.4'");
+    expect(bicep).toContain('id: vnetA.properties.subnets[0].id');
+    expect(bicep).toContain('param location string = resourceGroup().location');
+  });
+
+  it('is deterministic regardless of input order', () => {
+    expect(designToBicep('Lab', [...withRule].reverse()))
+      .toBe(designToBicep('Lab', withRule));
+  });
+
+  it('never invents VM properties: NIC only + honest TODO', () => {
+    const bicep = designToBicep('Lab', defaultLab);
+    expect(bicep).not.toContain('Microsoft.Compute/virtualMachines@');
+    expect(bicep).toContain('size, image, admin');
+    expect(bicep).toContain('MISSING in the design');
+    expect(bicep).not.toMatch(/Standard_[A-Z]/);
+  });
+
+  it('route tables and peerings where present; flags only when set', () => {
+    const bicep = designToBicep('Hub spoke', [
+      { id: 'vnet-hub', kind: 'vnet', name: 'vnet-hub', addressSpace: '10.1.0.0/16' },
+      { id: 'vnet-spoke', kind: 'vnet', name: 'vnet-spoke', addressSpace: '10.2.0.0/16' },
+      {
+        id: 'rt-1', kind: 'routeTable', name: 'rt-spoke',
+        routes: [{
+          name: 'to-hub', address_prefix: '10.1.0.0/16',
+          next_hop_type: 'VirtualAppliance', next_hop_ip: '10.2.0.4',
+        }],
+      },
+      {
+        id: 'sn-1', kind: 'subnet', name: 'sn-1', parentId: 'vnet-spoke',
+        prefix: '10.2.1.0/24', routeTableId: 'rt-1',
+      },
+      {
+        id: 'peer-1', kind: 'peering', name: 'spoke-to-hub',
+        parentId: 'vnet-spoke', remoteVnetId: 'vnet-hub',
+        allowVirtualNetworkAccess: true,
+      },
+    ]);
+    expect(bicep).toContain("resource rt1 'Microsoft.Network/routeTables@2023-11-01'");
+    expect(bicep).toContain("nextHopType: 'VirtualAppliance'");
+    expect(bicep).toContain("nextHopIpAddress: '10.2.0.4'");
+    expect(bicep).toContain('id: rt1.id'); // subnet route-table association
+    expect(bicep).toContain(
+      "resource peer1 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2024-05-01'");
+    expect(bicep).toContain('parent: vnetSpoke');
+    expect(bicep).toContain('id: vnetHub.id');
+    expect(bicep).toContain('allowVirtualNetworkAccess: true');
+    expect(bicep).not.toContain('allowGatewayTransit'); // not set => not invented
+    expect(bicep).not.toContain('disableBgpRoutePropagation');
+  });
+
+  it('unmapped kinds and broken references become comments, not drops', () => {
+    const bicep = designToBicep('Lab', [
+      { id: 'gw-1', kind: 'vpnGateway', name: 'vpngw' },
+      { id: 'sn-x', kind: 'subnet', name: 'sn-x', prefix: '10.9.0.0/24' },
+      { id: 'vm-x', kind: 'vm', name: 'vm-x' },
+    ]);
+    expect(bicep).toContain("vpnGateway 'vpngw' (gw-1): not mapped to Bicep");
+    expect(bicep).toContain("subnet 'sn-x' (sn-x): parent VNet MISSING");
+    expect(bicep).toContain("privateIPAllocationMethod: 'Dynamic'");
+    expect(bicep).toContain('subnet reference omitted');
+  });
+
+  it('escapes Bicep strings and slugifies the filename', () => {
+    expect(bicepString("a'b ${x} \\ c")).toBe("'a\\'b \\${x} \\\\ c'");
+    expect(bicepFilename('Basic VNet lab')).toBe('basic-vnet-lab.bicep');
+    expect(bicepFilename('  ')).toBe('azure-playground-design.bicep');
+  });
+});
