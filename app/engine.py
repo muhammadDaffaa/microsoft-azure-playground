@@ -1,4 +1,4 @@
-"""Deterministic dynamic simulation engine for Microsoft Azure Playground.
+"""Deterministic dynamic simulation engine for Azure Playground.
 
 Model first: plain serialisable state in, event log out. No I/O, no clock,
 no randomness beyond the recorded seed. Animation and text twin are views
@@ -218,7 +218,7 @@ def build_preview(nodes, log, broken, serving, rerouted_from):
     title = cfg.get("site_title") or (f"{name} is running" if status == 200
                                       else "Service unavailable")
     message = cfg.get("site_message") or (
-        "Hello from Microsoft Azure Playground — this page is served by the "
+        "Hello from Azure Playground — this page is served by the "
         "compute resource in your design." if status == 200 else
         "The entry health probe found no healthy backend. "
         "Add a second compute resource or fix the inner config, then re-run Flow.")

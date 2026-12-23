@@ -1,4 +1,4 @@
-"""Model Context Protocol (MCP) surface for Microsoft Azure Playground.
+"""Model Context Protocol (MCP) surface for Azure Playground.
 
 Safety boundary (deliberate):
 - Streamable HTTP only, mounted by app.main at /mcp. Exposure decision
@@ -117,7 +117,7 @@ def build_mcp_server(
     """Build the MCP server over the same in-memory truth as the REST API."""
     mcp = MCPServer(
         "azure-architecture-playground",
-        title="Microsoft Azure Playground",
+        title="Azure Playground",
         description=(
             "Docs-validated Azure service catalog, Architecture what-if labs, and a "
             "deterministic architecture simulator. Educational model only; "

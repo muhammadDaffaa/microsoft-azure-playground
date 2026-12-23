@@ -1,4 +1,4 @@
-"""Microsoft Azure Playground — FastAPI + SQLite.
+"""Azure Playground — FastAPI + SQLite.
 Public VM deployment (anonymous sessions, no login) or private LAN/Tailscale,
 selected by PUBLIC_SESSIONS; see README "Deployment truth".
 No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
@@ -105,7 +105,7 @@ async def lifespan(app):
         yield
 
 app = FastAPI(
-    title="Microsoft Azure Playground", version="0.3.0", lifespan=lifespan,
+    title="Azure Playground", version="0.3.0", lifespan=lifespan,
     description="Docs-validated Azure catalog + deterministic architecture simulator. "
                 "REST under /api, MCP (Streamable HTTP, read/simulate only) at /mcp. "
                 "Educational model; no real Azure resources.")

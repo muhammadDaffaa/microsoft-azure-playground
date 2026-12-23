@@ -1,15 +1,15 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Microsoft Azure Playground</title>
-<meta name="description" content="Interactive Microsoft Azure architecture lab: drag services onto a region/AZ canvas, connect them, simulate traffic, attacks and downtime. Independent educational lab, not Microsoft.">
-<meta name="application-name" content="Microsoft Azure Playground">
+<title>Azure Playground</title>
+<meta name="description" content="Interactive Azure architecture lab: drag services onto a region/AZ canvas, connect them, simulate traffic, attacks and downtime. Independent educational lab, not Microsoft.">
+<meta name="application-name" content="Azure Playground">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Microsoft Azure Playground">
-<meta property="og:title" content="Microsoft Azure Playground">
+<meta property="og:site_name" content="Azure Playground">
+<meta property="og:title" content="Azure Playground">
 <meta property="og:description" content="Drag Azure services onto a region/AZ canvas, connect them, and simulate traffic, attacks and downtime. Independent educational lab, not Microsoft.">
 <meta property="og:url" content="https://azureplayground.eastasia.cloudapp.azure.com/">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Microsoft Azure Playground">
+<meta name="twitter:title" content="Azure Playground">
 <meta name="twitter:description" content="Interactive Azure architecture lab: build, connect, simulate traffic, attacks and downtime.">
 <style>
 :root{--bg:#eef2f7;--card:#fff;--ink:#12233d;--mut:#63738c;--acc:#0b5cad;--ok:#0a7d4f;--bad:#c0392b;--warn:#b7791f;--line:#d7e1ee;
@@ -391,7 +391,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.lab:hover,.dev:hover,.chip:hover,.play:hover{transform:none}}
 </style></head><body>
 <header>
- <div class="logo">◆ Microsoft Azure <span>Playground</span></div>
+ <div class="logo">◆ Azure <span>Playground</span></div>
  <div class="hsub" id="hsub">Indonesia Central · 3 AZ</div>
  <div class="seg"><button id="mBuild" class="on" onclick="setMode('build')">Build</button><button id="mSim" onclick="setMode('sim')">Simulate</button></div>
  <button class="hbtn" onclick="toggleWorld()">🌍 World</button>
@@ -400,7 +400,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.node:focus-visibl
  <button class="hbtn" onclick="saveProject()">Save project</button>
  <span title="Pi"><span class="dot"></span></span>
 </header>
-<div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Microsoft Azure Playground… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
+<div id="boot" style="padding:14px 16px;font-size:14px;color:#12233d;background:#fff8e6;border-bottom:1px solid #e8d9ae">⏳ Loading Azure Playground… if this stays, check Tailscale / airplane mode, then <button onclick="location.reload()" style="font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff">Retry</button></div>
 <main>
  <aside id="rail">
   <h4>Labs</h4><div id="labs"></div>
@@ -1540,5 +1540,5 @@ async function renderWorld(){
    regions.filter(r=>r.area===a).map(r=>`<button class="rchip ${r.id===regionA?"on":r.id===regionB?"b":""}"
     onclick="setRegion('A','${r.id}')" title="${esc(r.location)} · paired ${esc(r.paired||"N/A")}">${esc(r.name)}<small>${r.az_count?r.az_count+" AZ":"no AZ"}</small></button>`).join("")+"</div>").join("")}</div>`;
 }
-init().then(()=>{const b=$("boot");if(b&&b.remove)b.remove()}).catch(e=>{const b=$("boot");if(b)b.innerHTML="⚠️ Microsoft Azure Playground failed to load ("+esc(e&&e.message||e)+"). Check Tailscale / airplane mode, then <button onclick=\"location.reload()\" style=\"font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff\">Retry</button>";console.error(e)});
+init().then(()=>{const b=$("boot");if(b&&b.remove)b.remove()}).catch(e=>{const b=$("boot");if(b)b.innerHTML="⚠️ Azure Playground failed to load ("+esc(e&&e.message||e)+"). Check Tailscale / airplane mode, then <button onclick=\"location.reload()\" style=\"font:inherit;padding:4px 12px;border-radius:8px;border:1px solid #b7791f;background:#fff\">Retry</button>";console.error(e)});
 </script></body></html>
