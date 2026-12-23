@@ -13,9 +13,9 @@ import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
   copySharedProject, createShare, deleteProject, duplicateProject,
   fetchAccount, fetchCatalog, getProject, getSharedProject,
-  importAzureSnapshot, listProjects, loginAccount, logoutAccount,
-  registerAccount, runDiagnostic, saveProject, updateProject,
-  type AccountState, type DiagnosticKind, type ProjectSummary,
+  importAzureSnapshot, listProjects, listShares, loginAccount, logoutAccount,
+  registerAccount, revokeShare, runDiagnostic, saveProject, updateProject,
+  type AccountState, type DiagnosticKind, type ProjectShare, type ProjectSummary,
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
@@ -134,6 +134,8 @@ function Workspace() {
   const [handle, setHandle] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [sharedToken, setSharedToken] = useState<string | null>(null);
+  const [sharesOpen, setSharesOpen] = useState(false);
+  const [shares, setShares] = useState<ProjectShare[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
@@ -431,8 +433,31 @@ function Workspace() {
       const url = `${window.location.origin}${share.share_path}`;
       try { await navigator.clipboard.writeText(url); } catch { /* link shown below */ }
       s.setNotice(`Read-only share link (30 days, copied if clipboard allowed): ${url}`);
+      if (sharesOpen) await refreshShares();
     } catch (e) {
       s.setError(`Share failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function refreshShares() {
+    if (s.projectId == null) { setShares([]); return; }
+    try { setShares(await listShares(s.projectId)); }
+    catch (e) {
+      setShares([]);
+      s.setError(`Share list failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onRevokeShare(shareId: number) {
+    if (s.projectId == null) return;
+    if (!window.confirm(`Revoke share link #${shareId}? Anyone holding it loses access immediately.`)) return;
+    s.setError(null); s.setNotice(null);
+    try {
+      await revokeShare(s.projectId, shareId);
+      await refreshShares();
+      s.setNotice(`Share link #${shareId} revoked`);
+    } catch (e) {
+      s.setError(`Revoke failed — ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -502,6 +527,14 @@ function Workspace() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
         <button onClick={() => void onShare()} disabled={s.projectId == null}
           title="Create a revocable read-only share link for the saved project">Share</button>
+        <button aria-expanded={sharesOpen} disabled={s.projectId == null}
+          onClick={() => {
+            setSharesOpen(!sharesOpen);
+            if (!sharesOpen) void refreshShares();
+          }}
+          title="List and revoke read-only share links for the saved project">
+          Manage shares
+        </button>
         <button onClick={() => connectedRef.current?.click()}
           title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
           Import Azure snapshot
@@ -548,6 +581,43 @@ function Workspace() {
               <button onClick={() => void onAccount('login')}>Log in</button>
             </>
           ))}
+        </section>
+      )}
+
+      {sharesOpen && (
+        <section className="projects" aria-label="Share links">
+          <strong>Read-only share links</strong>
+          <span className="muted">
+            {s.projectId == null
+              ? 'Save the project first.'
+              : `Project #${s.projectId}. Revoking takes effect immediately; the original link text is not stored.`}
+          </span>
+          <button disabled={s.projectId == null} onClick={() => void refreshShares()}>Refresh shares</button>
+          {shares === null ? <p className="muted">Loading…</p>
+            : shares.length === 0 ? <p className="muted">No share links yet — press Share.</p>
+            : (
+              <ul>
+                {shares.map((share) => {
+                  const expired = share.expires_at * 1000 <= Date.now();
+                  const status = share.revoked_at ? 'revoked' : expired ? 'expired' : 'active';
+                  return (
+                    <li key={share.id}>
+                      <span>
+                        #{share.id} · {status} · created{' '}
+                        {new Date(share.created_at * 1000).toLocaleString()} · expires{' '}
+                        {new Date(share.expires_at * 1000).toLocaleString()}
+                      </span>
+                      {status === 'active' && (
+                        <button className="danger-inline"
+                          onClick={() => void onRevokeShare(share.id)}>
+                          Revoke #{share.id}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
         </section>
       )}
 

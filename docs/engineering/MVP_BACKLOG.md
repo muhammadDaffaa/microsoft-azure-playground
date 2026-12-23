@@ -176,3 +176,12 @@ copy-to-workspace, and connected read-only Azure snapshot import
 reported, no credentials/ARM calls/mutation). Live OAuth/ARM connected
 mode and additional providers remain unimplemented and need separate
 approval.
+
+Evaluation follow-up (24 Dec 2026): share-link management is now exposed in
+the workspace UI (list active/expired/revoked links for the saved project,
+revoke with confirmation) over the existing owner-scoped list/revoke API.
+Live deployment was not re-verified in this pass because the Azure VM was
+unreachable; deploy + live check remain pending VM availability. Account
+recovery, live OAuth/ARM connected mode, additional providers, catalog
+expansion beyond 93, VM cost/budget/auto-shutdown, and public-promotion
+licence review remain open decisions.
