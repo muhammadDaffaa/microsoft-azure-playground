@@ -1,0 +1,342 @@
+== compose services ==
+azure-playground
+caddy
+== containers ==
+azure-playground-caddy caddy:2-alpine Up 49 minutes
+azure-playground azure-playground-azure-playground Up 48 minutes (healthy)
+== image ==
+sha256:78b84f975d2432256e5511383e6ed4a0661cd00f8df7089f8b640e4a08d936e5 azure-playground-azure-playground
+sha256:78b84f975d2432256e5511383e6ed4a0661cd00f8df7089f8b640e4a08d936e5 [azure-playground-azure-playground@sha256:78b84f975d2432256e5511383e6ed4a0661cd00f8df7089f8b640e4a08d936e5] 2026-12-23T04:36:19.620841929Z
+== app tree ==
+app/.gitignore
+app/Dockerfile
+app/README.md
+app/app/catalog.json
+app/app/engine.py
+app/app/main.py
+app/app/mcp_api.py
+app/app/pricing.py
+app/app/regions.py
+app/app/registry.py
+app/app/resource_config.py
+app/app/scenarios/az2-down-web.json
+app/app/scenarios/azure-landing-zone.json
+app/app/scenarios/multi-region.json
+app/app/scenarios/private-endpoint-dns.json
+app/app/scenarios/sqli-waf.json
+app/app/simcore/__init__.py
+app/app/simcore/diagnostics.py
+app/app/simcore/dns.py
+app/app/simcore/ipam.py
+app/app/simcore/nsg.py
+app/app/simcore/routing.py
+app/app/simcore/topology.py
+app/app/simcore/traffic.py
+app/app/static/icons/NOTICE.txt
+app/app/static/icons/advisor.svg
+app/app/static/icons/ai-bot-service.svg
+app/app/static/icons/api-center.svg
+app/app/static/icons/api-management.svg
+app/app/static/icons/app-configuration.svg
+app/app/static/icons/app-service.svg
+app/app/static/icons/application-gateway-v2.svg
+app/app/static/icons/automation.svg
+app/app/static/icons/backup.svg
+app/app/static/icons/bastion.svg
+app/app/static/icons/batch.svg
+app/app/static/icons/blob-storage.svg
+app/app/static/icons/chaos-studio.svg
+app/app/static/icons/cloud-shell.svg
+app/app/static/icons/compute-gallery.svg
+app/app/static/icons/container-apps.svg
+app/app/static/icons/container-instances.svg
+app/app/static/icons/container-registry.svg
+app/app/static/icons/content-delivery-network.svg
+app/app/static/icons/cosmos-db.svg
+app/app/static/icons/data-explorer.svg
+app/app/static/icons/data-factory.svg
+app/app/static/icons/database-for-mysql.svg
+app/app/static/icons/database-for-postgresql.svg
+app/app/static/icons/databricks.svg
+app/app/static/icons/ddos-protection.svg
+app/app/static/icons/dedicated-host.svg
+app/app/static/icons/devops.svg
+app/app/static/icons/disk-storage.svg
+app/app/static/icons/dns-private-resolver.svg
+app/app/static/icons/dns-private-zones.svg
+app/app/static/icons/dns-public-zones.svg
+app/app/static/icons/documentdb.svg
+app/app/static/icons/elastic-san.svg
+app/app/static/icons/event-grid.svg
+app/app/static/icons/event-hubs.svg
+app/app/static/icons/expressroute-gateway.svg
+app/app/static/icons/files.svg
+app/app/static/icons/firewall-manager.svg
+app/app/static/icons/firewall.svg
+app/app/static/icons/front-door.svg
+app/app/static/icons/functions.svg
+app/app/static/icons/hdinsight.svg
+app/app/static/icons/iot-hub.svg
+app/app/static/icons/key-vault.svg
+app/app/static/icons/kubernetes-service-aks.svg
+app/app/static/icons/lighthouse.svg
+app/app/static/icons/load-balancer.svg
+app/app/static/icons/logic-apps.svg
+app/app/static/icons/managed-grafana.svg
+app/app/static/icons/managed-redis.svg
+app/app/static/icons/manifest.json
+app/app/static/icons/migrate.svg
+app/app/static/icons/monitor-application-insights.svg
+app/app/static/icons/monitor-logs.svg
+app/app/static/icons/ms-defender-for-cloud.svg
+app/app/static/icons/ms-entra-domain-services.svg
+app/app/static/icons/ms-sentinel.svg
+app/app/static/icons/nat-gateway.svg
+app/app/static/icons/netapp-files.svg
+app/app/static/icons/network-watcher.svg
+app/app/static/icons/notification-hubs.svg
+app/app/static/icons/policy.svg
+app/app/static/icons/power-bi-embedded.svg
+app/app/static/icons/private-link-service.svg
+app/app/static/icons/public-ip-address.svg
+app/app/static/icons/queue-storage.svg
+app/app/static/icons/red-hat-openshift.svg
+app/app/static/icons/resource-graph.svg
+app/app/static/icons/resource-manager.svg
+app/app/static/icons/route-server.svg
+app/app/static/icons/service-bus.svg
+app/app/static/icons/service-fabric.svg
+app/app/static/icons/signalr-service.svg
+app/app/static/icons/site-recovery.svg
+app/app/static/icons/sql-database.svg
+app/app/static/icons/sql-managed-instance.svg
+app/app/static/icons/sql-server-on-virtual-machines.svg
+app/app/static/icons/static-web-apps.svg
+app/app/static/icons/stream-analytics.svg
+app/app/static/icons/table-storage.svg
+app/app/static/icons/traffic-manager.svg
+app/app/static/icons/ultra-disk-storage.svg
+app/app/static/icons/virtual-desktop.svg
+app/app/static/icons/virtual-machine-scale-sets.svg
+app/app/static/icons/virtual-machines.svg
+app/app/static/icons/virtual-network-manager.svg
+app/app/static/icons/virtual-network.svg
+app/app/static/icons/virtual-wan.svg
+app/app/static/icons/vmware-solution.svg
+app/app/static/icons/vpn-gateway.svg
+app/app/static/icons/web-pubsub.svg
+app/app/static/index.html
+app/docker-compose.public.yml
+app/docker-compose.yml
+app/docs/architecture/CONNECTION_MODEL.md
+app/docs/architecture/NETWORK_BEHAVIOR.md
+app/docs/architecture/RESOURCE_SCHEMA.md
+app/docs/architecture/SECURITY_MODEL.md
+app/docs/architecture/SIMULATION_ENGINE.md
+app/docs/architecture/TARGET_ARCHITECTURE.md
+app/docs/audit/EXISTING_PROJECT_AUDIT.md
+app/docs/audit/TECHNICAL_DEBT.md
+app/docs/decisions/ADR.md
+app/docs/engineering/IMPLEMENTATION_PLAN.md
+app/docs/engineering/MVP_BACKLOG.md
+app/docs/engineering/TEST_STRATEGY.md
+app/docs/product/FEATURE_SPECIFICATION.md
+app/docs/product/PRODUCT_VISION.md
+app/docs/product/USER_JOURNEYS.md
+app/requirements-dev.txt
+app/requirements.lock
+app/requirements.txt
+app/scripts/build_catalog.py
+app/scripts/catalog_refresh.py
+app/scripts/fetch_icons.py
+app/tests/test_api.py
+app/tests/test_dynamic_links.py
+app/tests/test_engine.py
+app/tests/test_mcp.py
+app/tests/test_naming.py
+app/tests/test_phase0.py
+app/tests/test_pricing.py
+app/tests/test_public_sessions.py
+app/tests/test_regions.py
+app/tests/test_resource_config.py
+app/tests/test_simcore.py
+app/tests/test_traffic.py
+== checksums ==
+5529c0a997c362311814b9a8391005ef916996efbddd12d91049590761d48e23  app/.gitignore
+f26d7144d1e23cf936ad5655d2c45ccfd51c8db499e20452588cf5e0265c90aa  app/Dockerfile
+ac91a9cfe20fe824db4a7a8b803f8253087a4b9f9749c0604b00b59ea52fa53c  app/README.md
+9d200ae44a40a632c33829be52a9117815e6563361252cccd724964679c3bdab  app/app/catalog.json
+759b2c7c8f62db40c7210fc8f92dcae95c1ada579683e33f2d6d528ec4012864  app/app/engine.py
+1945d9c13b443519e3d57ecbe6524f0fdfa1b39c8ee4f0719f9b5722944712ca  app/app/main.py
+8af646ac1bdaad7ad8170ee0f6781f89b3b3da7fd0fa22b1bc1a60230ce859a8  app/app/mcp_api.py
+e77d447e1fd2ff9a4b21f22ae8192fbe2ff06679ee52633f6d83dd114dc7e9b3  app/app/pricing.py
+274b31da568812537a206a345480a7471000ea490fff27e2cd01242a83f0819b  app/app/regions.py
+17eaf62998acfe403c53f93f896e58120e0fa922735d5c6e304afb618ffd5c13  app/app/registry.py
+689b8dc5cd25cd96ce06059fdfa3778b9e27895381f38c6204179ccc569a3d35  app/app/resource_config.py
+1566be29b44c7dfb84513238d72d24ba748a9aeea61eed29cce1191e8ccab4ab  app/app/scenarios/az2-down-web.json
+3eb556d1606e48ad1f36e706e41130004f515a2ac36ab90a7f63627a7a683865  app/app/scenarios/azure-landing-zone.json
+b6dd3837ba69c7895d0dbb15fc4092b611f1be50eaca56ac254ef0ab44e10cef  app/app/scenarios/multi-region.json
+d6df3e26b5dda9e455d6d573ee9215fc320db13fc9d3afc49f253e8b26a2e982  app/app/scenarios/private-endpoint-dns.json
+fda34dc20675aa2410120b4a843e3838be232162a9245adc33070be995c00bee  app/app/scenarios/sqli-waf.json
+e14a10884b74fe1a9efcaf8cb48e71e89f83a94ff7f7dca3756314d1a3ca064c  app/app/simcore/__init__.py
+f47aa1c14419c8a413de3d60f93d118afabefd87348477120d51850d8111c48e  app/app/simcore/diagnostics.py
+e8b912bc5a3c52912779c8268332a11986a3ce74489a83b7aaf0efaf55c45fbb  app/app/simcore/dns.py
+31b0daeb722d56ece963a1ef54600af6ed8da811544a5fcb5966a545a632ab8d  app/app/simcore/ipam.py
+00177b92714d84a776afd737ec7a2e4f1a67b4bb93d6db6eafe6b2b0d56b158c  app/app/simcore/nsg.py
+5223991471a9ed36838843d5ab576373ad529e79c18b0332afe270014b5db5dd  app/app/simcore/routing.py
+937198acecb65e9449c7c4cac8401f9489e5f6c4ccc66022c62f9797d447908d  app/app/simcore/topology.py
+3dfb801550218562d54b08048e498139e4aa37633c71bc8623dfc268f155e1e6  app/app/simcore/traffic.py
+2289a5513294736bafb4228380e8b6f8a8eff255a47c5c4e17587ecc07b19123  app/app/static/icons/NOTICE.txt
+f2a97cf6149f5025ee526489d6aaf9c23d61234cda1939317750bd2bb8a16753  app/app/static/icons/advisor.svg
+df1d3d5d84d2f1fa27ccbbd5198cec7e67834b3cd1d7a58d7e4343f128a55ea8  app/app/static/icons/ai-bot-service.svg
+3a14d20c47cf4cf8ff4891e09d2eb775eeafc2bb6ce0629d2d8d6470f69725a7  app/app/static/icons/api-center.svg
+cf794288575f2f7b080c50aa8319d42b02a2f2ae5351e4712c574353fc801f9a  app/app/static/icons/api-management.svg
+d39322382b9894cee4c3608e56e44217376ac8e4fa98a5d2e9c0c7ed27155e6a  app/app/static/icons/app-configuration.svg
+529d83fc80637a96b6d27f6cfac7536e1c5f9b1b67f58aef4e2e3d6f47fd4925  app/app/static/icons/app-service.svg
+531e668e47cf61872b2811ec67dcc103cee2ecc1d272f07132d6196d68ba6c19  app/app/static/icons/application-gateway-v2.svg
+4ad2825c024842fa6ea8875cf4098a8574b33b329301163282a7c6df43d6d7b4  app/app/static/icons/automation.svg
+f086695b1a1afd7e2988e3a858e68105a0f3ad5ef798d7ab37f4266c4f32a6b8  app/app/static/icons/backup.svg
+7d3c33e355b9e180bb96491492ff856e379c27b3e7920526e2552c9b1593d3cb  app/app/static/icons/bastion.svg
+1868b4c6597d8d009df1d62dd24e7a53d7d50326a540d3ec07e7ce860dbbe418  app/app/static/icons/batch.svg
+7190d3bb14ce30ce74bd0af873915830fe821e8c5f6ef6f3149e6f7cfb2aa4f7  app/app/static/icons/blob-storage.svg
+55e343f15b235432f282ba51c27be4a26c9aa2a8f5911468e5af01b9436e0089  app/app/static/icons/chaos-studio.svg
+88fab60bd377a95e184c6b60766c6754bb6824029a778e9c536ddc245fcd567e  app/app/static/icons/cloud-shell.svg
+78ec8a87d920ae6d968371a66c149d261d33761041fa5ce2efabb245f4bd24f9  app/app/static/icons/compute-gallery.svg
+3cf4ba9242e31496f778a27e92c9c2b2a09664f105c58325d5e2dcb142d3c3b9  app/app/static/icons/container-apps.svg
+7d8c8ebd6a298a2cbc892b1ec73e9c379bd97ea5715ac5923d816bc132db7d77  app/app/static/icons/container-instances.svg
+c134b0a442f203a7eeeb6f99a1f02ed34e51373d7fca59f96c9f125874c9d7d4  app/app/static/icons/container-registry.svg
+ca24db4a41eb371324c9ae1ade1e114b27824a46671ebf58c51e3c10265114d9  app/app/static/icons/content-delivery-network.svg
+b6f1f2afac15762d1de44366d34984c5a3e6e58f94d9e81407ac01565212e8e3  app/app/static/icons/cosmos-db.svg
+9095fd99f805f8db4945f1958c12205618ef508ea108a315deeeb13a9bc4de0c  app/app/static/icons/data-explorer.svg
+a16a9c345c72e9342874425ea5883900df601ec815e5babbcf67085d5e2fa582  app/app/static/icons/data-factory.svg
+c04e7d46a45d722e9fde06976843263cb1ef80fd6a5005dd9ce720aa130688ee  app/app/static/icons/database-for-mysql.svg
+8232e8ecfbd607ce3b54646199805a823646d71e552f9aa71e7a3952cde35620  app/app/static/icons/database-for-postgresql.svg
+ea499005b9f8ed811d14e5e048fe6138ca2aa89250373c71e32f39793acb8dc4  app/app/static/icons/databricks.svg
+6ac2a54b00df9df74d7a4492a6d5136b75eaa498cb1f5f85b8d031c7149103ce  app/app/static/icons/ddos-protection.svg
+2596d46579dd6f2faff3324425f6d8c38a5361f472e8390089244fc6334c7680  app/app/static/icons/dedicated-host.svg
+15b5068ceeb28f0f3cf566aa8cf99619f99d47059d7a91fda0ef47091a71a041  app/app/static/icons/devops.svg
+7ab5cc684d995ff898448b32424a55bbb5c6669a83a0bb7c547047fec21f292f  app/app/static/icons/disk-storage.svg
+990d109df8bac6312c886afdf0b521145baa88df78701afca51d7c8f8eaba9ce  app/app/static/icons/dns-private-resolver.svg
+e6aaa1380e974af7d0aba1bb8380ecfab3f95182a595a28692aa3f963bcf9fac  app/app/static/icons/dns-private-zones.svg
+e6aaa1380e974af7d0aba1bb8380ecfab3f95182a595a28692aa3f963bcf9fac  app/app/static/icons/dns-public-zones.svg
+e25d3fdee4964b6bc3feca777d4d9132a435f35bc78a6dd33e0d17b981169373  app/app/static/icons/documentdb.svg
+48bbb63fc096cb063ad4c9d751704856d346187c7d24595d41dd1314c78b53ff  app/app/static/icons/elastic-san.svg
+106cc8427fde7c558fb90dccb381372954d436ac8122cb7afc442b05f7ef2b82  app/app/static/icons/event-grid.svg
+55187fecea1de7b135e53cc100bc765ad06ab419365263456bf548906c3107f8  app/app/static/icons/event-hubs.svg
+0087cb8e3027b750c18249915b620e67348d12cb6d147f10c6a701976c948696  app/app/static/icons/expressroute-gateway.svg
+7190d3bb14ce30ce74bd0af873915830fe821e8c5f6ef6f3149e6f7cfb2aa4f7  app/app/static/icons/files.svg
+175ddcc101200eda34d1182b0075cfb3d802fe6988bc1993a94a4614bda5b62f  app/app/static/icons/firewall-manager.svg
+154c416cc15b95b7c6c1ab61a5ecb33f14845197b7d163bd9dc6f1968c14be1e  app/app/static/icons/firewall.svg
+b2e9c9a8b091a0694532257354dea94bb8c65b33876826e44dbc9b2aae01cf17  app/app/static/icons/front-door.svg
+1a6c9c108d5f63f7b78bc6fbc464059acd2eaa8c1d111e9bcd28a8b2cdf470b9  app/app/static/icons/functions.svg
+9b0e904e3970e0bfc1a3c7142d2cf5f64f51536b928a92844f3fe87272376f9d  app/app/static/icons/hdinsight.svg
+919f07454d5648351455a60965a443c83b51e1f725ab70478d5f579349a29649  app/app/static/icons/iot-hub.svg
+712b426f54f0fc50d0816dc79df709daa7ac5f93ccaf4e9b3527f627f6e9ad97  app/app/static/icons/key-vault.svg
+81954a481503057498d543a51863b2eb4673284e109662cdc421051d11dba25c  app/app/static/icons/kubernetes-service-aks.svg
+5f4a1a4b6bda094e8027b5dc0759117b9a7e1f160d5cfafa47e5c3835b096234  app/app/static/icons/lighthouse.svg
+169edfa4edbc0cab6fdc1eef9243925588504a16f7729734e0e2161a9ca1d16c  app/app/static/icons/load-balancer.svg
+3390e6337469e29d755a4077b64efcf0b0269ee871113417fd4458269351b438  app/app/static/icons/logic-apps.svg
+0a6c8a31178b6288930f4c52eb1ffcdded5ca6f7ee6d7c9b0b2766c35e5585ec  app/app/static/icons/managed-grafana.svg
+39a62e5d2c573c1a3184eb2a818a3be09b25716e976acbada62c777c41a67ab9  app/app/static/icons/managed-redis.svg
+8673d6faa6db08b0b4332c9629388aa5efd2b29c48bb6f782e898bededb94b28  app/app/static/icons/manifest.json
+8298e248913fbbb5f0ad36b1e0f7954146e8026c5ab39c58cf47d0477c8dc4f2  app/app/static/icons/migrate.svg
+36c73dea8b1598fbfff84890a2b409600f1339eec8c1bf1a896439e9da8f9dca  app/app/static/icons/monitor-application-insights.svg
+7a244a8d7260e84be5c904185db7b04994fe6ed345e2b224163bc5f7e3d97ce0  app/app/static/icons/monitor-logs.svg
+23ab6fbba1cd0ac5ffdc6ee7084e7cac3029c402dc18b8896331626f135c9513  app/app/static/icons/ms-defender-for-cloud.svg
+8b606d30fecf67a1b8e7194e38060f056db61c2c7052798cb9ac38809fe6f86d  app/app/static/icons/ms-entra-domain-services.svg
+754537541da48fd4957180d452bd64dfc4a9bbe4de4cbfdfa833ef8af556d16f  app/app/static/icons/ms-sentinel.svg
+0cd798c39a99ca7dee22069851b71cc1ae76a0cd5dc3cdff315e0f34b6ddb941  app/app/static/icons/nat-gateway.svg
+7602c24ecbcefe06bc16605f9ae2ba37aa1bca534cc2f1752a5b2926a1695d0a  app/app/static/icons/netapp-files.svg
+1e4b0ae5284577e33bbbc05b9e38e58acfa9b7947041e4768e8c82d4fff43413  app/app/static/icons/network-watcher.svg
+29337b155746d3f3901370b00919786e81360c937f5b2523a62c1098c874c6d6  app/app/static/icons/notification-hubs.svg
+c3dc70003e793bf73b497f8d8501cdc81f930ce1777fdbfe9b7450afe477771a  app/app/static/icons/policy.svg
+1b7f6c76e2994bcce0d4be0bc37b81588b0ecbb4a6d46e13403e0131b32a5d7a  app/app/static/icons/power-bi-embedded.svg
+99d9a16f622290d191470c90abdcec41081bdc370879dc85d105303b383d5a4f  app/app/static/icons/private-link-service.svg
+549fbcf643129dd913c8aa3424a51beb6b718c412ac4c7963214f00ef839c50b  app/app/static/icons/public-ip-address.svg
+1f37dad74544fe1e4d5f10d40a11e71b8026d5b11993539f9f19416224097a08  app/app/static/icons/queue-storage.svg
+c905492c8573b89175a4009097c1b07a3ab88692287bee7b47f6ed2ad499e78c  app/app/static/icons/red-hat-openshift.svg
+6e9262653086bd4e83184ba6abb2e8b39a29e676107540c1fcfa41b4c8c0db37  app/app/static/icons/resource-graph.svg
+8c508de25e43f64a54b8f7e8d33b5d482eca41709a2c2acf0f38dda98a34c3f4  app/app/static/icons/resource-manager.svg
+35e8c944c421df784968527da67e7e17dac41ff3b0d2de945abc90d0e699f0ef  app/app/static/icons/route-server.svg
+eaf42cb87aedf608f60d40b601eb86491daaa71b8eab40a935e8e7fa2e62a2cf  app/app/static/icons/service-bus.svg
+2142871284eceb5dca35e9dc384b89c1a28f81afad6adf50f30177900117c376  app/app/static/icons/service-fabric.svg
+ccacc371b9823f3d9a5b1cbc27a287e33e07e261d2caf4f0940d65751b37e0ad  app/app/static/icons/signalr-service.svg
+f086695b1a1afd7e2988e3a858e68105a0f3ad5ef798d7ab37f4266c4f32a6b8  app/app/static/icons/site-recovery.svg
+a26124a2b188ccf910520c935c726f7364e0f5935d7a4319ebcab9c80a40e475  app/app/static/icons/sql-database.svg
+ecf79797b7a8f7825eb4c987b1269d035fe3408f999149f29106fc24a62b0452  app/app/static/icons/sql-managed-instance.svg
+72c6104c5f2199f6eaebbc215c5cb78dea9c1d571b95f470341ca7f83eee5be8  app/app/static/icons/sql-server-on-virtual-machines.svg
+c3075406ba25213b52f9fdbee5dfeb3cc31217be17a867ed6dca32020ec03646  app/app/static/icons/static-web-apps.svg
+4a3377b4e4100ed087bd659abd8d22a014703947a74cb33b3b5cffb1a3803ca0  app/app/static/icons/stream-analytics.svg
+67c1049da14e020ef6fffacb55326f8f2720e95982e0ce12a5e5989374cbe6fc  app/app/static/icons/table-storage.svg
+b4305970b3d623a9a7bd59d77df41cd9f6821128e2f95a2fb8d13f64c8ebe071  app/app/static/icons/traffic-manager.svg
+7ab5cc684d995ff898448b32424a55bbb5c6669a83a0bb7c547047fec21f292f  app/app/static/icons/ultra-disk-storage.svg
+34e8873ecd2196493128bbc74a328fb97febeec1c619c374870b74e044fd93ed  app/app/static/icons/virtual-desktop.svg
+a53772c07fe89cdbb876ce77e22dba0863c1459173b77a1eec73fbdd2048637f  app/app/static/icons/virtual-machine-scale-sets.svg
+092d18ffadec9ec0e5af129186dc7bc2a80544011e55f965604ed4b13873e0fc  app/app/static/icons/virtual-machines.svg
+78235d74c45a04f3d1926f28e3f9372c8fcd6ec88519e14fa2ee3e509253f3ef  app/app/static/icons/virtual-network-manager.svg
+64a5e75ecef2f9f69067faa2eb131266cb8f2858706f8ab74bfea5ad0d98b14d  app/app/static/icons/virtual-network.svg
+c0d0f5fe0d2c8e26fe4317ed7227ba4bb6a7d577afac631fb8141401346c4694  app/app/static/icons/virtual-wan.svg
+d1ed36fccc4644e5adee7173ad5db9ab29e366cd07a59d5acdd922d0c76ce6ad  app/app/static/icons/vmware-solution.svg
+5ed14416dafff4e946fae5b68b9c86e8c9a9bbaa37ab94324a5d94c5cfbcb106  app/app/static/icons/vpn-gateway.svg
+2e8206f9581045e3acc350b1a80b1aca2339e6a56f741c0c37249a7a062981cc  app/app/static/icons/web-pubsub.svg
+113fa42b69936b4a6e00351007a95bd2f01033d63e12bb17f769caa8330fef95  app/app/static/index.html
+1f558aa69ec7f2cd79c6a6a09bee07802befe9570359ad1513bdf64e2fbde595  app/docker-compose.public.yml
+e211aa6965540d2ce7929a2b7b46f913f963f05edcdde46cb766149c5af16ca3  app/docker-compose.yml
+4a22c8fd0470ce0e8cd86445ee089c36e21377fb3de95f72791284b9372c91f3  app/docs/architecture/CONNECTION_MODEL.md
+9a747ce3c99619df9c3d856edd618b45b7c52a64c9b585a7fe988846c5441b08  app/docs/architecture/NETWORK_BEHAVIOR.md
+be868c0784f2ec029be9cbfb462fd3da54123f8e11ecddca540c06925cd441d2  app/docs/architecture/RESOURCE_SCHEMA.md
+60eff9abd171f450c69d0f5ffe92a8040e1e37e6c7670c1d4bb6692b774e8aeb  app/docs/architecture/SECURITY_MODEL.md
+c70a5c814bdaeff994643d09776e89c836c94e07e7b44e890a972b29436fca71  app/docs/architecture/SIMULATION_ENGINE.md
+35ecce41aecf0fb35096a12e8f8a601838502f9431cfea820671234f87753b0c  app/docs/architecture/TARGET_ARCHITECTURE.md
+ece678792086795e710ffbb6266ee32fea3c002796c4af8f6cd7d13e5b616a1c  app/docs/audit/EXISTING_PROJECT_AUDIT.md
+3ccc300cd8a6a00bbcaac0cc4e5bf5d038c38330afa8fef2dc193cbbe50efb51  app/docs/audit/TECHNICAL_DEBT.md
+24c2b86d6aa2b9052364c5927ac2520d6d84edbf1bb97ad57caad7ddf5a280d3  app/docs/decisions/ADR.md
+9e25bf1ef08a523b86351f64996eefaae816dd05dab14cf5ed90808c170a951e  app/docs/engineering/IMPLEMENTATION_PLAN.md
+99a2a03550f6f8dcdcd95f60cad4e93feb3589b9317fbf7d6d1bc68c2b101401  app/docs/engineering/MVP_BACKLOG.md
+04b08a07776c804755ca13bb77203cf4034e586e3f42a4082b5dea17c99b5c3a  app/docs/engineering/TEST_STRATEGY.md
+da496a264d3c231dc07086a0227f64dc1f117256a75fd022f61e81d18d32c9de  app/docs/product/FEATURE_SPECIFICATION.md
+89338dee5ec19c606a63db4110f10563de662d0321b1d4551707cd1da31fd1cd  app/docs/product/PRODUCT_VISION.md
+35bdc68f7f5dc86d761dce264787465fa49e709d7bf4c4048a4e3a65b6a279be  app/docs/product/USER_JOURNEYS.md
+f0fcb67f9664ecf27d16830415c7ae47065c5802b43d5e75139263a26792806c  app/requirements-dev.txt
+0384f170404a727fdaa2a3c5e4ed38e9d612e230736c3d84cd73536e7c7f3f31  app/requirements.lock
+7df89542845183deeb289cba73f37626d41c5b21ba922828c3fbd4f9afcae368  app/requirements.txt
+cbe9d023519bdce7a2505df7bfafa9590e85ec1972ab1f710aff9ea38fd00215  app/scripts/build_catalog.py
+8a64e24b628238b6f73fd195912bdd1834b4f0b46258f1c4581db27f46dcda08  app/scripts/catalog_refresh.py
+1888d7e330dcf475985a5928e0ab9ac393b91d3bafea163415c2a19a12ceb77a  app/scripts/fetch_icons.py
+1b633ddcf1f04c949eba9372c49f039d095bacfbd8e94159a0d11a1c83c0e6c7  app/tests/test_api.py
+c22cee5ca51f6cd5d60daf6bbc281f358753884dd872b7162d4e24b03a0ece2a  app/tests/test_dynamic_links.py
+7b2140a8c881d34db90e65659d0b9807acc7ea728e5e0a721eab8d5eb48f67f3  app/tests/test_engine.py
+775d2b57cfd35b46155309899906388a46d8002b492f5aae70be6e1890194b6d  app/tests/test_mcp.py
+914a1da6c493730f2728c2776492f44427dac59f69ac50b8b8dc536642107d38  app/tests/test_naming.py
+dc59d845a05bce714fe7ca516f936ff25376d5183b50b00c649df46a833e6598  app/tests/test_phase0.py
+e1acbeb8ad41c905e94f5ecdd1872e1808decfcc453775823659802b5f334572  app/tests/test_pricing.py
+f0901f3ce19ea253bf3921f9917e15a6ee4f53b7b09525400d13b90c3a546d1f  app/tests/test_public_sessions.py
+491c4d4226857ea78b589aa7e55b6b507865baf17271bf3e3e0be717e6debff1  app/tests/test_regions.py
+e3167416b2afcfb4f817d17215669b5b058fac94a44dfd441d2bfee7890c6a87  app/tests/test_resource_config.py
+0ee5fc31b29b68f2a353335ba5225bb9101fff4f42d4132cc598f9e561c4180e  app/tests/test_simcore.py
+8e7e8d5d6e176c4c039b7ea9a944216c7553d17e2d21d4006ffcf9fdad076822  app/tests/test_traffic.py
+== root files ==
+total 52
+drwxr-xr-x 7 azureuser azureuser        4096 Dec 23 04:36 .
+drwxr-xr-x 3 root      root             4096 Dec 23 04:35 ..
+-rw------- 1 azureuser azureuser          99 Dec 23 03:38 .env
+-rw-rw---- 1 azureuser azureuser         593 Dec 23 03:38 Caddyfile
+drwxrwxr-x 6 azureuser azureuser        4096 Dec 23 04:36 app
+drwxr-xr-x 3 root      root             4096 Dec 23 03:36 caddy_config
+drwxr-xr-x 3 root      root             4096 Dec 23 03:36 caddy_data
+drwxr-xr-x 2       999 systemd-journal  4096 Dec 23 05:04 data
+-rw-rw-r-- 1 azureuser azureuser        1163 Dec 23 04:36 docker-compose.yml
+drwx------ 2 root      root            16384 Dec 23 04:35 lost+found
+1ff887030c165cace1b848420be32a6692090d37d1fcf83624254c0e7690a5c5  docker-compose.yml
+8c58ad7871275e9959e224324733eddaa59c9596bcf74069cf0f34ac2bd851f1  Caddyfile
+== env names only ==
+
+DATA_DIR
+GPG_KEY
+LANG
+MCP_ALLOWED_HOSTS
+MCP_ALLOWED_ORIGINS
+PATH
+PUBLIC_SESSIONS
+PYTHON_SHA256
+PYTHON_VERSION

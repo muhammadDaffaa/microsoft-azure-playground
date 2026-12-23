@@ -9,11 +9,15 @@ with tests + docs citation + capability-status update, or it does not ship.
 - [x] M0.1 README/deployment docs reconciled with public VM reality; VM compose
   profile versioned as template (`docker-compose.public.yml`, no secrets);
   MCP exposure decided: private by default (allowlist), documented in README.
-  OPEN: deployed source (catalog 103) vs repo (93) reconciliation — evidence
-  needed: deployed source committed here or redeploy from repo + VM env names.
-- [x] M0.2 `requirements.lock` pinned; non-root container + healthcheck; CI
-  installs from the lock.
-- [x] M0.3 Project `schema_version` (current 2) + validation + legacy upgrade
+  CLOSED 23 Dec 2026 (B0): production source recovered via Pi->VM,
+  153/153 files SHA-256 identical to repo HEAD `f82edcc`, catalog 93/47
+  both sides, env names recorded; evidence
+  `docs/audit/B0_PRODUCTION_SOURCE_RECOVERY_20261223.md`.
+- [x] M0.2 `requirements.lock` pinned; non-root container + healthcheck.
+  No GitHub Actions workflow (owner decision 23 Dec 2026: Muse GitHub App
+  lacks `workflows` permission); `scripts/ci.sh` is the local CI gate
+  (pytest + JSON validation + Docker build when a daemon is present).
+- [x] M0.3 Project `schema_version` (current 3, B2) + validation + legacy upgrade
   (edges → visual connections with findings), API-compatible.
 - [x] M0.4 Registry skeleton (`app/registry.py`, `GET /api/registry`): 93
   catalog types at honest status + 16 MVP network types with ports/capabilities.
@@ -33,7 +37,7 @@ with tests + docs citation + capability-status update, or it does not ship.
   events, outcomes, loop/hop bounds, snapshot hash, deterministic replay.
   Run persistence to SQLite still pending (results carry snapshot hash +
   engine version; storing runs is a later slice).
-- M1.5 Registry MVP types (VNet, Subnet, NIC, VM, Public IP, NSG, Route Table,
+- [x] M1.5 Registry MVP types (B1/B2, simcore-0.3.0) (VNet, Subnet, NIC, VM, Public IP, NSG, Route Table,
   Peering, VPN Gateway, LNG, VPN Connection, on-prem network/router/host,
   virtual appliance, Internet) with schemas/validation.
 - [x] M1.6 API contracts (23 Dec 2026): diagnostics
@@ -44,17 +48,17 @@ with tests + docs citation + capability-status update, or it does not ship.
 
 ## Milestone 2 — Workspace UI (parity + networking)
 
-- M2.1 TypeScript/React/Vite shell, React Flow canvas, Zustand store,
+- [x] M2.1 TypeScript/React/Vite shell, React Flow canvas, Zustand store,
   command history (undo/redo), copy/paste/duplicate, zoom/pan/minimap,
   multi-select. Existing production UI untouched until gates pass.
-- M2.2 Nested containers (Region/VNet/Subnet/site), typed ports, connection
+- [x] M2.2 Nested containers (Region/VNet/Subnet/site), typed ports, connection
   validation UX with reasons, catalog palette with capability badges.
-- M2.3 Configure inspector from registry schemas (incl. NSG rule-table and
+- [x] M2.3 Configure inspector from registry schemas (incl. NSG rule-table and
   route-table editors, default rules read-only).
-- M2.4 Simulate mode: run/pause/resume/stop/reset/step/speed, packet
+- [x] M2.4 Simulate mode: run/pause/resume/stop/reset/step/speed, packet
   animation + inspector, event timeline, text twin.
-- M2.5 Troubleshoot mode: diagnostics panel + root-cause card.
-- M2.6 Parity gate: hierarchy setup, labs, regions, cost, projects,
+- [x] M2.5 Troubleshoot mode: diagnostics panel + root-cause card.
+- [x] M2.6 Parity gate: hierarchy setup, labs, regions, cost, projects,
   import/export, session isolation, 390px + desktop QA, console clean.
   Only then cut over the static bundle (reversible).
   Progress 23 Dec 2026: workspace project parity done (save-in-place,
