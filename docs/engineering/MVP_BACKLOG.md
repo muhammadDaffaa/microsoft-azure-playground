@@ -57,6 +57,10 @@ with tests + docs citation + capability-status update, or it does not ship.
 - M2.6 Parity gate: hierarchy setup, labs, regions, cost, projects,
   import/export, session isolation, 390px + desktop QA, console clean.
   Only then cut over the static bundle (reversible).
+  Progress 23 Dec 2026: workspace project parity done (save-in-place,
+  open/list, duplicate, delete, import/export, session isolation,
+  390px QA); hierarchy setup/regions/cost parity still open, so the
+  classic UI at / stays until the full gate passes.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 
