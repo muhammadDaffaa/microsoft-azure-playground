@@ -106,6 +106,81 @@ export async function deleteProject(id: number) {
   );
 }
 
+// --- Optional account (claim anonymous workspace) + read-only sharing ---
+export interface AccountState {
+  authenticated: boolean;
+  handle: string | null;
+  anonymous_workspace: boolean;
+}
+export async function fetchAccount(): Promise<AccountState> {
+  return json<AccountState>(await fetch('/api/account/me'));
+}
+export async function registerAccount(handle: string, passphrase: string) {
+  return json<{ handle: string; authenticated: boolean }>(
+    await fetch('/api/account/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle, passphrase }),
+    }),
+  );
+}
+export async function loginAccount(handle: string, passphrase: string) {
+  return json<{ handle: string; authenticated: boolean }>(
+    await fetch('/api/account/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle, passphrase }),
+    }),
+  );
+}
+export async function logoutAccount() {
+  return json<{ authenticated: boolean }>(
+    await fetch('/api/account/logout', { method: 'POST' }),
+  );
+}
+export async function createShare(projectId: number, expiresDays = 30) {
+  return json<{ id: number; share_path: string; expires_at: number }>(
+    await fetch(`/api/projects/${projectId}/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expires_days: expiresDays }),
+    }),
+  );
+}
+export async function getSharedProject(token: string) {
+  return json<{ permission: string; project: Record<string, unknown> }>(
+    await fetch(`/api/shared/${encodeURIComponent(token)}`),
+  );
+}
+export async function copySharedProject(token: string) {
+  return json<{ id: number; name: string }>(
+    await fetch(`/api/shared/${encodeURIComponent(token)}/copy`, { method: 'POST' }),
+  );
+}
+
+// --- Connected read-only Azure snapshot import (no credentials/ARM) ---
+export interface ConnectedImportResult {
+  name: string;
+  resources: LabResource[];
+  findings: { severity: string; code: string; msg: string }[];
+  unsupported: { type: string; name: string }[];
+  summary: { input: number; mapped: number; unsupported: number };
+  read_only: boolean;
+  credentials_used: boolean;
+  azure_mutated: boolean;
+}
+export async function importAzureSnapshot(
+  snapshot: unknown,
+): Promise<ConnectedImportResult> {
+  return json<ConnectedImportResult>(
+    await fetch('/api/connected/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshot }),
+    }),
+  );
+}
+
 // --- M2.6 parity: regions + cost (backend snapshot/model + Retail Prices) ---
 export async function fetchRegions(): Promise<Region[]> {
   const data = await json<{ regions: Region[] }>(await fetch('/api/regions'));

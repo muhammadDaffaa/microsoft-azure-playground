@@ -11,9 +11,11 @@ import { bicepFilename, designToBicep } from './bicepExport';
 import { pngFilename, renderPngBlob } from './pngExport';
 import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
-  deleteProject, duplicateProject, fetchCatalog, getProject, listProjects,
-  runDiagnostic, saveProject, updateProject,
-  type DiagnosticKind, type ProjectSummary,
+  copySharedProject, createShare, deleteProject, duplicateProject,
+  fetchAccount, fetchCatalog, getProject, getSharedProject,
+  importAzureSnapshot, listProjects, loginAccount, logoutAccount,
+  registerAccount, runDiagnostic, saveProject, updateProject,
+  type AccountState, type DiagnosticKind, type ProjectSummary,
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
@@ -127,9 +129,30 @@ function Workspace() {
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [account, setAccount] = useState<AccountState | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [handle, setHandle] = useState('');
+  const [passphrase, setPassphrase] = useState('');
+  const [sharedToken, setSharedToken] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const connectedRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { fetchCatalog().then(setCatalog).catch(() => setCatalog([])); }, []);
+  useEffect(() => { fetchAccount().then(setAccount).catch(() => setAccount(null)); }, []);
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get('share');
+    if (!token) return;
+    getSharedProject(token)
+      .then(({ project }) => {
+        const { name, resources, meta } = parseProjectDocument(JSON.stringify(project));
+        s.replaceAll(resources, name, meta);
+        setSharedToken(token);
+        s.setNotice(`Viewing shared project “${name}” (read-only link)`);
+      })
+      .catch((e) => s.setError(`Shared link failed — ${e instanceof Error ? e.message : String(e)}`));
+    // Load once on mount; store actions are stable enough for this shell.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Playback: advance playhead at chosen speed; events are server-computed.
   useEffect(() => {
@@ -373,6 +396,82 @@ function Workspace() {
     }
   }
 
+  async function onAccount(action: 'register' | 'login' | 'logout') {
+    s.setError(null); s.setNotice(null);
+    try {
+      if (action === 'logout') {
+        await logoutAccount();
+        setAccount({ authenticated: false, handle: null, anonymous_workspace: true });
+        setProjects(null);
+        s.setNotice('Logged out — back to anonymous workspace');
+        return;
+      }
+      const result = action === 'register'
+        ? await registerAccount(handle.trim(), passphrase)
+        : await loginAccount(handle.trim(), passphrase);
+      setPassphrase('');
+      setAccount({ authenticated: true, handle: result.handle, anonymous_workspace: false });
+      await refreshProjects();
+      s.setNotice(action === 'register'
+        ? `Account @${result.handle} created — this workspace is claimed`
+        : `Logged in as @${result.handle}`);
+    } catch (e) {
+      s.setError(`Account failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onShare() {
+    if (s.projectId == null) {
+      s.setError('Save the project first, then create a share link.');
+      return;
+    }
+    s.setError(null); s.setNotice(null);
+    try {
+      const share = await createShare(s.projectId, 30);
+      const url = `${window.location.origin}${share.share_path}`;
+      try { await navigator.clipboard.writeText(url); } catch { /* link shown below */ }
+      s.setNotice(`Read-only share link (30 days, copied if clipboard allowed): ${url}`);
+    } catch (e) {
+      s.setError(`Share failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onCopyShared() {
+    if (!sharedToken) return;
+    s.setError(null); s.setNotice(null);
+    try {
+      const copied = await copySharedProject(sharedToken);
+      s.setProjectId(copied.id);
+      setSharedToken(null);
+      window.history.replaceState(null, '', '/');
+      await refreshProjects();
+      s.setNotice(`Copied to your workspace as project #${copied.id}`);
+    } catch (e) {
+      s.setError(`Copy failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onImportAzureSnapshot(file: File) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const result = await importAzureSnapshot(JSON.parse(await file.text()));
+      if (!result.resources.length) {
+        throw new Error(
+          `no mappable networking resources (${result.summary.unsupported} unsupported)`);
+      }
+      s.replaceAll(result.resources, result.name);
+      const vms2 = result.resources.filter((r) => r.kind === 'vm');
+      if (vms2[0]) setSrc(vms2[0].id);
+      if (vms2[1]) setDst(vms2[1].id);
+      s.setNotice(
+        `Connected snapshot imported read-only: ${result.summary.mapped} mapped, ` +
+        `${result.summary.unsupported} unsupported, ${result.findings.length} finding(s). ` +
+        'No Azure credentials used; Azure was not mutated.');
+    } catch (e) {
+      s.setError(`Azure snapshot import failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   return (
     <div className="shell">
       <header>
@@ -401,13 +500,65 @@ function Workspace() {
         <button onClick={() => fileRef.current?.click()}>Import</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
+        <button onClick={() => void onShare()} disabled={s.projectId == null}
+          title="Create a revocable read-only share link for the saved project">Share</button>
+        <button onClick={() => connectedRef.current?.click()}
+          title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
+          Import Azure snapshot
+        </button>
+        <input ref={connectedRef} type="file" accept="application/json,.json" hidden
+          aria-label="Import Azure snapshot JSON file"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImportAzureSnapshot(f); e.target.value = ''; }} />
+        <button aria-expanded={accountOpen} onClick={() => setAccountOpen(!accountOpen)}>
+          {account?.handle ? `@${account.handle}` : 'Account'}
+        </button>
         <span className="muted">Independent lab — not Microsoft</span>
       </header>
+
+      {(accountOpen || sharedToken) && (
+        <section className="projects" aria-label="Account and sharing">
+          {sharedToken && (
+            <>
+              <strong>Shared project (read-only)</strong>
+              <span className="muted">Save creates your own copy; the original is never overwritten.</span>
+              <button onClick={() => void onCopyShared()}>Copy to my workspace</button>
+            </>
+          )}
+          {accountOpen && (account?.authenticated ? (
+            <>
+              <strong>Account @{account.handle}</strong>
+              <span className="muted">Projects in this workspace follow your account across devices.</span>
+              <button onClick={() => void onAccount('logout')}>Log out</button>
+            </>
+          ) : (
+            <>
+              <strong>Optional account</strong>
+              <span className="muted">
+                Create an account to claim this anonymous workspace, or log in on
+                another device. Login switches workspace; anonymous projects are
+                not merged automatically.
+              </span>
+              <input aria-label="Account handle" placeholder="handle" value={handle}
+                onChange={(e) => setHandle(e.target.value)} autoComplete="username" />
+              <input aria-label="Account passphrase" placeholder="passphrase (12+ chars)"
+                type="password" value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                autoComplete="current-password" />
+              <button onClick={() => void onAccount('register')}>Create account</button>
+              <button onClick={() => void onAccount('login')}>Log in</button>
+            </>
+          ))}
+        </section>
+      )}
 
       {projectsOpen && (
         <section className="projects" aria-label="Saved projects">
           <strong>Your saved projects</strong>
-          <span className="muted">Session-scoped — only this browser session sees them.</span>
+          <span className="muted">
+            {account?.handle
+              ? `Account @${account.handle} workspace.`
+              : 'Anonymous session-scoped — only this browser session sees them.'}
+          </span>
           <button onClick={() => void refreshProjects()}>Refresh</button>
           {projects === null ? <p className="muted">Loading…</p>
             : projects.length === 0 ? <p className="muted">No saved projects yet — press Save.</p>
