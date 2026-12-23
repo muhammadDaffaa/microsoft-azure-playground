@@ -27,6 +27,9 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from app.engine import ATTACKS, CONTROLS, run_scenario, simulate
+from app.simcore import (effective_routes_view as _effective_routes_view,
+                         ping as _simcore_ping,
+                         validate_topology as _validate_topology)
 from app.regions import REGIONS, communication, region_availability
 
 MAX_NODES = 100
@@ -297,6 +300,38 @@ def build_mcp_server(
         result = run_scenario(scenario, by_id, prediction, override)
         result["persisted"] = False
         return result
+
+    @mcp.tool(name="diagnostics_ping", annotations=READ_ONLY)
+    def diagnostics_ping_tool(
+        topology: dict[str, Any],
+        source: str = Field(max_length=128),
+        destination: str = Field(max_length=255),
+    ) -> dict[str, Any]:
+        """Simcore ICMP ping over a topology dict; hop-by-hop events, read-only."""
+        if len(topology.get("resources") or []) > 200 or \
+                len(topology.get("connections") or []) > 400:
+            return {"error": "topology too large (<=200 resources, <=400 connections)"}
+        findings = _validate_topology(topology)
+        if findings:
+            return {"error": "invalid topology", "findings": findings}
+        return _simcore_ping(topology, source, destination)
+
+    @mcp.tool(name="diagnostics_effective_routes", annotations=READ_ONLY)
+    def diagnostics_effective_routes_tool(
+        topology: dict[str, Any],
+        subnet_id: str = Field(max_length=128),
+        destination_ip: str | None = Field(default=None, max_length=64),
+    ) -> dict[str, Any]:
+        """Simcore effective routes for a subnet (+ optional selection trace)."""
+        if len(topology.get("resources") or []) > 200:
+            return {"error": "topology too large (<=200 resources)"}
+        findings = _validate_topology(topology)
+        if findings:
+            return {"error": "invalid topology", "findings": findings}
+        try:
+            return _effective_routes_view(topology, subnet_id, destination_ip)
+        except ValueError as exc:
+            return {"error": str(exc)}
 
     # --- Resources: stable, citable context (same truth as the tools) ---
     @mcp.resource("azure://catalog", mime_type="application/json",

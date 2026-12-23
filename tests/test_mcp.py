@@ -16,7 +16,8 @@ EXPECTED_TOOLS = {
     "playground_info", "catalog_search", "catalog_get", "list_presets",
     "list_regions", "region_availability", "region_communication",
             "list_scenarios", "get_scenario", "validate_design", "simulate_design",
-    "run_scenario",
+    "run_scenario", "diagnostics_ping",
+    "diagnostics_effective_routes",
 }
 
 

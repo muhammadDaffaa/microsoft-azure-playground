@@ -20,8 +20,8 @@ def test_registry_honest_status():
     assert r.status_code == 200
     body = r.json()
     types = {t["type"]: t for t in body["types"]}
-    # 93 catalog rows + 16 MVP network types.
-    assert body["count"] == 93 + 16
+    # 93 catalog rows + 17 MVP network types (incl. privateDnsZone).
+    assert body["count"] == 93 + 17
     assert types["azure.catalog.front-door"]["capabilities"] == \
         ["VISUAL", "CONFIGURABLE"]  # playable != network-SIMULATABLE
     catalog_only = [t for t in body["types"] if t["behaviour"] == "MISSING"
@@ -29,7 +29,10 @@ def test_registry_honest_status():
     assert len(catalog_only) == 46
     assert "SIMULATABLE" in types["azure.networkSecurityGroup"]["capabilities"]
     assert "SIMULATABLE" in types["azure.routeTable"]["capabilities"]
-    assert "SIMULATABLE" not in types["azure.virtualMachine"]["capabilities"]
+    # VM became SIMULATABLE with the traffic slice (endpoint/power/ports model).
+    assert "SIMULATABLE" in types["azure.virtualMachine"]["capabilities"]
+    assert "SIMULATABLE" in types["azure.privateDnsZone"]["capabilities"]
+    assert "SIMULATABLE" not in types["azure.publicIpAddress"]["capabilities"]
 
 
 def test_legacy_project_upgrades_edges_to_visual():

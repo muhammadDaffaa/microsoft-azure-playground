@@ -91,6 +91,10 @@ python -m pytest tests/ -q     # test suite
 ```
 
 API docs at `/docs`, MCP at `/mcp`, health at `/health`.
+Diagnostics (simcore, read/simulate-only): `POST /api/diagnostics/ping|traceroute|tcp|http|dns|effective-routes|nsg-trace`
+with a topology dict; invalid topology returns 422 findings. Product name is
+exactly **Azure Playground** (title/OG/Twitter metadata; independent lab, not
+Microsoft).
 
 ## ① Landing Zone setup first + AWAF (22 Dec 2026)
 Header **① Setup** (auto-opens on **＋ New** project; resources cannot be added

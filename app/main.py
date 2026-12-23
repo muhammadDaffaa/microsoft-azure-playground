@@ -19,6 +19,11 @@ from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scena
 from app.regions import REGIONS, communication, region_availability
 from app.pricing import estimate as cost_estimate
 from app.registry import build_registry
+from app.simcore import (dns_lookup as _dns_lookup,
+                         effective_routes_view as _effective_routes_view,
+                         http_test as _http_test, nsg_trace as _nsg_trace,
+                         ping as _ping, tcp_test as _tcp_test,
+                         traceroute as _traceroute, validate_topology as _validate_topology)
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
 
@@ -147,7 +152,7 @@ def _rate_limit(request: Request):
     path, method = request.url.path, request.method
     if not path.startswith("/api/"):
         return None
-    if path in ("/api/simulate", "/api/cost") or path.endswith("/run"):
+    if path in ("/api/simulate", "/api/cost") or path.startswith("/api/diagnostics/") or path.endswith("/run"):
         return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
     if method in ("POST", "PUT", "DELETE"):
         return "write", int(os.environ.get("RATE_LIMIT_WRITE_PER_MIN", "300"))
@@ -218,7 +223,7 @@ def health():
             "scenarios":len(SCENARIOS),"regions":len(REGIONS),"engine":"dynamic-v2",
             "config_schemas":len(CONFIG_SCHEMAS),
             "mcp":{"endpoint":"/mcp","transport":"streamable-http",
-                   "tools":12,"mode":"read-simulate-only"},
+                   "tools":14,"mode":"read-simulate-only"},
             "checked_at":"2026-12-22"}
 
 @app.get("/api/catalog")
@@ -655,6 +660,77 @@ def simulate_endpoint(r: Simulate):
                         BY_ID, r.mode, r.attack)
     except ValueError as e:
         raise HTTPException(422, str(e))
+
+# --- Diagnostics API (simcore views; read/simulate-only, bounded) ----------
+# All endpoints are views over app.simcore; invalid topology -> 422 with
+# findings. Rate-limited in the simulate bucket (see guards above).
+class DiagnosticRequest(BaseModel):
+    topology: dict
+    source: str | None = Field(default=None, max_length=128)
+    destination: str | None = Field(default=None, max_length=255)
+    destination_host: str | None = Field(default=None, max_length=255)
+    destination_port: int | None = Field(default=None, ge=1, le=65535)
+    subnet_id: str | None = Field(default=None, max_length=128)
+    destination_ip: str | None = Field(default=None, max_length=64)
+    endpoint_id: str | None = Field(default=None, max_length=128)
+    direction: Literal["inbound", "outbound"] = "inbound"
+    packet: dict | None = None
+    scheme: Literal["http", "https"] = "http"
+
+def _diagnostic_topology(r: DiagnosticRequest) -> dict:
+    topo = r.topology or {}
+    resources = topo.get("resources") or []
+    connections = topo.get("connections") or []
+    if not isinstance(resources, list) or len(resources) > 200:
+        raise HTTPException(422, "topology.resources must be a list of <=200")
+    if not isinstance(connections, list) or len(connections) > 400:
+        raise HTTPException(422, "topology.connections must be a list of <=400")
+    findings = _validate_topology(topo)
+    if findings:
+        raise HTTPException(422, {"findings": findings})
+    return topo
+
+@app.post("/api/diagnostics/ping")
+def diagnostics_ping(r: DiagnosticRequest):
+    return _ping(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+
+@app.post("/api/diagnostics/traceroute")
+def diagnostics_traceroute(r: DiagnosticRequest):
+    return _traceroute(_diagnostic_topology(r), r.source, r.destination, r.destination_host)
+
+@app.post("/api/diagnostics/tcp")
+def diagnostics_tcp(r: DiagnosticRequest):
+    if r.destination_port is None:
+        raise HTTPException(422, "destination_port is required for tcp test")
+    return _tcp_test(_diagnostic_topology(r), r.source, r.destination,
+                     r.destination_port, r.destination_host)
+
+@app.post("/api/diagnostics/http")
+def diagnostics_http(r: DiagnosticRequest):
+    return _http_test(_diagnostic_topology(r), r.source, r.destination_host, r.scheme)
+
+@app.post("/api/diagnostics/dns")
+def diagnostics_dns(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    return _dns_lookup(topo, r.source, r.destination_host or r.destination)
+
+@app.post("/api/diagnostics/effective-routes")
+def diagnostics_effective_routes(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    try:
+        return _effective_routes_view(topo, r.subnet_id, r.destination_ip)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+@app.post("/api/diagnostics/nsg-trace")
+def diagnostics_nsg_trace(r: DiagnosticRequest):
+    topo = _diagnostic_topology(r)
+    if not r.packet:
+        raise HTTPException(422, "packet is required for nsg-trace")
+    try:
+        return _nsg_trace(topo, r.endpoint_id, r.direction, r.packet)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(422, f"nsg-trace: {e}")
 
 class CostRequest(BaseModel):
     nodes: list = Field(max_length=100)

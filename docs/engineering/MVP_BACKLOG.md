@@ -25,18 +25,22 @@ with tests + docs citation + capability-status update, or it does not ship.
 - [x] M1.1 (slice) simcore package: topology validation, IPAM
   (IPv4/CIDR/overlap/allocation excluding Azure-reserved addresses).
 - [x] M1.2 (slice) Routing: system/peering/gateway/UDR effective routes, LPM,
-  UDR>BGP>system precedence, explanation trace. `GET effective-routes` API
-  contract still pending (M1.6).
+  UDR>BGP>system precedence, explanation trace. Effective-routes API landed
+  with M1.6 (POST /api/diagnostics/effective-routes).
 - [x] M1.3 (slice) NSG policy: five-tuple, defaults, subnet+NIC order,
   stateful return, evaluation trace.
-- M1.4 Traffic: ICMP + TCP + DNS requests, hop events, outcomes, loop/hop
-  bounds, snapshot hash + run persistence, deterministic replay.
+- [x] M1.4 Traffic (23 Dec 2026): ICMP + TCP + DNS + HTTP requests, hop
+  events, outcomes, loop/hop bounds, snapshot hash, deterministic replay.
+  Run persistence to SQLite still pending (results carry snapshot hash +
+  engine version; storing runs is a later slice).
 - M1.5 Registry MVP types (VNet, Subnet, NIC, VM, Public IP, NSG, Route Table,
   Peering, VPN Gateway, LNG, VPN Connection, on-prem network/router/host,
   virtual appliance, Internet) with schemas/validation.
-- M1.6 API contracts: validate topology, simulate request, diagnostics
-  (ping/traceroute/effective-routes/nsg-trace/dns/tcp) over the same core;
-  MCP tools extended read/simulate-only.
+- [x] M1.6 API contracts (23 Dec 2026): diagnostics
+  (ping/traceroute/effective-routes/nsg-trace/dns/tcp/http) over the same
+  core, 422 findings on invalid topology, simulate-bucket rate limit;
+  MCP extended with diagnostics_ping + diagnostics_effective_routes
+  (read/simulate-only, 14 tools total).
 
 ## Milestone 2 — Workspace UI (parity + networking)
 

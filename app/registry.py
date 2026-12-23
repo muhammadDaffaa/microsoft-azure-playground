@@ -5,7 +5,7 @@ containment, docs provenance. Existing catalog services are migrated at
 honest status: playable = VISUAL+CONFIGURABLE (architecture-lab behaviour,
 NOT network-SIMULATABLE), catalog-only = VISUAL only (behaviour MISSING).
 MVP network types are declared; SIMULATABLE only where simcore behaviour +
-tests exist (IPAM/routing/NSG slice, 23 Dec 2026).
+tests exist (IPAM/routing/NSG + traffic/DNS slices, 23 Dec 2026).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ CAPABILITIES = ("VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE", "DEPLOYA
 # MVP network types: (display, category, capabilities, ports, containment, config keys)
 _MVP = {
     "core.internet": ("Internet", "Network",
-                      ["VISUAL", "CONNECTABLE"], [], [], []),
+                      ["VISUAL", "CONNECTABLE", "SIMULATABLE"], [], [], []),
     "azure.virtualNetwork": ("Virtual Network", "Networking",
                              ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                              [{"id": "peering", "kind": "connectivity",
@@ -28,10 +28,11 @@ _MVP = {
                        "accepts": ["azure.routeTable"]}],
                      ["azure.networkInterface"], ["prefix", "nsg_id", "route_table_id"]),
     "azure.virtualMachine": ("Virtual Machine", "Compute",
-                            ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
+                            ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                             [{"id": "nic", "kind": "connectivity",
                               "accepts": ["azure.networkInterface"]}],
-                            [], ["os", "size", "power_state"]),
+                            [], ["os", "size", "power_state", "nic_id",
+                                 "listening_ports"]),
     "azure.networkInterface": ("Network Interface", "Networking",
                                ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [{"id": "associate-nsg", "kind": "association",
@@ -59,7 +60,7 @@ _MVP = {
                                              "allow_gateway_transit",
                                              "use_remote_gateways"]),
     "azure.vpnGateway": ("VPN Gateway", "Networking",
-                         ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
+                         ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                          [{"id": "connection", "kind": "connectivity",
                            "accepts": ["azure.localNetworkGateway"]}],
                          [], ["sku", "active_active", "bgp"]),
@@ -76,10 +77,13 @@ _MVP = {
     "hybrid.router": ("On-premises Router", "Hybrid",
                       ["VISUAL", "CONFIGURABLE", "CONNECTABLE"], [], [], []),
     "hybrid.host": ("On-premises Host", "Hybrid",
-                    ["VISUAL", "CONFIGURABLE", "CONNECTABLE"], [], [],
-                    ["private_ip"]),
+                    ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"], [], [],
+                    ["private_ip", "listening_ports", "power_state"]),
+    "azure.privateDnsZone": ("Private DNS Zone", "Networking",
+                             ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
+                             [], [], ["records", "linked_vnet_ids"]),
     "azure.virtualAppliance": ("Virtual Appliance (NVA)", "Networking",
-                               ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
+                               ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [], [], ["forwarding", "private_ip"]),
 }
 
@@ -112,7 +116,7 @@ def build_registry(catalog, config_schemas):
             "display_name": display,
             "category": category,
             "capabilities": caps,
-            "behaviour": ("simcore:ipam/routing/nsg" if "SIMULATABLE" in caps
+            "behaviour": ("simcore:ipam/routing/nsg/traffic/dns" if "SIMULATABLE" in caps
                           else "MISSING"),
             "config_schema_keys": keys,
             "ports": ports,
