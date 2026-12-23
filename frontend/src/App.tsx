@@ -248,7 +248,7 @@ function Workspace() {
     try {
       const doc = await getProject(id);
       if (Number(doc.schema_version ?? 1) < 3) {
-        s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at / instead.');
+        s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at /classic instead.');
         return;
       }
       const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
@@ -336,6 +336,7 @@ function Workspace() {
         <button onClick={() => fileRef.current?.click()}>Import</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
+        <a href="/classic">Classic UI</a>
         <span className="muted">Independent lab — not Microsoft</span>
       </header>
 

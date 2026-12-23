@@ -75,9 +75,10 @@ with tests + docs citation + capability-status update, or it does not ship.
   console-clean asserted). Gate items: hierarchy PASS, labs PASS
   (with labelled limitation), regions PASS, cost PASS, projects PASS,
   import/export PASS, session isolation PASS, 390px+desktop PASS,
-  console clean PASS. Cutover of / to the workspace bundle is NOT
-  done — it stays a separate owner-approved step; classic UI at /
-  remains the main surface until then.
+  console clean PASS. Cutover DONE 23 Dec 2026 (owner approved):
+  / serves the workspace bundle, classic UI is the fallback at
+  /classic, /workspace/ kept for existing links. Reversible by
+  pointing / back at static/index.html.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 

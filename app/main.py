@@ -900,17 +900,25 @@ def cost(r: CostRequest):
     return cost_estimate(r.nodes, BY_ID, region=r.region, currency=r.currency,
                          db_path=str(DB))
 
-@app.get("/")
-def index(): return FileResponse(BASE / "static" / "index.html",
-                                  headers={"Cache-Control": "no-cache"})
-app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
-# B3 workspace (React build copied to static/workspace by Dockerfile;
-# in dev, frontend/dist is used directly when present).
+# Cutover (23 Dec 2026, owner approved): workspace is the root surface;
+# classic UI stays as fallback at /classic. /workspace/ kept for old links.
 _ws = BASE / "static" / "workspace"
 if not (_ws / "index.html").exists():
     _dev = BASE.parent / "frontend" / "dist"
     if (_dev / "index.html").exists():
         _ws = _dev
+
+@app.get("/")
+def index():
+    page = _ws / "index.html"
+    if not page.exists():
+        page = BASE / "static" / "index.html"
+    return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+@app.get("/classic")
+def classic(): return FileResponse(BASE / "static" / "index.html",
+                                  headers={"Cache-Control": "no-cache"})
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 if (_ws / "index.html").exists():
     app.mount("/workspace", StaticFiles(directory=_ws, html=True), name="workspace")
 # MCP last: Mount("/") matches every path, so REST/static routes stay first.
