@@ -60,9 +60,39 @@ export async function saveProject(name: string, resources: LabResource[]) {
   );
 }
 
-export async function listProjects(): Promise<{ id: number; name: string }[]> {
-  const data = await json<{ projects: { id: number; name: string }[] }>(
+export interface ProjectSummary { id: number; name: string; updated_at?: number }
+
+export async function listProjects(): Promise<ProjectSummary[]> {
+  const data = await json<{ projects: ProjectSummary[] }>(
     await fetch('/api/projects'),
   );
   return data.projects;
+}
+
+/** Fetch one saved project document (session-scoped; other sessions 404). */
+export async function getProject(id: number): Promise<Record<string, unknown>> {
+  return json<Record<string, unknown>>(await fetch(`/api/projects/${id}`));
+}
+
+/** Update an already-open project in place (PUT), instead of duplicating. */
+export async function updateProject(id: number, name: string, resources: LabResource[]) {
+  return json<{ id?: number; name?: string; schema_version?: number }>(
+    await fetch(`/api/projects/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(toProjectDocument(name, resources)),
+    }),
+  );
+}
+
+export async function duplicateProject(id: number) {
+  return json<{ id?: number; name?: string }>(
+    await fetch(`/api/projects/${id}/duplicate`, { method: 'POST' }),
+  );
+}
+
+export async function deleteProject(id: number) {
+  return json<{ deleted?: number }>(
+    await fetch(`/api/projects/${id}`, { method: 'DELETE' }),
+  );
 }

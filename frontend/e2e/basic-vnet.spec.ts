@@ -47,6 +47,28 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/Saved project/)).toBeVisible();
 
+  // Project open parity: New clears, Open… lists the saved project,
+  // opening restores it (deny rule intact), duplicate + delete work.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(page.getByText(/New lab/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open…' }).click();
+  await expect(page.getByText(/Your saved projects/)).toBeVisible();
+  const openBtn = page.getByRole('button', { name: /^Open #\d+$/ }).first();
+  await expect(openBtn).toBeVisible();
+  await openBtn.click();
+  await expect(page.getByText(/Opened project #/)).toBeVisible();
+  await page.getByText('nsg-app').first().click();
+  await expect(page.getByLabel('Rule 1 Name')).toHaveValue('DenyAllInbound');
+  // Save now updates the open project in place (no new copy).
+  await page.getByRole('button', { name: /^Save #\d+$/ }).click();
+  await expect(page.getByText(/Updated project #/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open…' }).click();
+  await page.getByRole('button', { name: /^Duplicate #\d+$/ }).first().click();
+  await expect(page.getByText(/Duplicated as project #/)).toBeVisible();
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /^Delete #\d+$/ }).first().click();
+  await expect(page.getByText(/Deleted project #/)).toBeVisible();
+
   // Session isolation: a fresh browser context has its own project list.
   const other = await browser.newContext();
   const res = await other.request.get('http://127.0.0.1:5173/api/projects');

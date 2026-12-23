@@ -3,8 +3,13 @@ html, body { margin: 0; max-width: 100%; overflow-x: hidden; }
 body { font-family: system-ui, sans-serif; color: #17202a; }
 .shell {
   display: grid; height: 100dvh;
-  grid-template: "head head head" auto "left main right" 1fr "bottom bottom bottom" 260px / 250px minmax(0, 1fr) 290px;
+  grid-template: "head head head" auto "projects projects projects" auto "left main right" 1fr "bottom bottom bottom" 260px / 250px minmax(0, 1fr) 290px;
 }
+.projects { grid-area: projects; display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid #d5dbe1; background: #f7fafc; max-height: 180px; overflow: auto; }
+.projects ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.projects li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.projects li.on { font-weight: 600; }
+button.danger-inline { color: #b3261e; }
 header {
   grid-area: head; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   padding: 6px 12px; border-bottom: 1px solid #d5dbe1;
@@ -58,7 +63,7 @@ h3, h4 { margin: 4px 0 8px; }
 /* Phone (incl. 390px): single column, panels stack, no horizontal overflow. */
 @media (max-width: 760px) {
   .shell {
-    grid-template: "head" auto "main" 44dvh "left" auto "right" auto "bottom" auto / minmax(0, 1fr);
+    grid-template: "head" auto "projects" auto "main" 44dvh "left" auto "right" auto "bottom" auto / minmax(0, 1fr);
     height: auto; min-height: 100dvh;
   }
   .left, .right { border-right: 0; border-left: 0; border-top: 1px solid #d5dbe1; overflow: visible; }

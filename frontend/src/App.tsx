@@ -6,7 +6,11 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { selectStale, useStore, type Mode } from './store';
-import { fetchCatalog, listProjects, runDiagnostic, saveProject, type DiagnosticKind } from './api';
+import {
+  deleteProject, duplicateProject, fetchCatalog, getProject, listProjects,
+  runDiagnostic, saveProject, updateProject,
+  type DiagnosticKind, type ProjectSummary,
+} from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 
@@ -100,6 +104,8 @@ function Workspace() {
   const [running, setRunning] = useState(false);
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { fetchCatalog().then(setCatalog).catch(() => setCatalog([])); }, []);
@@ -210,15 +216,73 @@ function Workspace() {
     } finally { setRunning(false); }
   }
 
-  async function onSave() {
+  async function refreshProjects() {
+    try { setProjects(await listProjects()); }
+    catch (e) { s.setError(`Project list failed — ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
+  async function onSave(asNew = false) {
     s.setError(null); s.setNotice(null);
+    const name = s.projectName.trim() || 'Basic VNet lab';
     try {
-      const p = await saveProject(s.projectName.trim() || 'Basic VNet lab', s.resources);
+      const p = !asNew && s.projectId != null
+        ? await updateProject(s.projectId, name, s.resources)
+        : await saveProject(name, s.resources);
+      if (p.id != null) s.setProjectId(p.id);
       let count = '';
-      try { count = ` · ${(await listProjects()).length} project(s) in your session`; } catch { /* list is best-effort */ }
-      s.setNotice(`Saved project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
+      try {
+        const list = await listProjects();
+        setProjects(list);
+        count = ` · ${list.length} project(s) in your session`;
+      } catch { /* list is best-effort */ }
+      s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
     } catch (e) {
       s.setError(`Save failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onOpenProject(id: number) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const doc = await getProject(id);
+      if (Number(doc.schema_version ?? 1) < 3) {
+        s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at / instead.');
+        return;
+      }
+      const { name, resources } = parseProjectDocument(JSON.stringify(doc));
+      s.replaceAll(resources, name);
+      s.setProjectId(id);
+      const vms2 = resources.filter((r) => r.kind === 'vm');
+      if (vms2[0]) setSrc(vms2[0].id);
+      if (vms2[1]) setDst(vms2[1].id);
+      setProjectsOpen(false);
+      s.setNotice(`Opened project #${id} “${name}” (${resources.length} resources)`);
+    } catch (e) {
+      s.setError(`Open failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onDuplicateProject(id: number) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const p = await duplicateProject(id);
+      await refreshProjects();
+      s.setNotice(`Duplicated as project${p.id != null ? ` #${p.id}` : ''} “${p.name ?? ''}”`);
+    } catch (e) {
+      s.setError(`Duplicate failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onDeleteProject(id: number, name: string) {
+    if (!window.confirm(`Delete project #${id} “${name}”? This cannot be undone.`)) return;
+    s.setError(null); s.setNotice(null);
+    try {
+      await deleteProject(id);
+      if (s.projectId === id) s.setProjectId(null);
+      await refreshProjects();
+      s.setNotice(`Deleted project #${id} “${name}”`);
+    } catch (e) {
+      s.setError(`Delete failed — ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -256,13 +320,44 @@ function Workspace() {
         </nav>
         <input className="project-name" aria-label="Project name" value={s.projectName}
           onChange={(e) => s.setProjectName(e.target.value)} />
-        <button onClick={onSave}>Save</button>
+        <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
+        {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
+        <button aria-expanded={projectsOpen} onClick={() => {
+          setProjectsOpen(!projectsOpen);
+          if (!projectsOpen) void refreshProjects();
+        }}>Open…</button>
+        <button onClick={() => {
+          s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
+          setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
+        }}>New</button>
         <button onClick={onExport}>Export</button>
         <button onClick={() => fileRef.current?.click()}>Import</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
         <span className="muted">Independent lab — not Microsoft</span>
       </header>
+
+      {projectsOpen && (
+        <section className="projects" aria-label="Saved projects">
+          <strong>Your saved projects</strong>
+          <span className="muted">Session-scoped — only this browser session sees them.</span>
+          <button onClick={() => void refreshProjects()}>Refresh</button>
+          {projects === null ? <p className="muted">Loading…</p>
+            : projects.length === 0 ? <p className="muted">No saved projects yet — press Save.</p>
+            : (
+              <ul>
+                {projects.map((p) => (
+                  <li key={p.id} className={s.projectId === p.id ? 'on' : ''}>
+                    <span>#{p.id} {p.name}{s.projectId === p.id ? ' · open' : ''}</span>
+                    <button onClick={() => void onOpenProject(p.id)}>Open #{p.id}</button>
+                    <button onClick={() => void onDuplicateProject(p.id)}>Duplicate #{p.id}</button>
+                    <button className="danger-inline" onClick={() => void onDeleteProject(p.id, p.name)}>Delete #{p.id}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      )}
 
       <aside className="left">
         <h3>

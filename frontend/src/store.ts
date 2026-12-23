@@ -9,6 +9,8 @@ interface State {
   selectedId: string | null;
   mode: Mode;
   projectName: string;
+  /** Saved project currently open; Save updates it instead of duplicating. */
+  projectId: number | null;
   result: SimResult | null;
   /** Fingerprint of the topology the current result was computed from. */
   runFingerprint: string | null;
@@ -19,6 +21,7 @@ interface State {
   notice: string | null;
   setMode: (m: Mode) => void;
   setProjectName: (n: string) => void;
+  setProjectId: (id: number | null) => void;
   select: (id: string | null) => void;
   update: (id: string, patch: Partial<LabResource>) => void;
   move: (id: string, x: number, y: number) => void;
@@ -43,6 +46,7 @@ export const useStore = create<State>((set, get) => ({
   selectedId: 'nic-a',
   mode: 'Build',
   projectName: 'Basic VNet lab',
+  projectId: null,
   result: null,
   runFingerprint: null,
   playhead: -1,
@@ -52,6 +56,7 @@ export const useStore = create<State>((set, get) => ({
   notice: null,
   setMode: (mode) => set({ mode }),
   setProjectName: (projectName) => set({ projectName }),
+  setProjectId: (projectId) => set({ projectId }),
   select: (selectedId) => set({ selectedId }),
   update: (id, patch) =>
     set({ resources: get().resources.map((r) => (r.id === id ? { ...r, ...patch } : r)) }),
@@ -106,7 +111,7 @@ export const useStore = create<State>((set, get) => ({
       resources,
       ...(name ? { projectName: name } : {}),
       selectedId: resources.find((r) => r.kind === 'vm')?.id ?? resources[0]?.id ?? null,
-      result: null, runFingerprint: null, playhead: -1, playing: false, error: null,
+      result: null, runFingerprint: null, playhead: -1, playing: false, error: null, projectId: null,
     }),
   addRule: (nsgId) => {
     const nsg = get().resources.find((r) => r.id === nsgId);
