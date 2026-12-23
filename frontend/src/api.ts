@@ -5,7 +5,9 @@ import type {
 } from './parity';
 import { costNodes } from './parity';
 import type {
+  MvpLabDetail, MvpLabSummary, MvpValidateResult, NsgAnswer, ReplayResult,
   ScenarioDetail, ScenarioRunResult, ScenarioRunRow, ScenarioSummary,
+  SimTopology, SimulationRunRow,
 } from './labs';
 
 // Same-origin relative API; session cookie isolation is handled by the
@@ -160,4 +162,39 @@ export async function runScenario(
 export async function fetchScenarioRuns(): Promise<ScenarioRunRow[]> {
   const data = await json<{ runs: ScenarioRunRow[] }>(await fetch('/api/runs?limit=100'));
   return data.runs;
+}
+
+// --- M3 MVP networking labs (validation/simulation are backend simcore's) ---
+export async function fetchMvpLabs(): Promise<MvpLabSummary[]> {
+  const data = await json<{ labs: MvpLabSummary[] }>(await fetch('/api/mvp-labs'));
+  return data.labs;
+}
+export async function fetchMvpLab(id: string): Promise<MvpLabDetail> {
+  return json<MvpLabDetail>(await fetch(`/api/mvp-labs/${encodeURIComponent(id)}`));
+}
+/** Validate the edited lab topology (+ optional NSG identification answer). */
+export async function validateMvpLab(
+  id: string, topology: SimTopology, answers?: NsgAnswer,
+): Promise<MvpValidateResult> {
+  return json<MvpValidateResult>(
+    await fetch(`/api/mvp-labs/${encodeURIComponent(id)}/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topology, ...(answers ? { answers } : {}) }),
+    }),
+  );
+}
+
+// --- M1.4 simulation-run history (diagnostics + lab validations) ---
+export async function fetchSimulationRuns(limit = 20): Promise<SimulationRunRow[]> {
+  const data = await json<{ runs: SimulationRunRow[] }>(
+    await fetch(`/api/simulation-runs?limit=${limit}`),
+  );
+  return data.runs;
+}
+/** Replay a recorded run server-side; result says whether it matches. */
+export async function replaySimulationRun(id: number): Promise<ReplayResult> {
+  return json<ReplayResult>(
+    await fetch(`/api/simulation-runs/${id}/replay`, { method: 'POST' }),
+  );
 }

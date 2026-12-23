@@ -1,0 +1,67 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchMvpLab, fetchMvpLabs, fetchSimulationRuns, replaySimulationRun,
+  validateMvpLab,
+} from './api';
+import type { SimTopology } from './labs';
+
+// Backend may not exist yet: every call is mocked at the fetch boundary.
+function mockFetch(payload: unknown) {
+  const fn = vi.fn(async (..._args: unknown[]) => ({
+    ok: true, status: 200, json: async () => payload, text: async () => '',
+  }));
+  vi.stubGlobal('fetch', fn);
+  return fn;
+}
+afterEach(() => vi.unstubAllGlobals());
+
+const topo: SimTopology = { resources: [], connections: [] };
+
+describe('M3/M1.4 API client (mocked backend)', () => {
+  it('fetches MVP lab list and detail', async () => {
+    let fn = mockFetch({ labs: [{ id: 'lab-1', title: 'Basic', objective: 'o', tasks: [], hints: [] }] });
+    expect((await fetchMvpLabs())[0].id).toBe('lab-1');
+    expect(fn.mock.calls[0][0]).toBe('/api/mvp-labs');
+
+    fn = mockFetch({
+      id: 'lab-1', title: 'Basic', objective: 'o', tasks: [], hints: [],
+      initial_topology: topo, request: {}, checks: [{ id: 'c1', label: 'ping', points: 10 }],
+    });
+    expect((await fetchMvpLab('lab-1')).checks[0].points).toBe(10);
+    expect(fn.mock.calls[0][0]).toBe('/api/mvp-labs/lab-1');
+  });
+
+  it('validates with topology and answers only when present', async () => {
+    const result = {
+      lab_id: 'lab-2', passed: true, score: 10, max_score: 10, checks: [],
+      simulation: { outcome: 'denied', explanation: '', events: [] },
+      run_id: 3, snapshot_hash: 'abc', engine_version: 'simcore-0.3.0',
+      completion_report: 'done',
+    };
+    let fn = mockFetch(result);
+    const r = await validateMvpLab('lab-2', topo, { rule_name: 'DenyAllInbound', priority: 100 });
+    expect(r.passed).toBe(true);
+    expect(r.run_id).toBe(3);
+    expect(fn.mock.calls[0][0]).toBe('/api/mvp-labs/lab-2/validate');
+    expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      topology: topo, answers: { rule_name: 'DenyAllInbound', priority: 100 },
+    });
+
+    fn = mockFetch(result);
+    await validateMvpLab('lab-2', topo);
+    expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string))
+      .toEqual({ topology: topo });
+  });
+
+  it('lists simulation runs and replays one', async () => {
+    let fn = mockFetch({ runs: [{ id: 1, kind: 'ping', outcome: 'delivered' }] });
+    expect((await fetchSimulationRuns(5))[0].id).toBe(1);
+    expect(fn.mock.calls[0][0]).toBe('/api/simulation-runs?limit=5');
+
+    fn = mockFetch({ replay_of: 1, matches_original: true, run_id: 2, outcome: 'delivered' });
+    const replay = await replaySimulationRun(1);
+    expect(replay.matches_original).toBe(true);
+    expect(fn.mock.calls[0][0]).toBe('/api/simulation-runs/1/replay');
+    expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST');
+  });
+});
