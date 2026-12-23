@@ -43,7 +43,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
     routeTable: '', name: '', prefix: '', nextHopType: 'VirtualAppliance', nextHopIp: '',
   });
   const [cidrFix, setCidrFix] = useState({ resource: '', cidr: '' });
-  const [hybrid, setHybrid] = useState({ lng: '', prefixes: '', connection: '', tunnel: 'Connected' });
+  const [hybrid, setHybrid] = useState({ lng: '', prefixes: '', connection: '', tunnel: 'connected' });
 
   useEffect(() => {
     fetchMvpLabs().then(setList).catch((e) =>
@@ -61,7 +61,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
       setAssoc({ subnet: '', routeTable: '' });
       setUdr({ routeTable: '', name: '', prefix: '', nextHopType: 'VirtualAppliance', nextHopIp: '' });
       setCidrFix({ resource: '', cidr: '' });
-      setHybrid({ lng: '', prefixes: '', connection: '', tunnel: 'Connected' });
+      setHybrid({ lng: '', prefixes: '', connection: '', tunnel: 'connected' });
     } catch (e) {
       setError(`Lab failed to load — ${errText(e)}`);
     } finally { setBusy(false); }
@@ -339,8 +339,8 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
                   <label>Tunnel state
                     <select value={hybrid.tunnel}
                       onChange={(e) => setHybrid({ ...hybrid, tunnel: e.target.value })}>
-                      <option value="Connected">Connected</option>
-                      <option value="Disconnected">Disconnected</option>
+                      <option value="connected">Connected</option>
+                      <option value="disconnected">Disconnected</option>
                     </select>
                   </label>
                   <button onClick={() => {

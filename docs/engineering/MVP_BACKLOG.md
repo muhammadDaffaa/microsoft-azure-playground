@@ -96,9 +96,9 @@ with tests + docs citation + capability-status update, or it does not ship.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 
-Backend done 23 Dec 2026 (`app/labs.py` + API; workspace UI for these
-labs is not part of that slice — the classic 5 predict-reveal scenarios
-in Labs mode are unchanged). `GET /api/mvp-labs` summaries,
+Done 23 Dec 2026 (`app/labs.py` + API + workspace Labs UI with
+run-history/replay; the classic 5 predict-reveal scenarios in Labs
+mode are unchanged). `GET /api/mvp-labs` summaries,
 `GET /api/mvp-labs/{id}` detail (objective, tasks, hints,
 initial_topology, request, check labels/points; intentional mistake and
 expected answers never exposed),

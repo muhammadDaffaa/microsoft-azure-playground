@@ -125,8 +125,8 @@ describe('M3 MVP lab topology helpers', () => {
       next_hop_type: 'VirtualAppliance', next_hop_ip_address: '10.0.0.4',
     });
     expect(t2.resources[4].config.routes).toEqual([{
-      name: 'to-onprem', address_prefix: '192.168.0.0/16',
-      next_hop_type: 'VirtualAppliance', next_hop_ip_address: '10.0.0.4',
+      name: 'to-onprem', prefix: '192.168.0.0/16',
+      next_hop_type: 'VirtualAppliance', next_hop_ip: '10.0.0.4',
     }]);
     // Same name replaces, does not duplicate.
     const t3 = addUdrRoute(t2, 'rt-1', {
@@ -143,7 +143,7 @@ describe('M3 MVP lab topology helpers', () => {
     const t4 = setLocalNetworkPrefixes(t0, 'lng-1', ['192.168.0.0/16']);
     expect(t4.resources[6].config.address_prefixes).toEqual(['192.168.0.0/16']);
     const t5 = setTunnelState(t0, 'conn-1', 'Connected');
-    expect(tunnelState(t5.resources[7])).toBe('Connected');
+    expect(tunnelState(t5.resources[7])).toBe('connected');
     // Original untouched.
     expect(t0.resources[4].config.routes).toEqual([]);
     expect(t0.resources[7].config.tunnel_state).toBe('Disconnected');

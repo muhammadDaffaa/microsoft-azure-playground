@@ -214,7 +214,11 @@ def db():
     for table in ("designs", "projects", "scenario_runs"):
         cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         if "owner" not in cols:  # anonymous-session isolation migration
-            c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+            try:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):
+                    raise  # concurrent first requests can race the migration
     return c
 
 def _check_cap(c, table, request):

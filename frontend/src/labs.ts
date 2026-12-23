@@ -294,12 +294,12 @@ export function addUdrRoute(t: SimTopology, routeTableId: string, route: UdrRout
     const routes = Array.isArray(r.config.routes)
       ? [...(r.config.routes as Record<string, unknown>[])] : [];
     const sample = routes[0] ?? {};
-    const prefixKey = 'address_prefix' in sample || !('prefix' in sample) ? 'address_prefix' : 'prefix';
+    const prefixKey = 'address_prefix' in sample && !('prefix' in sample) ? 'address_prefix' : 'prefix';
     const row: Record<string, unknown> = {
       name: route.name,
       [prefixKey]: route.address_prefix,
       next_hop_type: route.next_hop_type,
-      ...(route.next_hop_ip_address ? { next_hop_ip_address: route.next_hop_ip_address } : {}),
+      ...(route.next_hop_ip_address ? { next_hop_ip: route.next_hop_ip_address } : {}),
     };
     const i = routes.findIndex((x) => x.name === route.name);
     if (i >= 0) routes[i] = { ...routes[i], ...row }; else routes.push(row);
@@ -346,8 +346,8 @@ export function setTunnelState(t: SimTopology, connectionId: string, state: stri
   return withResource(t, connectionId, (r) => {
     const c = { ...r.config };
     const key = 'tunnel_state' in c ? 'tunnel_state'
-      : 'state' in c ? 'state' : 'status' in c ? 'status' : 'tunnel_state';
-    c[key] = state;
+      : 'state' in c ? 'state' : 'status' in c ? 'status' : 'state';
+    c[key] = state.toLowerCase();
     return { ...r, config: c };
   });
 }
