@@ -4,20 +4,58 @@ Interactive Azure architecture lab: design on a canvas, configure real-world
 settings per resource, then simulate traffic flow, attacks, and failures —
 deterministically, with no Azure subscription and no credentials.
 
-**Status (22 Dec 2026): ON HOLD** at the owner's request. Live instance runs
-on a Raspberry Pi, LAN/Tailscale only, no public exposure.
+**Status (23 Dec 2026): active development** — Phase 0 (truth/foundations) +
+simcore slice (IPAM/routing/NSG) approved by the owner; design docs in
+`docs/`. Live instance: https://azureplayground.eastasia.cloudapp.azure.com/
+(public Azure VM, anonymous session-cookie isolation, no login).
+
+## Deployment truth (Phase 0, 23 Dec 2026)
+
+- **Public**: Azure VM at https://azureplayground.eastasia.cloudapp.azure.com/
+  with `PUBLIC_SESSIONS=1` — no login; each visitor gets an anonymous
+  session cookie and projects/designs/runs are scoped to that session
+  (owner stored as SHA-256 of the token). Template: `docker-compose.public.yml`.
+- **Private**: Raspberry Pi profile in `docker-compose.yml` (LAN/Tailscale
+  binds, shared workspace, flag off).
+- **MCP exposure decision**: `/mcp` is **private by default**. The default
+  Host/Origin allowlist covers Pi LAN/Tailscale/localhost only, so the public
+  host is rejected unless `MCP_ALLOWED_HOSTS`/`MCP_ALLOWED_ORIGINS` are set
+  deliberately (wildcards refused). MCP tools stay read/simulate-only.
+- **UNVERIFIED / open reconciliation**: the deployed site's catalog
+  (103 rows / 53 playable, observed 23 Dec 2026) is ahead of this repo
+  (93 / 47), and the live VM's actual compose/env are not in this repo.
+  Evidence needed to close: the deployed source committed here (or a
+  redeploy from this repo) plus the VM compose/env names. Until then this
+  repo is not proven to reproduce the live build.
+- **Public guards**: request bodies > 512 KiB -> 413 (`MAX_BODY_BYTES`);
+  rate limits per IP+session, sliding 60 s: writes 300/min
+  (`RATE_LIMIT_WRITE_PER_MIN`), simulate/cost/scenario-run 120/min
+  (`RATE_LIMIT_SIMULATE_PER_MIN`) -> 429. In-memory per process (single
+  container); multi-replica needs edge limiting.
+- **Dependencies**: `requirements.lock` pins exact versions (regenerate
+  instructions in its header); Docker image runs non-root with a healthcheck.
+- **Project schema**: documents carry `schema_version` (current 2). Legacy
+  v1 node/edge projects upgrade on save/read: edges become typed `visual`
+  connections with a finding — explicitly non-semantic, never reinterpreted
+  as network connectivity.
+- **Registry + simcore**: `GET /api/registry` lists resource types with
+  capability status (VISUAL/CONFIGURABLE/CONNECTABLE/SIMULATABLE/DEPLOYABLE)
+  at honest status; `app/simcore/` is the pure IPAM/routing/NSG core
+  (no web imports), covered by `tests/test_simcore.py`.
 
 ## How the system works
 
 ```
 Browser (static canvas, vanilla JS/SVG)
    |  same-origin /api/* only
-FastAPI backend (Pi, Docker) ---- SQLite (projects, designs, runs, price cache)
+FastAPI backend (Docker) ---- SQLite (projects, designs, runs, price cache)
    |-- catalog.json      93 services, 47 playable (networking scope first)
    |-- engine.py         pure deterministic simulation: state -> event log
    |-- scenarios/*.json  what-if labs as data (predict -> reveal -> debrief)
    |-- regions.py        60-region snapshot + availability model
    |-- resource_config.py per-resource config schemas (47/47 playable)
+   |-- registry.py        resource type registry (capabilities/ports, honest status)
+   |-- simcore/           pure network core: IPAM + routing + NSG (headless)
    |-- pricing.py        Azure Retail Prices baseline ESTIMATE, 24h cache
    `-- mcp_api.py        MCP Streamable HTTP, read/simulate-only tools
 ```
@@ -103,7 +141,7 @@ Configured nodes show a ⚙ badge on canvas. Educational model, not a template.
 ## MCP + API (22 Dec 2026)
 REST/OpenAPI: `/api/*`, docs at `/docs`, schema at `/openapi.json`.
 MCP: Streamable HTTP at `/mcp` (official Python SDK `mcp>=2.4,<3`, stateless
-JSON), same LAN/Tailscale-only container — no new port, no public/Funnel.
+JSON), same container — exposure decision in "Deployment truth" above.
 Tools (all read/simulate only, structured output): `playground_info`,
 `catalog_search`, `catalog_get`, `list_regions`, `region_availability`,
 `region_communication`, `list_presets`, `list_scenarios`,
@@ -162,10 +200,10 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 Scenarios: `az2-down-web`, `sqli-waf`, `private-endpoint-dns`, `azure-landing-zone`, `multi-region`.
 API: `/health` `/mcp` `/docs` `/api/catalog` `/api/presets` `/api/components` `/api/scenarios[/{id}[/run]]` `/api/simulate` `/api/designs` `/api/projects` `/api/validate` `/api/runs` `/api/regions[/{id}/availability]` `/api/regions/{a}/communication/{b}` `/api/config-schemas` `/api/cost`.
 Run: docker compose up -d --build · Tests: pytest tests/ · Refresh diff: scripts/catalog_refresh.py (report only)
-Next (on hold): PNG/Markdown export, catalog toward 200+ docs-validated rows, Bicep stub.
+Next: see docs/engineering/MVP_BACKLOG.md (Phase 0 + simcore slice approved 23 Dec 2026).
 GitHub: `muhammadDaffaa/azure-architecture-playground`; CI (`.github/workflows/ci.yml`)
-runs pytest + JSON validation + Docker build on push/PR. Deploy stays Pi-side
-(LAN/Tailscale only) — CI does not deploy.
+runs pytest + JSON validation + Docker build on push/PR. CI does not deploy;
+deployment is manual/approved (public VM or private Pi profile).
 
 ## World regions + multi-region lab (22 Dec 2026)
 🌍 World view: all 60 public-cloud regions (Learn regions list snapshot in

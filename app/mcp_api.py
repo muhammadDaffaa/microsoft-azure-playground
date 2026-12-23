@@ -1,8 +1,11 @@
 """Model Context Protocol (MCP) surface for Microsoft Azure Playground.
 
 Safety boundary (deliberate):
-- Streamable HTTP only, mounted by app.main at /mcp on the existing
-  LAN/Tailscale-only container. No public/Funnel exposure is added here.
+- Streamable HTTP only, mounted by app.main at /mcp. Exposure decision
+  (Phase 0, 23 Dec 2026): MCP is private by default — the default
+  Host/Origin allowlist covers Pi LAN/Tailscale/localhost only, so the
+  public VM host is rejected unless MCP_ALLOWED_HOSTS/ORIGINS are set
+  deliberately in the deployment environment.
 - Read + simulate only. No tool writes SQLite, calls Azure/ARM, reads files,
   runs shell commands, or accepts credentials. Scenario runs are ephemeral
   (the REST lab endpoint is the only path that records a run).
@@ -157,7 +160,7 @@ def build_mcp_server(
             "controls": CONTROLS,
             "attacks": {k: v["label"] for k, v in ATTACKS.items()},
             "checked_at": "2026-12-22",
-            "boundary": "read/simulate only; no Azure calls, no DB writes, LAN/Tailscale only",
+            "boundary": "read/simulate only; no Azure calls, no DB writes; private allowlist by default",
         }
 
     @mcp.tool(annotations=READ_ONLY)

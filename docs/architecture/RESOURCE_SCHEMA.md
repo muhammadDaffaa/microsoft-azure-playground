@@ -1,6 +1,7 @@
 # Resource Schema & Catalog Model
 
-Status: PROPOSED (23 Dec 2026).
+Status: registry skeleton IMPLEMENTED 23 Dec 2026 (app/registry.py,
+GET /api/registry); full schema-driven forms remain PROPOSED.
 
 ## Two layers: type registry vs project instances
 

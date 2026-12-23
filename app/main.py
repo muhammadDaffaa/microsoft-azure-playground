@@ -1,4 +1,6 @@
-"""Microsoft Azure Playground — FastAPI + SQLite, LAN/Tailscale only.
+"""Microsoft Azure Playground — FastAPI + SQLite.
+Public VM deployment (anonymous sessions, no login) or private LAN/Tailscale,
+selected by PUBLIC_SESSIONS; see README "Deployment truth".
 No Azure credentials, no ARM calls. Catalog facts carry source_url + checked_at.
 Blast radius: writes only its own SQLite DB (designs) under DATA_DIR.
 MCP at /mcp (Streamable HTTP) is read/simulate only: no DB writes, no Azure.
@@ -16,6 +18,7 @@ from app.mcp_api import (ControlsInput, NodeInput, build_mcp_server,
 from app.engine import ATTACKS, CONTROLS, run_scenario, simulate, validate_scenario
 from app.regions import REGIONS, communication, region_availability
 from app.pricing import estimate as cost_estimate
+from app.registry import build_registry
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
 
@@ -113,21 +116,66 @@ app = FastAPI(
 # stored), so concurrent users cannot see or overwrite each other.
 # Enable with PUBLIC_SESSIONS=1 (VM compose). Private Pi deployment
 # (flag off) keeps one shared workspace, including pre-existing rows.
-PUBLIC_SESSIONS = os.environ.get("PUBLIC_SESSIONS") == "1" or \
-    os.environ.get("PUBLIC_READONLY") == "1"
+def _public_sessions() -> bool:
+    return (os.environ.get("PUBLIC_SESSIONS") == "1"
+            or os.environ.get("PUBLIC_READONLY") == "1")
 SESSION_COOKIE = "pg_session"
 MAX_PER_SESSION = 50
 
 def _owner(request: Request) -> str:
-    if not PUBLIC_SESSIONS:
+    if not _public_sessions():
         return "private"
     return getattr(request.state, "owner", "anonymous")
 
 def _owner_where(request: Request):
     """(sql_fragment, params) scoping a query to the caller."""
-    if PUBLIC_SESSIONS:
+    if _public_sessions():
         return "owner=?", (_owner(request),)
     return "(owner='private' OR owner IS NULL)", ()
+
+# --- Public-deployment guards (M0.5): payload bound + rate limiting. -------
+# Limits (per client IP + session cookie, sliding 60 s window):
+#   writes (POST/PUT/DELETE /api/*)  RATE_LIMIT_WRITE_PER_MIN   default 300
+#   simulate/cost/scenario-run       RATE_LIMIT_SIMULATE_PER_MIN default 120
+# Request bodies over MAX_BODY_BYTES (default 512 KiB) -> 413.
+# In-memory per process: correct for the single-container deployment;
+# a multi-replica deployment must move this to the edge (documented limit).
+import collections as _collections
+_rate_buckets = _collections.defaultdict(_collections.deque)
+
+def _rate_limit(request: Request):
+    path, method = request.url.path, request.method
+    if not path.startswith("/api/"):
+        return None
+    if path in ("/api/simulate", "/api/cost") or path.endswith("/run"):
+        return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
+    if method in ("POST", "PUT", "DELETE"):
+        return "write", int(os.environ.get("RATE_LIMIT_WRITE_PER_MIN", "300"))
+    return None
+
+@app.middleware("http")
+async def guards(request: Request, call_next):
+    max_body = int(os.environ.get("MAX_BODY_BYTES", str(512 * 1024)))
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > max_body:
+        return JSONResponse({"detail": f"request body over {max_body} bytes"},
+                            status_code=413)
+    limit = _rate_limit(request)
+    if limit:
+        bucket, per_min = limit
+        client = request.client.host if request.client else "unknown"
+        session = request.cookies.get(SESSION_COOKIE, "anon")
+        key = (bucket, client, hashlib.sha256(session.encode()).hexdigest()[:16])
+        now = time.time()
+        window = _rate_buckets[key]
+        while window and window[0] <= now - 60:
+            window.popleft()
+        if len(window) >= per_min:
+            return JSONResponse(
+                {"detail": f"rate limit: {per_min} {bucket} requests/minute"},
+                status_code=429, headers={"Retry-After": "60"})
+        window.append(now)
+    return await call_next(request)
 
 @app.middleware("http")
 async def anonymous_session(request: Request, call_next):
@@ -137,7 +185,7 @@ async def anonymous_session(request: Request, call_next):
         token = secrets.token_urlsafe(32)
     request.state.owner = hashlib.sha256(token.encode()).hexdigest()
     response = await call_next(request)
-    if fresh and PUBLIC_SESSIONS:
+    if fresh and _public_sessions():
         https = (request.headers.get("x-forwarded-proto") == "https"
                  or request.url.scheme == "https")
         response.set_cookie(SESSION_COOKIE, token, max_age=180*24*3600,
@@ -185,6 +233,11 @@ def catalog(q: str = "", depth: str = "", category: str = ""):
 def service(sid: str):
     if sid not in BY_ID: raise HTTPException(404, "service not in catalog (MISSING)")
     return BY_ID[sid]
+
+@app.get("/api/registry")
+def registry():
+    """Resource type registry: capabilities/ports/schemas at honest status."""
+    return build_registry(CATALOG, CONFIG_SCHEMAS)
 
 @app.get("/api/config-schemas")
 def config_schemas():
@@ -344,10 +397,14 @@ def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     return {"management_group_id": mg_id, "subscription_id": sub_id,
             "resource_group_id": rg_id, "awaf_mode": awaf}
 
+PROJECT_SCHEMA_VERSION = 2  # v1/absent = legacy node/edge document
+
 class Project(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    schema_version: int | None = None
     nodes: list[dict] = Field(default_factory=list, max_length=100)
     edges: list[list] = Field(default_factory=list, max_length=400)
+    connections: list[dict] = Field(default_factory=list, max_length=400)
     controls: dict = {}
     region_a: str = "indonesiacentral"; region_b: str = "southeastasia"
     down_zones: list[int] = Field(default_factory=list, max_length=3)
@@ -356,6 +413,9 @@ class Project(BaseModel):
     setup: dict | None = None
 
 def clean_project(p: Project) -> dict:
+    if p.schema_version is not None and not 1 <= p.schema_version <= PROJECT_SCHEMA_VERSION:
+        raise HTTPException(422, f"unsupported project schema_version "
+                                 f"{p.schema_version} (supported: 1-{PROJECT_SCHEMA_VERSION})")
     if p.region_a not in REGION_IDS or p.region_b not in REGION_IDS:
         raise HTTPException(422, "unknown region (MISSING in snapshot)")
     if p.attack is not None and p.attack not in ATTACKS:
@@ -395,10 +455,39 @@ def clean_project(p: Project) -> dict:
         if len(e) != 2 or str(e[0]) not in ids or str(e[1]) not in ids or str(e[0]) == str(e[1]):
             raise HTTPException(422, "edge must connect two project nodes")
         edges.append([str(e[0]), str(e[1])])
+    # Typed connections (schema v2). Legacy edges upgrade to visual links:
+    # explicitly non-semantic, never reinterpreted as connectivity.
+    connections, findings = [], []
+    for i, c in enumerate(p.connections):
+        if not isinstance(c, dict) or c.get("kind") not in (
+                "containment", "association", "connectivity", "visual"):
+            raise HTTPException(422, "connection kind must be containment|"
+                                     "association|connectivity|visual")
+        for end in ("from", "to"):
+            ref = (c.get(end) or {}).get("resource") if isinstance(c.get(end), dict) \
+                else c.get(end)
+            if str(ref) not in ids:
+                raise HTTPException(422, f"connection {end} resource {ref!r} "
+                                         "MISSING in project nodes")
+        connections.append({"id": str(c.get("id") or f"conn-{i+1}"),
+                            "kind": c["kind"], "type": str(c.get("type") or "visual-link"),
+                            "from": c["from"], "to": c["to"],
+                            "config": c.get("config") or {}})
+    if edges and not connections:
+        connections = [{"id": f"legacy-{i+1}", "kind": "visual",
+                        "type": "visual-link",
+                        "from": {"resource": a}, "to": {"resource": b}, "config": {}}
+                       for i, (a, b) in enumerate(edges)]
+        findings.append({"severity": "info", "code": "legacy-edges-visual",
+                         "msg": "legacy link(s) upgraded to visual connections — "
+                                "no network semantics; re-wire as typed "
+                                "connections to simulate"})
     controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
     setup = clean_setup(p.setup, hierarchy, controls)
     controls["waf"] = setup["awaf_mode"] == "Prevention"  # AWAF setup is authoritative
-    return {"name": p.name.strip(), "nodes": nodes, "edges": edges,
+    return {"name": p.name.strip(), "schema_version": PROJECT_SCHEMA_VERSION,
+            "nodes": nodes, "edges": edges, "connections": connections,
+            "findings": findings,
             "controls": controls, "setup": setup,
             "region_a": p.region_a, "region_b": p.region_b,
             "down_zones": sorted({z for z in p.down_zones if z in (1, 2, 3)}),
@@ -432,6 +521,18 @@ def get_project(pid: int, request: Request):
         rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
     if "setup" not in proj:  # pre-setup projects
         proj["setup"] = default_setup(proj["hierarchy"], proj.get("controls"))
+    if proj.get("schema_version") != PROJECT_SCHEMA_VERSION:
+        # Legacy document: upgrade in the response (stored copy upgrades on
+        # next save). Edges become visual links with a finding.
+        proj["connections"] = proj.get("connections") or [
+            {"id": f"legacy-{i+1}", "kind": "visual", "type": "visual-link",
+             "from": {"resource": a}, "to": {"resource": b}, "config": {}}
+            for i, (a, b) in enumerate(proj.get("edges") or [])]
+        proj.setdefault("findings", []).append(
+            {"severity": "info", "code": "legacy-edges-visual",
+             "msg": "legacy project upgraded to schema v2 on read; links are "
+                    "visual only, no network semantics"})
+        proj["schema_version"] = PROJECT_SCHEMA_VERSION
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
@@ -448,7 +549,9 @@ def update_project(pid: int, p: Project, request: Request):
 @app.post("/api/projects/{pid}/duplicate", status_code=201)
 def duplicate_project(pid: int, request: Request):
     src = get_project(pid, request); now = time.time()
-    proj = {k: src[k] for k in ("nodes","edges","controls","region_a","region_b","down_zones","attack","hierarchy","setup")}
+    proj = {k: src[k] for k in ("schema_version","nodes","edges","connections",
+            "findings","controls","region_a","region_b","down_zones","attack",
+            "hierarchy","setup") if k in src}
     proj["name"] = (src["name"] + " copy")[:120]
     with db() as c:
         _check_cap(c, "projects", request)
@@ -486,7 +589,7 @@ def components():
         {"id":"landing-zone-setup","name":"① Landing Zone setup","role":"Setup first: Management Group -> Subscription -> Resource Group -> Region + Azure WAF (AWAF) mode; new resources land in the setup RG, AWAF applies to Front Door/App Gateway"},
         {"id":"text-twin","name":"Event log + text twin","role":"Numbered steps from the same log; accessibility + shareable debrief"},
         {"id":"debrief","name":"Predict -> reveal -> debrief","role":"Prediction graded vs simulated outcome, quiz, teach-back, weak-area tag"},
-        {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; LAN/Tailscale only, no Azure credentials"},
+        {"id":"persistence","name":"SQLite (Pi)","role":"Saved designs + scenario runs; anonymous-session scoped on the public VM, no Azure credentials"},
         {"id":"world","name":"World regions","role":"60 public regions, availability category model, multi-region communication paths"},
         {"id":"mcp","name":"MCP server (/mcp)","role":"Streamable HTTP tools/resources/prompts for agents; read/simulate only, Host/Origin allowlist"},
         {"id":"resource-config","name":"Per-resource config","role":"Inspector settings per node (VNet CIDR, App Service plan/network/identity, WAF mode, data public access...); config overrides global controls in simulation"},
@@ -554,7 +657,9 @@ def simulate_endpoint(r: Simulate):
         raise HTTPException(422, str(e))
 
 class CostRequest(BaseModel):
-    nodes: list; region: str = "indonesiacentral"; currency: str = "USD"
+    nodes: list = Field(max_length=100)
+    region: str = Field(default="indonesiacentral", max_length=64)
+    currency: str = Field(default="USD", max_length=3)
 
 @app.post("/api/cost")
 def cost(r: CostRequest):

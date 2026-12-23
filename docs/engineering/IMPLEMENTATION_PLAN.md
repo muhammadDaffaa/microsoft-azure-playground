@@ -1,7 +1,7 @@
 # Implementation Plan & Roadmap
 
-Status: PROPOSED (23 Dec 2026). Awaiting explicit owner approval before any
-production code change. Estimates are relative size (S/M/L), not commitments;
+Status: Phase 0 + simcore slice APPROVED 23 Dec 2026 and implemented;
+later phases await separate approval. No deployment performed. Estimates are relative size (S/M/L), not commitments;
 no dates are promised in this stage.
 
 ## Roadmap (dependency order)

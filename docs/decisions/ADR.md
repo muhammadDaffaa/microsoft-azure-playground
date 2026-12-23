@@ -1,7 +1,8 @@
 # Architecture Decision Records
 
-Status: PROPOSED (23 Dec 2026). Each ADR: context, decision, alternatives,
-consequences. Owner approval turns PROPOSED into ACCEPTED.
+Status: owner approved Phase 0 + simcore slice 23 Dec 2026 — ADR-001/003/
+004/005/006/007 ACCEPTED for that scope; ADR-002 (frontend) remains
+PROPOSED until the UI milestone is approved.
 
 ## ADR-001 — Extend the modular monolith; simulation core in Python
 

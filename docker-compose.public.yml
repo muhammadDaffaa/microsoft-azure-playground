@@ -1,0 +1,19 @@
+# Public VM profile (template — the live VM's actual compose is NOT in this
+# repo and remains UNVERIFIED until reconciled; see README "Deployment truth").
+# TLS/reverse proxy terminates in front of 127.0.0.1:8000. No secrets here.
+services:
+  azure-playground:
+    build: .
+    container_name: azure-playground
+    restart: unless-stopped
+    environment:
+      - DATA_DIR=/data
+      - PUBLIC_SESSIONS=1
+      # MCP stays private by default: /mcp rejects hosts outside the
+      # allowlist. To expose it deliberately, set BOTH of these to the
+      # public host/origin (wildcards are refused at startup):
+      # - MCP_ALLOWED_HOSTS=azureplayground.eastasia.cloudapp.azure.com
+      # - MCP_ALLOWED_ORIGINS=https://azureplayground.eastasia.cloudapp.azure.com
+    volumes: ["./data:/data"]
+    ports:
+      - "127.0.0.1:8000:8000"

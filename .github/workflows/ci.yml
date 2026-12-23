@@ -18,7 +18,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -r requirements.lock
       - name: Run tests
         run: python -m pytest tests/ -q
       - name: Validate scenario JSON

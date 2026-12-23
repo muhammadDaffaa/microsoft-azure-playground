@@ -1,6 +1,7 @@
 # Network Behaviour Model (Azure scope & limitations)
 
-Status: PROPOSED (23 Dec 2026). Each behaviour lists its Microsoft Learn basis
+Status: IPAM/routing/NSG sections IMPLEMENTED in app/simcore 23 Dec 2026
+(tests/test_simcore.py); DNS/traffic/failure sections remain PROPOSED. Each behaviour lists its Microsoft Learn basis
 (checked 23 Dec 2026) and the model's deliberate simplifications. Behaviour
 not listed here is not simulated. Citations are to official Microsoft
 documentation; page content must be re-verified at implementation time and

@@ -1,26 +1,34 @@
 # MVP Backlog — Networking Playground
 
-Status: PROPOSED (23 Dec 2026). Order is dependency order. Each item ships
+Status: Phase 0 + simcore slice APPROVED by owner 23 Dec 2026 and implemented
+(see checkboxes); later milestones remain PROPOSED. Order is dependency order. Each item ships
 with tests + docs citation + capability-status update, or it does not ship.
 
 ## Milestone 0 — Truth & foundations (no user-visible feature)
 
-- M0.1 Reconcile README/deployment docs with public VM reality; version VM
-  compose profile (no secrets); decide + document MCP exposure.
-- M0.2 Dependency lockfile, non-root container, healthcheck.
-- M0.3 Project `schema_version` + import validation + legacy upgrade path
-  (edges → visual links with findings).
-- M0.4 Resource type registry skeleton (types, schemas, ports, capabilities)
-  with existing 47 playable + 46 catalog-only migrated at honest status.
-- M0.5 REST payload bounds + rate limiting for public deployment.
+- [x] M0.1 README/deployment docs reconciled with public VM reality; VM compose
+  profile versioned as template (`docker-compose.public.yml`, no secrets);
+  MCP exposure decided: private by default (allowlist), documented in README.
+  OPEN: deployed source (catalog 103) vs repo (93) reconciliation — evidence
+  needed: deployed source committed here or redeploy from repo + VM env names.
+- [x] M0.2 `requirements.lock` pinned; non-root container + healthcheck; CI
+  installs from the lock.
+- [x] M0.3 Project `schema_version` (current 2) + validation + legacy upgrade
+  (edges → visual connections with findings), API-compatible.
+- [x] M0.4 Registry skeleton (`app/registry.py`, `GET /api/registry`): 93
+  catalog types at honest status + 16 MVP network types with ports/capabilities.
+- [x] M0.5 REST payload bound (512 KiB → 413) + per-IP/session rate limiting
+  (writes 300/min, simulate/cost/run 120/min → 429), tested.
 
 ## Milestone 1 — Simulation core (headless, API-first)
 
-- M1.1 simcore package: topology builder, IPAM (IPv4/CIDR/overlap/allocation).
-- M1.2 Routing: system/peering/gateway/UDR effective routes, LPM, precedence,
-  explanation trace; `GET effective-routes` contract.
-- M1.3 NSG policy: five-tuple, defaults, subnet+NIC order, stateful return,
-  evaluation trace.
+- [x] M1.1 (slice) simcore package: topology validation, IPAM
+  (IPv4/CIDR/overlap/allocation excluding Azure-reserved addresses).
+- [x] M1.2 (slice) Routing: system/peering/gateway/UDR effective routes, LPM,
+  UDR>BGP>system precedence, explanation trace. `GET effective-routes` API
+  contract still pending (M1.6).
+- [x] M1.3 (slice) NSG policy: five-tuple, defaults, subnet+NIC order,
+  stateful return, evaluation trace.
 - M1.4 Traffic: ICMP + TCP + DNS requests, hop events, outcomes, loop/hop
   bounds, snapshot hash + run persistence, deterministic replay.
 - M1.5 Registry MVP types (VNet, Subnet, NIC, VM, Public IP, NSG, Route Table,
