@@ -4,19 +4,37 @@ Status: IPAM/routing/NSG/traffic/DNS sections IMPLEMENTED in app/simcore
 23 Dec 2026 (tests/test_simcore.py, tests/test_traffic.py); B1 defect fixes
 D1-D7 + UDP kind landed as engine `simcore-0.3.0` 23 Dec 2026
 (tests/test_simcore_defects.py); application security groups landed as
-engine `simcore-0.4.0` 23 Dec 2026 (tests/test_asg.py); failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
+engine `simcore-0.4.0` 23 Dec 2026 (tests/test_asg.py); after-MVP slices
+landed as engine `simcore-0.5.0` 23 Dec 2026 (tests/test_after_mvp.py):
+Azure Firewall network rules, Private Endpoint + privatelink DNS depth,
+Application Gateway / Load Balancer backend health, service-tag UDRs,
+dual-stack IPv6. Failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
 (checked 23 Dec 2026) and the model's deliberate simplifications. Behaviour
 not listed here is not simulated. Citations are to official Microsoft
 documentation; page content must be re-verified at implementation time and
 the checked date updated in the registry.
 
 ## IP addressing
-- IPv4 only in MVP. CIDR validation, subnet-in-VNet, sibling-subnet overlap,
+- CIDR validation, subnet-in-VNet, sibling-subnet overlap,
   VNet↔VNet and VNet↔on-prem overlap detection, NIC IP allocation/conflicts.
-- Azure-reserved addresses in each subnet (first four + last) are excluded
+- Azure-reserved addresses in each IPv4 subnet (first four + last) are excluded
   from auto-allocation and flagged if manually chosen.
   Basis: Azure Virtual Network / subnet documentation (verify exact reserved
   set at implementation).
+- IPv6 dual-stack (simcore-0.5.0): VNet `address_spaces` may include IPv6,
+  subnet `prefix_v6` must be exactly /64 and inside a VNet IPv6 space, NIC
+  `private_ip_v6` sits alongside the required IPv4 `private_ip` (IPv6-only
+  NICs are not supported). Traffic selects IPv6 via request `ip_version=6`,
+  an IPv6 destination, or an AAAA answer. System routes mirror IPv4 (VNet
+  spaces → VirtualNetwork, `::/0` → Internet); NSG rules may use IPv6
+  prefixes and the VirtualNetwork/Internet tags are family-aware. No IPv6
+  reserved-address set is modelled/claimed; IPv6 UDRs, peering spaces, and
+  service-tag prefixes work through the same route selection. Not modelled:
+  IPv6 public-IP NAT detail, NAT64 (Azure does not translate), DHCPv6/SLAAC.
+  Basis: Microsoft Learn "Overview of IPv6 for Azure Virtual Network"
+  (checked 23 Dec 2026)
+  https://learn.microsoft.com/vi-vn/azure/virtual-network/ip-services/ipv6-overview
+  (locale URL as returned by search).
 
 ## Routing
 - System routes per subnet (VNet-local, `0.0.0.0/0` → Internet, RFC1918/CGNAT
@@ -32,8 +50,20 @@ the checked date updated in the registry.
   (locale URL as returned by search; canonicalise at implementation).
 - Next-hop types modelled: VirtualNetwork, VirtualAppliance (IP; the
   appliance must be in the same or a peered VNet, else `no-route` — D6),
-  VirtualNetworkGateway, Internet, None. Service-tag UDR prefixes and ECMP
-  preview behaviour: out of MVP scope, labelled `MISSING` if entered.
+  VirtualNetworkGateway, Internet, None. ECMP preview behaviour: out of
+  scope.
+- Service-tag UDRs (simcore-0.5.0): a route prefix (or `service_tag`) may
+  name a service tag such as `AzureCloud`. Real tag prefixes are
+  Microsoft-managed and change, so the model expands a tag only to
+  prefixes modelled in topology/route-table config
+  `service_tag_prefixes`; with none modelled the route is shown in
+  effective routes, matches nothing, and selection says so — prefixes are
+  never invented. `VirtualNetwork`, `Internet`, `AzureLoadBalancer`, and
+  `AzurePlatformDNS/IMDS/LKM` are unsupported in UDRs (validation finding,
+  not a route); at most 25 service-tag routes per route table.
+  Basis: Microsoft Learn "Azure service tags overview" + "Azure virtual
+  network traffic routing" (checked 23 Dec 2026)
+  https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview
 - Effective routes are computed per NIC/subnet and explainable per destination.
 
 ## NSG policy
@@ -96,10 +126,69 @@ the checked date updated in the registry.
 
 ## DNS
 - Azure-provided DNS vs custom server list on VNet; private DNS zone linked
-  to VNets with modelled A records (incl. Private Endpoint pattern from the
-  existing lab); resolution trace shows server, zone link, answer or failure.
+  to VNets with modelled A records; resolution trace shows server, zone
+  link, answer or failure. Zone `zone_name` enables short record names.
+- Private Endpoint depth (simcore-0.5.0): `azure.privateEndpoint` is a NIC
+  in a subnet (`private_ip`, `fqdn`, modelled `public_ip`, optional
+  `target_id`, `public_network_access`). The service FQDN CNAMEs to a
+  privatelink name (insert `privatelink.` after the first label, or config
+  `privatelink_fqdn` for services whose suffix differs, e.g. Key Vault).
+  A `privatelink.*` private DNS zone linked to the source VNet answers
+  with the A record (or the endpoint IP when a modelled DNS zone group is
+  configured) → traffic goes to the private IP. Linked zone without a
+  record fails resolution instead of falling back. No linked zone → the
+  modelled public IP answers and the endpoint is bypassed; if
+  `public_network_access=disabled` the service then rejects the
+  connection (denied, modelled HTTP 403) because DNS and access control
+  are independent. Subnet NSG policy on the private-endpoint subnet is
+  not modelled. Basis: Microsoft Learn "Azure Private Endpoint private
+  DNS zone values" (checked 23 Dec 2026)
+  https://learn.microsoft.com/en-ie/azure/private-link/private-endpoint-dns
+  (locale URL as returned by search).
 - Simplification: no public DNS recursion, TTL effects, or conditional
   forwarding in MVP.
+
+## Azure Firewall (simcore-0.5.0)
+- `azure.azureFirewall` in a subnet with `private_ip` and
+  `network_rules[]` (name, priority 100–65000, Allow/Deny, protocol
+  tcp/udp/icmp/any, source/destination addresses as IP/CIDR/`*`/service
+  tag, destination ports). Reached as a VirtualAppliance UDR next hop.
+  Rules are terminating, evaluated lowest priority first, first match
+  decides; no match = default deny. The event trace lists every rule
+  evaluated and which fields failed. Return traffic is stateful and not
+  re-evaluated (model). Service-tag addresses match only modelled
+  `service_tag_prefixes` (never invented ranges).
+- Not modelled: DNAT rules, application/FQDN rules, rule collection
+  groups / Firewall Policy inheritance, threat-intelligence filtering,
+  IDPS/TLS inspection, SNAT, the built-in infrastructure rule collection,
+  and `AzureFirewallSubnet` naming enforcement.
+  Basis: Microsoft Learn "Azure Firewall rule processing logic"
+  (checked 23 Dec 2026) https://learn.microsoft.com/azure/firewall/rule-processing
+
+## Application Gateway / Load Balancer (simcore-0.5.0)
+- `azure.applicationGateway` / `azure.loadBalancer` with frontend IP/port,
+  `backend_port`, `probe{protocol,port,path}`, and `backend_pool[]`
+  (resource ids). Each backend is probed deterministically from modelled
+  state: explicit `health`/`probe_healthy` override, stopped/responds=
+  false, listening ports vs probe port, HTTP status 200–399 for HTTP
+  probes, and inbound NSG vs the probe source (Load Balancer probes come
+  from 168.63.129.16 / `AzureLoadBalancer`; Application Gateway probes
+  from the modelled private frontend IP). Unhealthy backends are excluded
+  from new requests, with a per-backend health-probe event.
+- No healthy backend: Application Gateway returns **502** (outcome
+  `destination-unavailable`, `http_status=502`); Load Balancer is L4 and
+  returns no HTTP status — no new flows are sent, modelled as `timeout`.
+  Selection: Load Balancer hashes the flow 5-tuple over healthy backends;
+  Application Gateway takes the first healthy backend (round-robin state
+  not modelled). Packet source is preserved through the frontend (SNAT
+  not modelled); return via the frontend is stateful (model).
+- Not modelled: probe interval/threshold timing, path-based routing,
+  cookie affinity, WAF, TLS termination, established-flow preservation.
+  Basis: Microsoft Learn Application Gateway health monitoring +
+  troubleshooting 502, Load Balancer components/health probes
+  (checked 23 Dec 2026)
+  https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-troubleshooting-502
+  https://learn.microsoft.com/en-us/azure/load-balancer/components
 
 ## Traffic & diagnostics
 - ICMP echo request/reply as a flow with NSG/routing evaluation both ways

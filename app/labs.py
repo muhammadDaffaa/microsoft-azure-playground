@@ -1,4 +1,4 @@
-"""MVP labs (Milestone 3 + after-MVP ASG lab): networking labs over simcore.
+"""MVP labs (Milestone 3 + after-MVP ASG/firewall labs): labs over simcore.
 
 Each lab is data (objective/tasks/hints/initial topology/request/checks)
 plus a validator that re-runs a fresh simcore simulation over the
@@ -201,6 +201,31 @@ def _asg_topology():
                   "source_port": "*", "destination_port": "443",
                   "access": "Deny"},
              ]),
+    ]
+    return topology
+
+
+def _firewall_topology():
+    topology = _basic_topology()
+    for resource in topology["resources"]:
+        if resource["id"] == "vm-b":
+            resource["config"]["listening_ports"] = [443]
+        if resource["id"] == "sn-web":
+            resource["config"]["route_table_id"] = "rt-web"
+    topology["resources"] += [
+        _res("sn-fw", "azure.subnet", "vnet-a", name="sn-fw",
+             prefix="10.0.3.0/24"),
+        # The only network rule allows HTTP; HTTPS hits default deny.
+        _res("fw-1", "azure.azureFirewall", "sn-fw", name="fw-1",
+             private_ip="10.0.3.4", network_rules=[
+                 {"name": "AllowHttp", "priority": 100, "action": "Allow",
+                  "protocol": "tcp", "source_addresses": ["10.0.1.0/24"],
+                  "destination_addresses": ["10.0.2.4"],
+                  "destination_ports": ["80"]}]),
+        _res("rt-web", "azure.routeTable", name="rt-web", routes=[
+            {"name": "via-fw", "prefix": "10.0.2.0/24",
+             "next_hop_type": "VirtualAppliance",
+             "next_hop_ip": "10.0.3.4"}]),
     ]
     return topology
 
@@ -479,6 +504,39 @@ LABS = [
                    "vm-b's NIC is a member of the app-tier ASG", 15),
         ],
         "intentional_mistake": "destination NIC not in the app-tier ASG",
+    },
+    {
+        "id": "azure-firewall-default-deny",
+        "title": "Azure Firewall default deny",
+        "objective": "TCP 443 from vm-a to vm-b is routed via the Azure "
+                     "Firewall but denied. Allow it with a network rule "
+                     "so the connection is delivered.",
+        "tasks": [
+            "Run the TCP 443 test and read the firewall evaluation trace.",
+            "Inspect the firewall network rules: only HTTP is allowed, "
+            "and Azure Firewall denies everything else by default.",
+            "Add or fix a network rule allowing TCP 443 from the web "
+            "subnet to vm-b and validate.",
+        ],
+        "hints": [
+            "Azure Firewall denies all traffic by default until a rule "
+            "allows it; network rules are terminating and evaluated by "
+            "priority (lower first).",
+            "The UDR already forces web -> app traffic through the "
+            "firewall; routing is not the problem.",
+            "A rule matches on protocol, source, destination, and "
+            "destination port — all four must match.",
+        ],
+        "initial_topology": _firewall_topology(),
+        "request": {"kind": "tcp", "source": "vm-a",
+                    "destination": "vm-b", "destination_port": 443},
+        "checks": [
+            _check("topology-valid", "Topology has no validation findings", 20),
+            _check("tcp-delivered", "TCP 443 vm-a -> vm-b is delivered", 40),
+            _check("firewall-allow",
+                   "An Azure Firewall network rule allows the flow", 40),
+        ],
+        "intentional_mistake": "network rule allows port 80, not 443",
     },
 ]
 
@@ -1242,6 +1300,20 @@ def _lab_checks(lab_id, ctx):
                 f"{_resolved(ctx, 'nic-b')} is a member of {asg_app}"
                 if member else
                 f"{_resolved(ctx, 'nic-b')} is not a member of {asg_app}"),
+        }
+    if lab_id == "azure-firewall-default-deny":
+        fw_allow = any(
+            e.get("decision") == "allow"
+            for e in _events(simulation, "firewall-evaluation"))
+        return {
+            "topology-valid": _check_topology_valid(ctx),
+            "tcp-delivered": _check_delivered(ctx, "tcp delivered"),
+            "firewall-allow": (
+                fw_allow,
+                "a firewall network rule allowed the flow in the "
+                "simulation trace" if fw_allow else
+                "no allowing firewall network-rule evaluation in the "
+                "simulation (default deny still applies)"),
         }
     raise KeyError(lab_id)
 

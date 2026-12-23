@@ -125,13 +125,14 @@ def _endpoint_matches(spec, ip, context, asg_ids=None, packet_asg_ids=None):
     if spec == "AzureLoadBalancer":
         return str(ip) == AZURE_LOAD_BALANCER_IP
     vnet_nets = [parse_network(p) for p in context.get("virtual_network_prefixes", [])]
-    in_vnet = any(ip in n for n in vnet_nets)
+    in_vnet = any(ip.version == n.version and ip in n for n in vnet_nets)
     if spec == "VirtualNetwork":
         return in_vnet
     if spec == "Internet":
         return not in_vnet and str(ip) != AZURE_LOAD_BALANCER_IP
     if "/" in str(spec):
-        return ip in parse_network(spec)
+        net = parse_network(spec)
+        return ip.version == net.version and ip in net
     return ip == parse_ip(spec)
 
 

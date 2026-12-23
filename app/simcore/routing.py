@@ -7,12 +7,21 @@ transit into spokes), UDR override, longest-prefix match, identical-prefix
 precedence UDR > BGP > system. Azure exception (D7): a BGP route never
 overrides a system/peering VirtualNetwork route, even when more specific;
 UDRs still win by longest-prefix match.
+After-MVP (simcore-0.5.0): service-tag UDR prefixes (Microsoft Learn
+service tags overview + traffic routing, checked 23 Dec 2026) expand to
+the prefixes modelled in topology/route-table config
+service_tag_prefixes — real tag prefixes are Microsoft-managed and are
+never invented here; VirtualNetwork/Internet/AzureLoadBalancer (and
+AzurePlatform*) tags are unsupported in UDRs. IPv6 system routes mirror
+IPv4 (VNet spaces + ::/0 -> Internet) for dual-stack subnets.
 """
 from __future__ import annotations
 
 from .ipam import parse_ip, parse_network
-from .topology import (config, gateway_transits, peering_half,
-                       peering_peer_id, resources_by_id, vnet_spaces,
+from .topology import (MAX_SERVICE_TAG_ROUTES, UNSUPPORTED_UDR_TAGS, config,
+                       gateway_transits, peering_half, peering_peer_id,
+                       resources_by_id, route_service_tag,
+                       service_tag_prefixes, vnet_spaces,
                        vpn_azure_vnet_id, vpn_connected,
                        vpn_remote_prefixes)
 
@@ -40,6 +49,9 @@ def effective_routes(topology, subnet_id):
     for space in vnet_spaces(vnet):
         routes.append(_route(space, "VirtualNetwork", "system", name="VNetLocal"))
     routes.append(_route("0.0.0.0/0", "Internet", "system", name="DefaultInternet"))
+    if any(parse_network(space).version == 6 for space in vnet_spaces(vnet)):
+        routes.append(_route("::/0", "Internet", "system",
+                             name="DefaultInternetV6"))
     for prefix in _PRIVATE_NONE:
         routes.append(_route(prefix, "None", "system", name="PrivateNone"))
 
@@ -83,18 +95,50 @@ def effective_routes(topology, subnet_id):
 
     if route_table:
         seen = set()
+        tag_prefixes = service_tag_prefixes(topology, route_table)
+        tag_routes = 0
         for r in config(route_table).get("routes") or []:
+            hop = r.get("next_hop_type")
+            if hop not in NEXT_HOP_TYPES:
+                raise ValueError(
+                    f"route table {route_table['id']}: next_hop_type {hop!r} "
+                    f"must be one of {NEXT_HOP_TYPES}")
+            tag = route_service_tag(r)
+            if tag is not None:
+                tag_routes += 1
+                if tag in UNSUPPORTED_UDR_TAGS:
+                    raise ValueError(
+                        f"route table {route_table['id']}: service tag "
+                        f"{tag} is unsupported for user-defined routes "
+                        "(Microsoft Learn service tags overview)")
+                if tag_routes > MAX_SERVICE_TAG_ROUTES:
+                    raise ValueError(
+                        f"route table {route_table['id']}: more than "
+                        f"{MAX_SERVICE_TAG_ROUTES} service-tag routes "
+                        "(Azure limit per route table)")
+                modelled = tag_prefixes.get(tag) or []
+                if not modelled:
+                    # Honest placeholder: visible in effective routes,
+                    # matches nothing until prefixes are modelled.
+                    routes.append({
+                        "prefix": tag, "next_hop_type": hop,
+                        "next_hop_ip": r.get("next_hop_ip"), "source": "udr",
+                        "name": r.get("name"), "service_tag": tag,
+                        "modelled_prefixes": []})
+                    continue
+                for prefix in modelled:
+                    route = _route(prefix, hop, "udr",
+                                   next_hop_ip=r.get("next_hop_ip"),
+                                   name=r.get("name"))
+                    route["service_tag"] = tag
+                    routes.append(route)
+                continue
             prefix = str(parse_network(r["prefix"]))
             if prefix in seen:
                 raise ValueError(
                     f"route table {route_table['id']}: duplicate UDR prefix {prefix} "
                     "(Azure allows one UDR per prefix per table)")
             seen.add(prefix)
-            hop = r.get("next_hop_type")
-            if hop not in NEXT_HOP_TYPES:
-                raise ValueError(
-                    f"route table {route_table['id']}: next_hop_type {hop!r} "
-                    f"must be one of {NEXT_HOP_TYPES}")
             routes.append(_route(prefix, hop, "udr",
                                  next_hop_ip=r.get("next_hop_ip"),
                                  name=r.get("name")))
@@ -135,10 +179,27 @@ def select_route(routes, destination_ip):
     A selected next hop of None means no route (traffic dropped).
     """
     dst = parse_ip(destination_ip)
-    candidates = [r for r in routes if dst in parse_network(r["prefix"])]
+    candidates = []
+    unmodelled_tags = []
+    for r in routes:
+        if r.get("service_tag") and not r.get("modelled_prefixes", True):
+            unmodelled_tags.append(r["service_tag"])
+            continue
+        try:
+            net = parse_network(r["prefix"])
+        except ValueError:
+            continue
+        if dst.version == net.version and dst in net:
+            candidates.append(r)
     if not candidates:
+        note = ""
+        if unmodelled_tags:
+            note = ("; service-tag route(s) " + ", ".join(unmodelled_tags)
+                    + " have no modelled prefixes in this topology "
+                      "(real tag prefixes are Microsoft-managed and are "
+                      "not invented by the model), so they match nothing")
         return {"route": None, "candidates": [],
-                "explanation": f"no route matches {dst}"}
+                "explanation": f"no route matches {dst}" + note}
     def key(r):
         return (parse_network(r["prefix"]).prefixlen,
                 -_SOURCE_RANK.get(r["source"], 9))
@@ -162,6 +223,12 @@ def select_route(routes, destination_ip):
         why += ("; BGP route(s) " + ", ".join(r["prefix"] for r in shadowed_bgp)
                 + " not selected: Azure exception, BGP cannot override a "
                   "system/peering VirtualNetwork route")
+    if winner.get("service_tag"):
+        why += (f"; prefix from service tag {winner['service_tag']} "
+                "(modelled prefixes)")
+    if unmodelled_tags:
+        why += ("; service-tag route(s) " + ", ".join(unmodelled_tags)
+                + " not considered: no modelled prefixes")
     if winner["next_hop_type"] == "None":
         why += "; next hop None = no route, traffic dropped"
     return {"route": winner, "candidates": candidates, "explanation": why}

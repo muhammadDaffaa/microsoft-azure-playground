@@ -373,7 +373,7 @@ def test_udp_kind_default_port_53_and_listening_check():
 
 # ---------------------------------------------------------------- hash
 def test_engine_version_and_snapshot_hash_includes_it(monkeypatch):
-    assert ENGINE_VERSION == "simcore-0.4.0"
+    assert ENGINE_VERSION == "simcore-0.5.0"
     t, req = basic(), {"kind": "ping", "source": "nic-a",
                        "destination": "nic-b"}
     old_style = hashlib.sha256(json.dumps(
@@ -385,7 +385,7 @@ def test_engine_version_and_snapshot_hash_includes_it(monkeypatch):
         m.setattr(traffic_module, "ENGINE_VERSION", "simcore-9.9.9")
         assert snapshot_hash(t, req) != before
     r = ping(basic(), "nic-a", "nic-b")
-    assert r["engine_version"] == "simcore-0.4.0"
+    assert r["engine_version"] == "simcore-0.5.0"
 
 
 def test_public_ip_bool_config_is_not_an_address_and_dns_kind():
