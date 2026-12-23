@@ -14,6 +14,7 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { ParityPanel } from './ParityPanel';
+import { LabsPanel } from './LabsPanel';
 
 const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -316,7 +317,7 @@ function Workspace() {
         <strong>Azure Playground</strong>
         <nav aria-label="Mode">
           {MODES.map((m) => (
-            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => s.setMode(m)}>{m}</button>
+            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => { s.setMode(m); if (m === 'Labs') setLeftOpen(true); }}>{m}</button>
           ))}
         </nav>
         <input className="project-name" aria-label="Project name" value={s.projectName}
@@ -369,18 +370,7 @@ function Workspace() {
         </h3>
         {leftOpen && (
           <>
-            {s.mode === 'Labs' ? (
-              <div className="lab-card">
-                <strong>Lab: Basic VNet connectivity</strong>
-                <p className="muted">
-                  1 VNet (10.0.0.0/16), 2 subnets, 2 VMs, 1 NSG on sn-app.
-                  Run ping, then add an inbound deny rule to the NSG and re-run.
-                </p>
-                <button onClick={() => { s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab'); setSrc('nic-a'); setDst('nic-b'); }}>
-                  Reset lab
-                </button>
-              </div>
-            ) : (
+            {s.mode === 'Labs' ? <LabsPanel /> : (
               <>
                 <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
                 <div className="mvp">

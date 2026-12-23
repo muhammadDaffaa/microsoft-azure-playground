@@ -4,6 +4,9 @@ import type {
   CostEstimate, ProjectMeta, Region, RegionAvailability, RegionCommunication,
 } from './parity';
 import { costNodes } from './parity';
+import type {
+  ScenarioDetail, ScenarioRunResult, ScenarioRunRow, ScenarioSummary,
+} from './labs';
 
 // Same-origin relative API; session cookie isolation is handled by the
 // backend (anonymous pg_session cookie), unchanged from the old UI.
@@ -130,4 +133,31 @@ export async function fetchCost(
     }),
   );
   return { estimate, unpriced };
+}
+
+// --- M2.6 labs parity: classic predict-reveal scenarios (backend engine) ---
+export async function fetchScenarios(): Promise<ScenarioSummary[]> {
+  const data = await json<{ scenarios: ScenarioSummary[] }>(await fetch('/api/scenarios'));
+  return data.scenarios;
+}
+/** Public scenario (graded answer stripped server-side). */
+export async function fetchScenario(id: string): Promise<ScenarioDetail> {
+  return json<ScenarioDetail>(await fetch(`/api/scenarios/${encodeURIComponent(id)}`));
+}
+/** Predict -> reveal. Grading/log/debrief/facts are the backend's. */
+export async function runScenario(
+  id: string, prediction: string | null, controls: Record<string, boolean>,
+): Promise<ScenarioRunResult> {
+  return json<ScenarioRunResult>(
+    await fetch(`/api/scenarios/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prediction, controls }),
+    }),
+  );
+}
+/** Session-scoped scenario run history (completion evidence). */
+export async function fetchScenarioRuns(): Promise<ScenarioRunRow[]> {
+  const data = await json<{ runs: ScenarioRunRow[] }>(await fetch('/api/runs?limit=100'));
+  return data.runs;
 }
