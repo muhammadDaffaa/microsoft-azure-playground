@@ -144,7 +144,7 @@
    "zone": "az2"
   }
  ],
- "objective": "AZ-700 · Design/implement core networking + resilience",
+ "objective": "Design/implement core networking + resilience",
  "question": "AZ 2 fails. Does the app stay up?",
  "seed": 42,
  "title": "AZ 2 down",

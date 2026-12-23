@@ -106,7 +106,7 @@
    "kind": "attack"
   }
  ],
- "objective": "AZ-700 · Secure networking (Application Gateway / WAF)",
+ "objective": "Secure networking (Application Gateway / WAF)",
  "question": "SQLi hits the entry tier. WAF is off.",
  "seed": 42,
  "title": "SQLi, no WAF",

@@ -13,7 +13,7 @@ on a Raspberry Pi, LAN/Tailscale only, no public exposure.
 Browser (static canvas, vanilla JS/SVG)
    |  same-origin /api/* only
 FastAPI backend (Pi, Docker) ---- SQLite (projects, designs, runs, price cache)
-   |-- catalog.json      93 services, 47 playable (AZ-700 scope first)
+   |-- catalog.json      93 services, 47 playable (networking scope first)
    |-- engine.py         pure deterministic simulation: state -> event log
    |-- scenarios/*.json  what-if labs as data (predict -> reveal -> debrief)
    |-- regions.py        60-region snapshot + availability model

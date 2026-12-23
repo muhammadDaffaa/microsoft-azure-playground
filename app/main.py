@@ -25,11 +25,11 @@ DB = DATA / "playground.db"
 CATALOG = json.loads((BASE / "catalog.json").read_text())
 BY_ID = {s["id"]: s for s in CATALOG}
 PRESETS = [
- {"id":"web-3tier","name":"Web app 3-tier (AZ-700)","nodes":[
+ {"id":"web-3tier","name":"Web app 3-tier","nodes":[
    {"service":"front-door","az":0},{"service":"application-gateway-v2","az":1},
    {"service":"app-service","az":1},{"service":"app-service","az":2},
    {"service":"sql-database","az":2},{"service":"key-vault","az":3}]},
- {"id":"hub-spoke","name":"Hub-spoke hybrid (AZ-700)","nodes":[
+ {"id":"hub-spoke","name":"Hub-spoke hybrid","nodes":[
    {"service":"vpn-gateway","az":1},{"service":"firewall","az":1},{"service":"firewall","az":2},
    {"service":"bastion","az":1},{"service":"virtual-network","az":2},
    {"service":"virtual-machines","az":2},{"service":"virtual-machines","az":3},
@@ -48,7 +48,7 @@ PRESETS = [
    {"service":"application-gateway-v2","az":1},{"service":"app-service","az":1},
    {"service":"virtual-network","az":2},{"service":"app-service","az":2},
    {"service":"sql-database","az":2},{"service":"virtual-wan","az":3}]},
- {"id":"private-api","name":"Private API + data (AZ-700)","nodes":[
+ {"id":"private-api","name":"Private API + data","nodes":[
    {"service":"api-management","az":1},{"service":"container-apps","az":1},
    {"service":"container-apps","az":2},{"service":"service-bus","az":3},
    {"service":"cosmos-db","az":3},{"service":"private-link-service","az":2},
@@ -103,7 +103,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="Microsoft Azure Playground", version="0.3.0", lifespan=lifespan,
-    description="Docs-validated Azure catalog + deterministic AZ-700 simulator. "
+    description="Docs-validated Azure catalog + deterministic architecture simulator. "
                 "REST under /api, MCP (Streamable HTTP, read/simulate only) at /mcp. "
                 "Educational model; no real Azure resources.")
 
@@ -478,7 +478,7 @@ def validate(g: Graph):
 def components():
     """Prototype component map — what each dynamic piece does."""
     return {"components":[
-        {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable AZ-700; catalog-only behaviour MISSING"},
+        {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable; catalog-only behaviour MISSING"},
         {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
         {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
         {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},

@@ -248,7 +248,7 @@
    "kind": "attack"
   }
  ],
- "objective": "AZ-700 \u00b7 Landing zone hub + spoke guardrails",
+ "objective": "Landing zone hub + spoke guardrails",
  "question": "Does a landing zone make workload data private automatically?",
  "seed": 42,
  "title": "Azure Landing Zone",

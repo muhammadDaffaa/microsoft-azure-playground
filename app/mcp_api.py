@@ -116,7 +116,7 @@ def build_mcp_server(
         "azure-architecture-playground",
         title="Microsoft Azure Playground",
         description=(
-            "Docs-validated Azure service catalog, AZ-700 what-if labs, and a "
+            "Docs-validated Azure service catalog, Architecture what-if labs, and a "
             "deterministic architecture simulator. Educational model only; "
             "no real Azure resources are touched."
         ),
@@ -168,7 +168,7 @@ def build_mcp_server(
         scope: Literal["", "global", "regional", "missing"] = "",
         limit: int = Field(default=25, ge=1, le=100),
     ) -> dict[str, Any]:
-        """Search the docs-validated Azure catalog (name/category/AZ-700 domain)."""
+        """Search the docs-validated Azure catalog (name/category/domain)."""
         rows = _catalog_rows(query, depth, category, scope)
         return {"count": len(rows), "returned": min(len(rows), limit),
                 "services": rows[:limit]}
@@ -230,7 +230,7 @@ def build_mcp_server(
 
     @mcp.tool(annotations=READ_ONLY)
     def list_scenarios() -> dict[str, Any]:
-        """AZ-700 what-if labs (answers are never included here)."""
+        """Architecture what-if labs (answers are never included here)."""
         return {"scenarios": [
             {"id": s["id"], "title": s["title"], "question": s["question"],
              "objective": s["objective"], "weak_area": s.get("weakArea")}
@@ -309,7 +309,7 @@ def build_mcp_server(
             "claim_status": "MISSING"}
 
     @mcp.resource("azure://scenarios", mime_type="application/json",
-                  description="AZ-700 what-if labs, answers removed.")
+                  description="Architecture what-if labs, answers removed.")
     def scenarios_resource() -> dict[str, Any]:
         return {"scenarios": [public_scenario(s) for s in scenarios.values()]}
 
@@ -326,7 +326,7 @@ def build_mcp_server(
 
     # --- Prompts: guided, fact-gated workflows ---
     @mcp.prompt()
-    def design_review(goal: str = "AZ-700 networking design") -> str:
+    def design_review(goal: str = "Azure networking design") -> str:
         """Review an Azure design with catalog facts and simulation evidence."""
         return (
             f"Review this Azure architecture goal: {goal}\n"
@@ -342,9 +342,9 @@ def build_mcp_server(
 
     @mcp.prompt()
     def az700_lab(scenario_id: str = "az2-down-web") -> str:
-        """Run one predict-reveal AZ-700 lab without leaking the answer early."""
+        """Run one predict-reveal architecture lab without leaking the answer early."""
         return (
-            f"Run the Azure lab '{scenario_id}' as predict -> reveal -> debrief.\n"
+            f"Run the Playground lab '{scenario_id}' as predict -> reveal -> debrief.\n"
             "1. Call get_scenario and present the question and options. Do NOT "
             "call run_scenario until the learner commits to a prediction.\n"
             "2. Then call run_scenario with that prediction, explain the "

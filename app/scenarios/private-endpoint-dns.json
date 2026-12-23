@@ -99,7 +99,7 @@
   ]
  },
  "injects": [],
- "objective": "AZ-700 · Private access + name resolution",
+ "objective": "Private access + name resolution",
  "question": "Private DNS zone not linked to the app VNet.",
  "seed": 42,
  "title": "Private Endpoint, bad DNS",
