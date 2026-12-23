@@ -1,3 +1,10 @@
+FROM node:22-alpine AS frontend
+WORKDIR /fe
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.13-slim
 WORKDIR /srv
 COPY requirements.lock /srv/requirements.lock
@@ -5,6 +12,8 @@ RUN pip install --no-cache-dir -r /srv/requirements.lock \
  && useradd --system --no-create-home playground \
  && mkdir -p /data && chown playground /data
 COPY app/ /srv/app/
+COPY --from=frontend /fe/dist/ /srv/app/static/workspace/
+RUN chmod -R a+rX /srv/app
 ENV DATA_DIR=/data
 EXPOSE 8000
 USER playground

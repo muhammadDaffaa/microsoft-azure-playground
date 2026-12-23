@@ -2,13 +2,19 @@
 
 Behaviour basis: docs/architecture/NETWORK_BEHAVIOR.md (Microsoft Learn
 "Azure virtual network traffic routing", checked 23 Dec 2026):
-system routes per subnet, peering/gateway propagation, UDR override,
-longest-prefix match, identical-prefix precedence UDR > BGP > system.
+system routes per subnet, peering/gateway propagation (incl. gateway
+transit into spokes), UDR override, longest-prefix match, identical-prefix
+precedence UDR > BGP > system. Azure exception (D7): a BGP route never
+overrides a system/peering VirtualNetwork route, even when more specific;
+UDRs still win by longest-prefix match.
 """
 from __future__ import annotations
 
 from .ipam import parse_ip, parse_network
-from .topology import config, of_type, resources_by_id, vnet_spaces
+from .topology import (config, gateway_transits, peering_half,
+                       peering_peer_id, resources_by_id, vnet_spaces,
+                       vpn_azure_vnet_id, vpn_connected,
+                       vpn_remote_prefixes)
 
 NEXT_HOP_TYPES = ("VirtualNetwork", "VirtualAppliance", "VirtualNetworkGateway",
                   "Internet", "None")
@@ -51,7 +57,7 @@ def effective_routes(topology, subnet_id):
                     routes.append(_route(space, "VirtualNetwork", "peering",
                                          name=f"Peering:{conn.get('id')}"))
         elif ctype == "azure.vpnConnection" and propagate:
-            if cfg.get("state", "connected") != "connected":
+            if not vpn_connected(conn):
                 continue
             if vnet["id"] not in _vpn_vnet_ids(conn, by_id):
                 continue
@@ -59,6 +65,21 @@ def effective_routes(topology, subnet_id):
             for prefix in _vpn_remote_prefixes(conn, by_id):
                 routes.append(_route(prefix, "VirtualNetworkGateway", source,
                                      name=f"Gateway:{conn.get('id')}"))
+
+    if propagate:
+        # D5 gateway transit: spoke uses the hub gateway for on-prem prefixes.
+        existing = {(r["prefix"], r["next_hop_type"]) for r in routes}
+        for path in gateway_transits(topology, vnet["id"]):
+            for prefix in path["prefixes"]:
+                key = (str(parse_network(prefix)), "VirtualNetworkGateway")
+                if key in existing:
+                    continue
+                existing.add(key)
+                routes.append(_route(
+                    prefix, "VirtualNetworkGateway",
+                    "bgp" if path["bgp"] else "gateway",
+                    name=f"GatewayTransit:{path['peering'].get('id')}"
+                         f"/{path['vpn'].get('id')}"))
 
     if route_table:
         seen = set()
@@ -87,43 +108,28 @@ def _peering_peer(conn, vnet, by_id):
     directions unless config.from/to overrides are given as
     {"allow_virtual_network_access": bool}.
     """
-    cfg = config(conn)
-    if conn.get("from") == vnet["id"]:
-        half, peer_id = cfg.get("from") or {}, conn.get("to")
-    elif conn.get("to") == vnet["id"]:
-        half, peer_id = cfg.get("to") or {}, conn.get("from")
-    else:
+    half = peering_half(conn, vnet["id"])
+    if half is None:
         return None
-    allowed = half.get("allow_virtual_network_access",
-                       cfg.get("allow_virtual_network_access", True))
-    return by_id.get(peer_id) if allowed else None
+    allowed = half.get("allow_virtual_network_access", True)
+    return by_id.get(peering_peer_id(conn, vnet["id"])) if allowed else None
 
 
 def _vpn_vnet_ids(conn, by_id):
-    ids = set()
-    for end in ("from", "to"):
-        res = by_id.get(conn.get(end))
-        if not res:
-            continue
-        if res.get("type") == "azure.virtualNetwork":
-            ids.add(res["id"])
-        elif res.get("parent_id"):
-            ids.add(res["parent_id"])
-    return ids
+    azure_vnet = vpn_azure_vnet_id(by_id, conn)
+    return {azure_vnet} if azure_vnet else set()
 
 
 def _vpn_remote_prefixes(conn, by_id):
-    prefixes = []
-    for end in ("from", "to"):
-        res = by_id.get(conn.get(end))
-        if res and res.get("type") in ("azure.localNetworkGateway",
-                                       "hybrid.onPremisesNetwork"):
-            prefixes += list(config(res).get("address_prefixes") or [])
-    return prefixes
+    return vpn_remote_prefixes(by_id, conn)
 
 
 def select_route(routes, destination_ip):
     """Longest-prefix match; identical prefix: UDR > BGP > system.
+
+    Azure exception (D7): BGP candidates are discarded when a system or
+    peering VirtualNetwork route also matches the destination, however
+    specific the BGP prefix is. UDRs are unaffected (still pure LPM).
 
     Returns {"route": route|None, "explanation": str, "candidates": [...]}.
     A selected next hop of None means no route (traffic dropped).
@@ -136,7 +142,13 @@ def select_route(routes, destination_ip):
     def key(r):
         return (parse_network(r["prefix"]).prefixlen,
                 -_SOURCE_RANK.get(r["source"], 9))
-    winner = max(candidates, key=key)
+    eligible = candidates
+    shadowed_bgp = []
+    if any(r["source"] in ("system", "peering")
+           and r["next_hop_type"] == "VirtualNetwork" for r in candidates):
+        shadowed_bgp = [r for r in candidates if r["source"] == "bgp"]
+        eligible = [r for r in candidates if r["source"] != "bgp"]
+    winner = max(eligible, key=key)
     beaten = [r for r in candidates if r is not winner]
     why = (f"{dst} matches {winner['prefix']} via {winner['next_hop_type']} "
            f"({winner['source']}"
@@ -146,6 +158,10 @@ def select_route(routes, destination_ip):
         why += "; beat " + ", ".join(
             f"{r['prefix']} ({r['source']})" for r in
             sorted(beaten, key=lambda r: -parse_network(r["prefix"]).prefixlen))
+    if shadowed_bgp:
+        why += ("; BGP route(s) " + ", ".join(r["prefix"] for r in shadowed_bgp)
+                + " not selected: Azure exception, BGP cannot override a "
+                  "system/peering VirtualNetwork route")
     if winner["next_hop_type"] == "None":
         why += "; next hop None = no route, traffic dropped"
     return {"route": winner, "candidates": candidates, "explanation": why}

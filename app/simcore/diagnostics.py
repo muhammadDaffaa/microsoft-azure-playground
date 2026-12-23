@@ -1,6 +1,6 @@
 """Diagnostics: views over the same simcore computation (no duplicate logic).
 
-ping/traceroute/tcp/http/dns delegate to simulate_request; effective-routes
+ping/traceroute/tcp/udp/http/dns delegate to simulate_request; effective-routes
 and nsg-trace expose the routing/policy modules directly.
 """
 from __future__ import annotations
@@ -8,7 +8,8 @@ from __future__ import annotations
 from .dns import resolve_dns
 from .nsg import evaluate_flow
 from .routing import effective_routes, select_route
-from .topology import config, resources_by_id, validate_topology, vnet_spaces
+from .topology import (config, resources_by_id, validate_topology,
+                       virtual_network_tag_prefixes)
 from .traffic import ENGINE_VERSION, simulate_request, snapshot_hash
 
 
@@ -26,6 +27,14 @@ def ping(topology, source, destination, destination_host=None):
 def tcp_test(topology, source, destination, destination_port,
              destination_host=None):
     req = {"kind": "tcp", "source": source, "destination": destination,
+           "destination_port": destination_port,
+           "destination_host": destination_host}
+    return simulate_request(topology, req)
+
+
+def udp_test(topology, source, destination, destination_port=53,
+             destination_host=None):
+    req = {"kind": "udp", "source": source, "destination": destination,
            "destination_port": destination_port,
            "destination_host": destination_host}
     return simulate_request(topology, req)
@@ -89,12 +98,12 @@ def nsg_trace(topology, endpoint_id, direction, packet):
         nsg = by_id.get(config(res).get("nsg_id") or "")
         return list(config(nsg).get("rules") or []) if nsg else None
 
-    prefixes = []
-    for res in topology.get("resources", []):
-        if res.get("type") == "azure.virtualNetwork":
-            prefixes += vnet_spaces(res)
-    result = evaluate_flow(rules(subnet), rules(nic), direction, packet,
-                           {"virtual_network_prefixes": prefixes})
+    # D2: VirtualNetwork/Internet tags are scoped to the endpoint's VNet.
+    vnet_id = subnet.get("parent_id") if subnet else None
+    result = evaluate_flow(
+        rules(subnet), rules(nic), direction, packet,
+        {"virtual_network_prefixes":
+         virtual_network_tag_prefixes(topology, vnet_id)})
     return _base(topology, {"kind": "nsg-trace", "endpoint_id": endpoint_id,
                             "direction": direction, "packet": packet},
                  {"endpoint_id": endpoint_id, "direction": direction,

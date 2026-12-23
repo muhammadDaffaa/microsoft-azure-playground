@@ -402,7 +402,14 @@ def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     return {"management_group_id": mg_id, "subscription_id": sub_id,
             "resource_group_id": rg_id, "awaf_mode": awaf}
 
-PROJECT_SCHEMA_VERSION = 2  # v1/absent = legacy node/edge document
+PROJECT_SCHEMA_VERSION = 3  # current; v1/absent + v2 = legacy node/edge doc
+LEGACY_SCHEMA_VERSION = 2   # legacy payloads keep storing/reading as v2
+# Topology (v3) resource types: every type in the registry — MVP dotted
+# types (azure.virtualNetwork, azure.subnet, hybrid.host, core.internet...)
+# plus catalog types (azure.catalog.<service-id>). Unknown type = 422.
+REGISTRY_TYPES = {t["type"] for t in build_registry(CATALOG, CONFIG_SCHEMAS)["types"]}
+MAX_TOPOLOGY_RESOURCES = 200
+MAX_TOPOLOGY_CONNECTIONS = 400
 
 class Project(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -410,12 +417,123 @@ class Project(BaseModel):
     nodes: list[dict] = Field(default_factory=list, max_length=100)
     edges: list[list] = Field(default_factory=list, max_length=400)
     connections: list[dict] = Field(default_factory=list, max_length=400)
+    # Schema v3: nested topology + canvas layout (additive; legacy fields
+    # above stay empty for v3 so the old UI does not crash).
+    topology: dict | None = None
+    layout: dict | None = None
     controls: dict = {}
     region_a: str = "indonesiacentral"; region_b: str = "southeastasia"
     down_zones: list[int] = Field(default_factory=list, max_length=3)
     attack: str | None = None
     hierarchy: dict | None = None
     setup: dict | None = None
+
+def _endpoint_id(ref) -> str:
+    """Topology connection endpoint: "resource-id" (simcore shape) or the
+    legacy {"resource": "resource-id"} object; normalized to the string."""
+    if isinstance(ref, dict):
+        ref = ref.get("resource")
+    return str(ref) if ref is not None else ""
+
+def clean_topology(topology, layout) -> tuple[dict, dict]:
+    """Validate schema-v3 topology/layout; returns normalized copies.
+
+    Resources keep their full dict (id/type/parent_id/config + any extra
+    UI fields) so export -> re-import round-trips losslessly; only config
+    defaults and connection endpoints are normalized.
+    """
+    if not isinstance(topology, dict):
+        raise HTTPException(422, "schema_version 3 requires a topology object")
+    resources = topology.get("resources")
+    connections = topology.get("connections") or []
+    if not isinstance(resources, list):
+        raise HTTPException(422, "topology.resources must be a list")
+    if not isinstance(connections, list):
+        raise HTTPException(422, "topology.connections must be a list")
+    if len(resources) > MAX_TOPOLOGY_RESOURCES:
+        raise HTTPException(422, f"too many topology resources "
+                                 f"(max {MAX_TOPOLOGY_RESOURCES})")
+    if len(connections) > MAX_TOPOLOGY_CONNECTIONS:
+        raise HTTPException(422, f"too many topology connections "
+                                 f"(max {MAX_TOPOLOGY_CONNECTIONS})")
+    clean_resources, ids = [], set()
+    for r in resources:
+        if not isinstance(r, dict):
+            raise HTTPException(422, "topology resources must be objects")
+        rid = str(r.get("id") or "").strip()
+        if not rid or len(rid) > 128:
+            raise HTTPException(422, "topology resource needs id (1-128 chars)")
+        if rid in ids:
+            raise HTTPException(422, f"duplicate topology resource id {rid}")
+        ids.add(rid)
+        if r.get("type") not in REGISTRY_TYPES:
+            raise HTTPException(422, f"unknown topology resource type "
+                                     f"{r.get('type')!r} (not in registry)")
+        if not isinstance(r.get("config") or {}, dict):
+            raise HTTPException(422, f"resource {rid} config must be an object")
+        parent = r.get("parent_id")
+        if parent is not None and (not isinstance(parent, str) or not parent.strip()):
+            raise HTTPException(422, f"resource {rid} parent_id must be a "
+                                     "resource id or null")
+        clean = dict(r)
+        clean["id"] = rid
+        clean["parent_id"] = parent.strip() if isinstance(parent, str) else None
+        clean["config"] = r.get("config") or {}
+        clean_resources.append(clean)
+    parent_of = {r["id"]: r["parent_id"] for r in clean_resources}
+    for r in clean_resources:
+        if r["parent_id"] is not None and r["parent_id"] not in ids:
+            raise HTTPException(422, f"resource {r['id']} parent "
+                                     f"{r['parent_id']!r} MISSING in topology")
+        seen, cur = set(), r["id"]  # parent cycle check
+        while cur:
+            if cur in seen:
+                raise HTTPException(422, "topology parent cycle")
+            seen.add(cur); cur = parent_of.get(cur)
+    clean_connections, conn_ids = [], set()
+    for i, c in enumerate(connections):
+        if not isinstance(c, dict):
+            raise HTTPException(422, "topology connections must be objects")
+        cid = str(c.get("id") or f"conn-{i+1}").strip()
+        if not cid or len(cid) > 128:
+            raise HTTPException(422, "topology connection id must be 1-128 chars")
+        if cid in conn_ids:
+            raise HTTPException(422, f"duplicate topology connection id {cid}")
+        conn_ids.add(cid)
+        if not isinstance(c.get("type"), str) or not c["type"].strip() \
+                or len(c["type"]) > 128:
+            raise HTTPException(422, f"connection {cid} needs a type")
+        if not isinstance(c.get("config") or {}, dict):
+            raise HTTPException(422, f"connection {cid} config must be an object")
+        ends = {}
+        for end in ("from", "to"):
+            ref = _endpoint_id(c.get(end))
+            if ref not in ids:
+                raise HTTPException(422, f"connection {cid} {end} resource "
+                                         f"{ref!r} MISSING in topology")
+            ends[end] = ref
+        if ends["from"] == ends["to"]:
+            raise HTTPException(422, f"connection {cid} connects a resource "
+                                     "to itself")
+        clean_connections.append({**c, "id": cid, "type": c["type"].strip(),
+                                  "from": ends["from"], "to": ends["to"],
+                                  "config": c.get("config") or {}})
+    clean_layout = {}
+    if layout is not None:
+        if not isinstance(layout, dict):
+            raise HTTPException(422, "layout must be an object of "
+                                     "resource_id -> {x, y}")
+        for rid, pos in layout.items():
+            if str(rid) not in ids:
+                raise HTTPException(422, f"layout resource {rid!r} MISSING "
+                                         "in topology")
+            if not isinstance(pos, dict) or any(
+                    not isinstance(pos.get(k), (int, float))
+                    or isinstance(pos.get(k), bool) for k in ("x", "y")):
+                raise HTTPException(422, f"layout {rid} must be {{x, y}} numbers")
+            clean_layout[str(rid)] = dict(pos)
+    return ({"resources": clean_resources, "connections": clean_connections},
+            clean_layout)
 
 def clean_project(p: Project) -> dict:
     if p.schema_version is not None and not 1 <= p.schema_version <= PROJECT_SCHEMA_VERSION:
@@ -426,6 +544,29 @@ def clean_project(p: Project) -> dict:
     if p.attack is not None and p.attack not in ATTACKS:
         raise HTTPException(422, "unknown attack")
     hierarchy = clean_hierarchy(p.hierarchy, p.region_a)
+    if p.schema_version == 3 or p.topology is not None:
+        # Schema v3 (topology + layout). A topology sent under an explicit
+        # legacy version is ambiguous — reject instead of guessing.
+        if p.schema_version not in (None, 3):
+            raise HTTPException(422, "topology requires schema_version 3")
+        if p.nodes or p.edges or p.connections:
+            raise HTTPException(422, "schema_version 3 uses topology; legacy "
+                                     "nodes/edges/connections must be empty")
+        topology, layout = clean_topology(p.topology, p.layout)
+        controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
+        setup = clean_setup(p.setup, hierarchy, controls)
+        controls["waf"] = setup["awaf_mode"] == "Prevention"
+        return {"name": p.name.strip(), "schema_version": PROJECT_SCHEMA_VERSION,
+                "topology": topology, "layout": layout,
+                # Legacy fields stay present-but-empty so the old UI and
+                # export/import of the GET payload keep working.
+                "nodes": [], "edges": [], "connections": [], "findings": [],
+                "controls": controls, "setup": setup,
+                "region_a": p.region_a, "region_b": p.region_b,
+                "down_zones": sorted({z for z in p.down_zones if z in (1, 2, 3)}),
+                "attack": p.attack, "hierarchy": hierarchy}
+    if p.layout:
+        raise HTTPException(422, "layout requires schema_version 3 topology")
     rg_ids = {r["id"] for r in hierarchy["resource_groups"]}
     nodes, ids = [], set()
     for i, n in enumerate(p.nodes):
@@ -490,7 +631,7 @@ def clean_project(p: Project) -> dict:
     controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
     setup = clean_setup(p.setup, hierarchy, controls)
     controls["waf"] = setup["awaf_mode"] == "Prevention"  # AWAF setup is authoritative
-    return {"name": p.name.strip(), "schema_version": PROJECT_SCHEMA_VERSION,
+    return {"name": p.name.strip(), "schema_version": LEGACY_SCHEMA_VERSION,
             "nodes": nodes, "edges": edges, "connections": connections,
             "findings": findings,
             "controls": controls, "setup": setup,
@@ -526,9 +667,18 @@ def get_project(pid: int, request: Request):
         rg.setdefault("region_id", proj.get("region_a", "indonesiacentral"))
     if "setup" not in proj:  # pre-setup projects
         proj["setup"] = default_setup(proj["hierarchy"], proj.get("controls"))
-    if proj.get("schema_version") != PROJECT_SCHEMA_VERSION:
-        # Legacy document: upgrade in the response (stored copy upgrades on
-        # next save). Edges become visual links with a finding.
+    version = proj.get("schema_version") or 1
+    if version >= PROJECT_SCHEMA_VERSION:
+        # v3: returned intact (topology/layout untouched) so the GET payload
+        # is exactly what export/import re-POSTs. Only fill absent defaults.
+        proj.setdefault("topology", {"resources": [], "connections": []})
+        proj.setdefault("layout", {})
+        for key in ("nodes", "edges", "connections", "findings"):
+            proj.setdefault(key, [])
+    elif version < LEGACY_SCHEMA_VERSION:
+        # v1 legacy document: upgrade in the response to v2 (stored copy
+        # upgrades on next save). Edges become visual links with a finding.
+        # v2 documents are returned as stored — never relabelled v3.
         proj["connections"] = proj.get("connections") or [
             {"id": f"legacy-{i+1}", "kind": "visual", "type": "visual-link",
              "from": {"resource": a}, "to": {"resource": b}, "config": {}}
@@ -537,7 +687,7 @@ def get_project(pid: int, request: Request):
             {"severity": "info", "code": "legacy-edges-visual",
              "msg": "legacy project upgraded to schema v2 on read; links are "
                     "visual only, no network semantics"})
-        proj["schema_version"] = PROJECT_SCHEMA_VERSION
+        proj["schema_version"] = LEGACY_SCHEMA_VERSION
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
@@ -555,6 +705,7 @@ def update_project(pid: int, p: Project, request: Request):
 def duplicate_project(pid: int, request: Request):
     src = get_project(pid, request); now = time.time()
     proj = {k: src[k] for k in ("schema_version","nodes","edges","connections",
+            "topology","layout",
             "findings","controls","region_a","region_b","down_zones","attack",
             "hierarchy","setup") if k in src}
     proj["name"] = (src["name"] + " copy")[:120]
@@ -753,6 +904,15 @@ def cost(r: CostRequest):
 def index(): return FileResponse(BASE / "static" / "index.html",
                                   headers={"Cache-Control": "no-cache"})
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+# B3 workspace (React build copied to static/workspace by Dockerfile;
+# in dev, frontend/dist is used directly when present).
+_ws = BASE / "static" / "workspace"
+if not (_ws / "index.html").exists():
+    _dev = BASE.parent / "frontend" / "dist"
+    if (_dev / "index.html").exists():
+        _ws = _dev
+if (_ws / "index.html").exists():
+    app.mount("/workspace", StaticFiles(directory=_ws, html=True), name="workspace")
 # MCP last: Mount("/") matches every path, so REST/static routes stay first.
 # Endpoint is /mcp (streamable_http_path inside the mounted app).
 app.mount("/", mcp_app)

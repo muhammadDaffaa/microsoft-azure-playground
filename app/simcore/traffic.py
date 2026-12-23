@@ -1,4 +1,4 @@
-"""Traffic simulation: ICMP/TCP/HTTP requests over a topology (simcore).
+"""Traffic simulation: ICMP/TCP/UDP/HTTP requests over a topology (simcore).
 
 Behaviour basis: docs/architecture/NETWORK_BEHAVIOR.md + SIMULATION_ENGINE.md
 (Microsoft Learn, checked 23 Dec 2026). Deterministic discrete events:
@@ -19,18 +19,40 @@ from .dns import resolve_dns
 from .ipam import parse_ip, parse_network
 from .nsg import evaluate_flow, validate_rules
 from .routing import effective_routes, select_route
-from .topology import config, of_type, resources_by_id, validate_topology, vnet_spaces
+from .topology import (config, gateway_transits, of_type, peering_half,
+                       resources_by_id, validate_topology,
+                       virtual_network_tag_prefixes, vnet_spaces,
+                       vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.2.0"
+ENGINE_VERSION = "simcore-0.3.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout")
 
 
 def snapshot_hash(topology, request):
-    canonical = json.dumps({"topology": topology, "request": request},
+    """Hash of topology + request + engine version.
+
+    Including ENGINE_VERSION means a behaviour change invalidates old
+    snapshot hashes instead of silently reusing them for different results.
+    """
+    canonical = json.dumps({"engine_version": ENGINE_VERSION,
+                            "topology": topology, "request": request},
                            sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+# Not Internet destinations: RFC1918, CGNAT, loopback, link-local,
+# multicast, unspecified. Documentation ranges (192.0.2.0/24 etc.) are
+# deliberately treated as public so example public IPs simulate as Internet.
+_NON_INTERNET = tuple(parse_network(p) for p in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+    "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "0.0.0.0/8"))
+
+
+def _is_internet_ip(ip):
+    addr = parse_ip(ip)
+    return not any(addr in net for net in _NON_INTERNET)
 
 
 def _endpoint(topology, by_id, ref):
@@ -47,6 +69,33 @@ def _endpoint(topology, by_id, ref):
     return _endpoint_of_resource(topology, by_id, res)
 
 
+def _ip_str(value):
+    """Value as an IP string, or None (bool/dict config is not an address)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(parse_ip(value))
+    except ValueError:
+        return None
+
+
+def _public_ip_of(by_id, *resources):
+    """Public IP from NIC/VM config public_ip, or via public_ip_id resource."""
+    for res in resources:
+        if not res:
+            continue
+        cfg = config(res)
+        if _ip_str(cfg.get("public_ip")):
+            return _ip_str(cfg["public_ip"])
+        pip = by_id.get(cfg.get("public_ip_id") or "")
+        if pip:
+            pcfg = config(pip)
+            for key in ("ip_address", "public_ip", "address"):
+                if _ip_str(pcfg.get(key)):
+                    return _ip_str(pcfg[key])
+    return None
+
+
 def _endpoint_of_resource(topology, by_id, res):
     cfg = config(res)
     rtype = res.get("type")
@@ -58,9 +107,11 @@ def _endpoint_of_resource(topology, by_id, res):
         if nic is None:
             return {"resource_id": res["id"], "ip": None, "subnet_id": None,
                     "vnet_id": None, "onprem_id": None, "nic_id": None,
-                    "kind": "vm-no-nic", "resource": res}
+                    "kind": "vm-no-nic", "resource": res,
+                    "public_ip": _public_ip_of(by_id, res)}
         ep = _endpoint_of_resource(topology, by_id, nic)
-        ep.update(resource_id=res["id"], kind="vm", resource=res)
+        ep.update(resource_id=res["id"], kind="vm", resource=res,
+                  public_ip=_public_ip_of(by_id, res, nic) or ep.get("public_ip"))
         return ep
     if rtype in ("azure.networkInterface", "azure.virtualAppliance"):
         subnet = by_id.get(res.get("parent_id"))
@@ -68,9 +119,10 @@ def _endpoint_of_resource(topology, by_id, res):
                 "subnet_id": subnet["id"] if subnet else None,
                 "vnet_id": subnet.get("parent_id") if subnet else None,
                 "onprem_id": None,
-                "nic_id": res["id"] if rtype == "azure.networkInterface" else None,
+                # Appliance carries its own NSG slot too (D4).
+                "nic_id": res["id"],
                 "kind": "nic" if rtype == "azure.networkInterface" else "appliance",
-                "resource": res}
+                "resource": res, "public_ip": _public_ip_of(by_id, res)}
     if rtype == "hybrid.host":
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
                 "subnet_id": None, "vnet_id": None,
@@ -89,6 +141,17 @@ def _endpoint_by_ip(topology, by_id, ip):
         if config(res).get("private_ip") == ip and res.get("type") in (
                 "azure.networkInterface", "azure.virtualAppliance", "hybrid.host"):
             return _endpoint_of_resource(topology, by_id, res)
+    # D1: a NIC/VM public_ip resolves inbound to that endpoint; the packet
+    # is modelled after NAT, i.e. addressed to the private IP for NSG/routing.
+    for res in topology.get("resources", []):
+        if res.get("type") in ("azure.virtualMachine",
+                               "azure.networkInterface",
+                               "azure.virtualAppliance") and \
+                _public_ip_of(by_id, res) == ip:
+            ep = _endpoint_of_resource(topology, by_id, res)
+            if ep is not None:
+                ep.update(public_ip=ip, via_public_ip=True)
+                return ep
     return None
 
 
@@ -123,11 +186,10 @@ def _nsg_rules(by_id, resource):
     return list(config(nsg).get("rules") or []) if nsg else None
 
 
-def _vnet_prefixes(topology):
-    prefixes = []
-    for vnet in of_type(topology, "azure.virtualNetwork"):
-        prefixes += vnet_spaces(vnet)
-    return prefixes
+def _nsg_ctx(topology, vnet_id):
+    """NSG service-tag context for the VNet where evaluation happens (D2)."""
+    return {"virtual_network_prefixes":
+            virtual_network_tag_prefixes(topology, vnet_id)}
 
 
 class _Run:
@@ -137,6 +199,7 @@ class _Run:
         self.request = request
         self.events = []
         self.packet = None
+        self.egress_to_external = False
 
     def event(self, kind, decision, explanation, from_id=None, to_id=None,
               evaluated=None, state=None):
@@ -190,15 +253,18 @@ def simulate_request(topology, request):
         return run.finish("invalid-configuration",
                           f"source {source['resource_id']} is stopped (power_state=stopped)")
 
-    protocol = "icmp" if kind == "ping" else "tcp"
+    protocol = {"ping": "icmp", "udp": "udp", "dns": "udp"}.get(kind, "tcp")
     dst_port = request.get("destination_port")
-    if kind in ("tcp", "http") and dst_port is None:
+    if dst_port is None and kind in ("udp", "dns"):
+        dst_port = 53
+    elif dst_port is None and kind in ("tcp", "http"):
         dst_port = 443 if request.get("scheme") == "https" else 80
     run.packet = {"protocol": protocol, "src_ip": source["ip"],
                   "dst_ip": None,
                   "src_port": (request.get("source_port", 50000)
-                               if protocol == "tcp" else None),
-                  "dst_port": int(dst_port) if protocol == "tcp" else None}
+                               if protocol in ("tcp", "udp") else None),
+                  "dst_port": (int(dst_port) if dst_port is not None
+                               and protocol in ("tcp", "udp") else None)}
 
     # Destination: hostname (DNS first) or IP/resource.
     dst_ref = request.get("destination")
@@ -226,6 +292,26 @@ def simulate_request(topology, request):
     forward = _forward(run, source, destination)
     if forward is not None:
         return forward
+    if run.egress_to_external:
+        # D1: egress to a public external destination is delivered at the
+        # Internet model boundary; there is no modelled return walk (the
+        # external host is not an on-premises network behind a tunnel).
+        if kind == "http":
+            status = int(config(destination.get("resource") or {}).get(
+                "http_status", 200))
+            return run.finish(
+                "delivered",
+                f"HTTP {status} from {destination['ip']} (modelled response; "
+                "Internet egress, no return walk modelled)",
+                {"http_status": status})
+        label = {"ping": "ICMP echo reply received (modelled)",
+                 "udp": f"UDP datagram delivered to {destination['ip']}:{dst_port} "
+                        "(modelled response)"}.get(
+            kind, f"TCP connection established to {destination['ip']}:{dst_port} "
+                  "(modelled)")
+        return run.finish(
+            "delivered",
+            f"{label}; {source['ip']} -> {destination['ip']} via Internet egress")
     # Return path: routing must also work; NSG return is stateful.
     run.packet = {**run.packet, "src_ip": destination["ip"],
                   "dst_ip": source["ip"],
@@ -246,8 +332,10 @@ def simulate_request(topology, request):
         return run.finish("delivered",
                           f"HTTP {status} from {destination['ip']} (modelled response)",
                           extra)
-    label = "ICMP echo reply received" if kind == "ping" else \
-        f"TCP connection established to {destination['ip']}:{run.request.get('destination_port', dst_port)}"
+    label = {"ping": "ICMP echo reply received",
+             "udp": f"UDP datagram delivered to {destination['ip']}:{dst_port} "
+                    "(modelled response)"}.get(
+        kind, f"TCP connection established to {destination['ip']}:{dst_port}")
     return run.finish("delivered", f"{label}; {source['ip']} -> {destination['ip']} delivered hop by hop")
 
 
@@ -257,7 +345,6 @@ def _forward(run, source, destination, returning=False):
     packet = {"protocol": run.packet["protocol"], "src_ip": run.packet["src_ip"],
               "dst_ip": run.packet["dst_ip"], "src_port": run.packet["src_port"],
               "dst_port": run.packet["dst_port"]}
-    ctx = {"virtual_network_prefixes": _vnet_prefixes(topology)}
     dst_ip = destination["ip"]
 
     # Outbound NSG at the source (NIC first, then subnet) for Azure sources.
@@ -265,7 +352,8 @@ def _forward(run, source, destination, returning=False):
         subnet = by_id.get(source["subnet_id"])
         nic = by_id.get(source.get("nic_id") or "")
         result = evaluate_flow(_nsg_rules(by_id, subnet), _nsg_rules(by_id, nic),
-                               "outbound", packet, ctx)
+                               "outbound", packet,
+                               _nsg_ctx(topology, source.get("vnet_id")))
         run.event("nsg-evaluation", result["decision"], result["explanation"],
                   from_id=source["resource_id"], to_id=source["subnet_id"],
                   evaluated={"scope": "outbound", "trace": result["trace"]},
@@ -290,6 +378,26 @@ def _forward(run, source, destination, returning=False):
                 and current_subnet_id is None:
             break
         if current_subnet_id is None:
+            if source.get("kind") == "external" and _is_internet_ip(source["ip"]):
+                # D1 inbound: Internet source enters only via a public IP
+                # on the destination NIC/VM (modelled NAT to private IP).
+                if destination.get("subnet_id") and destination.get("public_ip"):
+                    run.event(
+                        "hop", "forward",
+                        f"packet from Internet source {source['ip']} arrives via "
+                        f"public IP {destination['public_ip']} on "
+                        f"{destination['resource_id']}, NAT to private IP "
+                        f"{dst_ip} in subnet {destination['subnet_id']} (model)",
+                        from_id=None, to_id=destination["resource_id"],
+                        state="forwarding")
+                    current_subnet_id = destination["subnet_id"]
+                    current_vnet_id = destination.get("vnet_id")
+                    continue
+                return run.finish(
+                    "no-route",
+                    f"Internet source {source['ip']} has no path to {dst_ip}: "
+                    "destination has no public IP configured and no tunnel "
+                    "serves an Internet source (model)")
             # On-prem source heading to Azure: needs a connected VPN tunnel.
             tunnel = _tunnel_for_onprem(run, source, destination)
             if tunnel is None:
@@ -304,8 +412,31 @@ def _forward(run, source, destination, returning=False):
             current_vnet_id = gw_vnet
             sn = _subnet_containing(topology, gw_vnet, dst_ip)
             if sn is None:
-                return run.finish("no-route",
-                                  f"destination {dst_ip} is not in gateway VNet {gw_vnet} and no further route is modelled from the gateway")
+                # D5: on-prem -> hub gateway -> spoke via gateway transit.
+                target_vnet = _vnet_containing(topology, dst_ip)
+                transit = None
+                if target_vnet is not None:
+                    transit = next(
+                        (t for t in gateway_transits(topology, target_vnet["id"])
+                         if t["hub_vnet_id"] == gw_vnet), None)
+                if transit is None:
+                    return run.finish("no-route",
+                                      f"destination {dst_ip} is not in gateway VNet {gw_vnet} and no gateway-transit peering from {gw_vnet} reaches it (allow_gateway_transit + use_remote_gateways required)")
+                run.event(
+                    "hop", "forward",
+                    f"packet crosses gateway-transit peering "
+                    f"{transit['peering']['id']} {gw_vnet} -> "
+                    f"{target_vnet['id']} toward {dst_ip} (model)",
+                    from_id=gw_vnet, to_id=target_vnet["id"],
+                    evaluated={"connection": transit["peering"]["id"]},
+                    state="forwarding")
+                sn = _subnet_containing(topology, target_vnet["id"], dst_ip)
+                if sn is None:
+                    return run.finish(
+                        "destination-unavailable",
+                        f"destination {dst_ip} is inside VNet "
+                        f"{target_vnet['id']} address space but in no modelled subnet")
+                current_vnet_id = target_vnet["id"]
             current_subnet_id = sn["id"]
             continue
 
@@ -332,8 +463,8 @@ def _forward(run, source, destination, returning=False):
         visited.add(hop_key)
         hop = route["next_hop_type"]
         if hop == "Internet":
-            if destination.get("kind") == "external" and \
-                    not parse_ip(dst_ip).is_private:
+            if destination.get("kind") == "external" and _is_internet_ip(dst_ip):
+                run.egress_to_external = True
                 run.event("hop", "delivered",
                           f"egress to Internet toward {dst_ip} (model boundary)",
                           from_id=current_subnet_id, state="delivered")
@@ -343,13 +474,38 @@ def _forward(run, source, destination, returning=False):
                               f"{dst_ip} to Internet; no private path exists in this topology")
         if hop == "VirtualAppliance":
             appliance = _endpoint_by_ip(topology, by_id, route.get("next_hop_ip") or "")
-            if appliance is None or appliance.get("kind") != "appliance":
+            # D6: a next hop in a VNet with no peering to the current VNet
+            # is unreachable; the packet cannot teleport to the appliance.
+            if appliance is not None and appliance.get("vnet_id") and \
+                    appliance["vnet_id"] != current_vnet_id:
+                peering = _peering_between(run, current_vnet_id,
+                                           appliance["vnet_id"])
+                half = peering_half(peering, current_vnet_id) if peering else None
+                if peering is None or not (half or {}).get(
+                        "allow_virtual_network_access", True):
+                    return run.finish(
+                        "no-route",
+                        f"UDR next hop {route.get('next_hop_ip')} is in VNet "
+                        f"{appliance['vnet_id']}, which has no peering with "
+                        f"virtual-network access from {current_vnet_id}; "
+                        "a VirtualAppliance next hop must be in the same or a "
+                        "peered VNet")
+            if appliance is None or appliance.get("kind") != "appliance" or \
+                    not appliance.get("subnet_id"):
                 return run.finish("destination-unavailable",
                                   f"UDR next hop {route.get('next_hop_ip')} is not a modelled virtual appliance in this topology")
             acfg = config(appliance["resource"])
             if acfg.get("power_state") == "stopped" or acfg.get("forwarding") is False:
                 return run.finish("destination-unavailable",
                                   f"virtual appliance {appliance['resource_id']} is not forwarding (power_state/forwarding config)")
+            if not returning:
+                # D4: forwarded traffic is NSG-evaluated inbound to the
+                # appliance (subnet -> appliance) and outbound from it
+                # (appliance -> subnet), with the original 5-tuple.
+                # Return traffic is stateful and not re-evaluated (model).
+                denied = _evaluate_appliance_nsgs(run, appliance, packet)
+                if denied is not None:
+                    return denied
             run.event("hop", "forward",
                       f"packet forwarded to virtual appliance {appliance['resource_id']} ({route['next_hop_ip']}) in subnet {appliance['subnet_id']}",
                       from_id=current_subnet_id, to_id=appliance["resource_id"],
@@ -360,8 +516,25 @@ def _forward(run, source, destination, returning=False):
         if hop == "VirtualNetworkGateway":
             tunnel = _tunnel_for_vnet(run, current_vnet_id)
             if tunnel is None:
+                # D5: spoke route via hub gateway (gateway transit).
+                transit = next(
+                    (t for t in gateway_transits(topology, current_vnet_id)
+                     if any(parse_ip(dst_ip) in parse_network(pfx)
+                            for pfx in t["prefixes"])), None)
+                if transit is not None:
+                    run.event(
+                        "hop", "forward",
+                        f"packet crosses gateway-transit peering "
+                        f"{transit['peering']['id']} {current_vnet_id} -> "
+                        f"{transit['hub_vnet_id']} to use the hub gateway "
+                        f"toward {dst_ip} (model)",
+                        from_id=current_vnet_id, to_id=transit["hub_vnet_id"],
+                        evaluated={"connection": transit["peering"]["id"]},
+                        state="forwarding")
+                    tunnel = transit["vpn"]
+            if tunnel is None:
                 return run.finish("no-route",
-                                  "gateway route selected but no connected VPN tunnel exists for this VNet")
+                                  "gateway route selected but no connected VPN tunnel exists for this VNet (directly or via gateway transit)")
             run.event("tunnel", "forward",
                       f"packet enters VPN tunnel {tunnel['id']} toward on-premises prefix containing {dst_ip} (modelled state, no crypto/telemetry)",
                       from_id=current_subnet_id, evaluated={"connection": tunnel["id"]},
@@ -381,10 +554,10 @@ def _forward(run, source, destination, returning=False):
                     return run.finish("no-route",
                                       f"no peering between {current_vnet_id} and {target_vnet['id']} (peering is non-transitive)")
                 if origin_vnet_id not in (None, current_vnet_id, target_vnet["id"]):
-                    half = (config(peering).get("from") if peering.get("from") == current_vnet_id
-                            else config(peering).get("to")) or {}
-                    forwarded = half.get("allow_forwarded_traffic",
-                                         config(peering).get("allow_forwarded_traffic", False))
+                    # D3: allow_forwarded_traffic is read from the receiving
+                    # VNet's half of the peering, not the sending half.
+                    half = peering_half(peering, target_vnet["id"]) or {}
+                    forwarded = half.get("allow_forwarded_traffic", False)
                     if not forwarded:
                         return run.finish("denied",
                                           f"peering {peering['id']} does not allow forwarded traffic from {origin_vnet_id} into {target_vnet['id']} (allow_forwarded_traffic=false)")
@@ -408,7 +581,8 @@ def _forward(run, source, destination, returning=False):
         subnet = by_id.get(destination["subnet_id"])
         nic = by_id.get(destination.get("nic_id") or "")
         result = evaluate_flow(_nsg_rules(by_id, subnet), _nsg_rules(by_id, nic),
-                               "inbound", packet, ctx)
+                               "inbound", packet,
+                               _nsg_ctx(topology, destination.get("vnet_id")))
         run.event("nsg-evaluation", result["decision"], result["explanation"],
                   from_id=destination["subnet_id"],
                   to_id=destination["resource_id"],
@@ -430,15 +604,46 @@ def _forward(run, source, destination, returning=False):
     if res is not None and config(res).get("responds") is False:
         return run.finish("timeout",
                           f"destination {destination['resource_id']} silently drops traffic (responds=false, modelled timeout)")
-    if packet["protocol"] == "tcp":
+    if packet["protocol"] in ("tcp", "udp"):
         listening = config(res).get("listening_ports") if res else None
         if listening is not None and packet["dst_port"] not in [int(p) for p in listening]:
             return run.finish("destination-unavailable",
-                              f"TCP {packet['dst_port']} refused: destination {destination['resource_id']} "
+                              f"{packet['protocol'].upper()} {packet['dst_port']} refused: destination {destination['resource_id']} "
                               f"listens on {listening} only (model)")
     run.event("hop", "delivered",
               f"packet arrived at {destination['resource_id']} ({dst_ip})",
               to_id=destination["resource_id"], state="delivered")
+    return None
+
+
+def _evaluate_appliance_nsgs(run, appliance, packet):
+    """D4: inbound + outbound NSG evaluation at a forwarding appliance.
+
+    Returns a finish() result on deny, else None. The packet keeps its
+    original source/destination, as Azure NSGs on the appliance subnet see
+    the forwarded flow.
+    """
+    topology, by_id = run.topology, run.by_id
+    subnet = by_id.get(appliance["subnet_id"])
+    ctx = _nsg_ctx(topology, appliance.get("vnet_id"))
+    for direction in ("inbound", "outbound"):
+        result = evaluate_flow(_nsg_rules(by_id, subnet),
+                               _nsg_rules(by_id, appliance["resource"]),
+                               direction, packet, ctx)
+        run.event("nsg-evaluation", result["decision"],
+                  f"appliance {appliance['resource_id']} {direction}: "
+                  + result["explanation"],
+                  from_id=appliance["subnet_id"],
+                  to_id=appliance["resource_id"],
+                  evaluated={"scope": f"appliance-{direction}",
+                             "trace": result["trace"]},
+                  state="forwarding" if result["decision"] == "allow" else "dropped")
+        if result["decision"] == "deny":
+            return run.finish(
+                "denied",
+                f"{direction} NSG at virtual appliance "
+                f"{appliance['resource_id']} denied forwarded traffic: "
+                + result["explanation"])
     return None
 
 
@@ -454,7 +659,7 @@ def _tunnel_for_vnet(run, vnet_id):
     for conn in run.topology.get("connections", []):
         if conn.get("type") != "azure.vpnConnection":
             continue
-        if config(conn).get("state", "connected") != "connected":
+        if not vpn_connected(conn):
             continue
         if _vpn_azure_vnet(run, conn) == vnet_id:
             return conn
@@ -462,22 +667,14 @@ def _tunnel_for_vnet(run, vnet_id):
 
 
 def _vpn_azure_vnet(run, conn):
-    for end in ("from", "to"):
-        res = run.by_id.get(conn.get(end))
-        if not res:
-            continue
-        if res.get("type") == "azure.virtualNetwork":
-            return res["id"]
-        if res.get("type") == "azure.vpnGateway":
-            return res.get("parent_id")
-    return None
+    return vpn_azure_vnet_id(run.by_id, conn)
 
 
 def _tunnel_for_onprem(run, source, destination):
     for conn in run.topology.get("connections", []):
         if conn.get("type") != "azure.vpnConnection":
             continue
-        if config(conn).get("state", "connected") != "connected":
+        if not vpn_connected(conn):
             continue
         for end in ("from", "to"):
             res = run.by_id.get(conn.get(end))

@@ -1,0 +1,617 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position,
+  useNodesState,
+  type Node, type Edge, type Connection,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { selectStale, useStore, type Mode } from './store';
+import {
+  deleteProject, duplicateProject, fetchCatalog, getProject, listProjects,
+  runDiagnostic, saveProject, updateProject,
+  type DiagnosticKind, type ProjectSummary,
+} from './api';
+import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
+import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
+
+const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
+const MVP: { kind: ResourceKind; label: string }[] = [
+  { kind: 'vnet', label: 'Virtual Network' },
+  { kind: 'subnet', label: 'Subnet' },
+  { kind: 'vm', label: 'Virtual Machine (NIC)' },
+  { kind: 'nsg', label: 'Network Security Group' },
+];
+const RANK: Record<ResourceKind, number> = { vnet: 0, subnet: 1, vm: 2, nsg: 2 };
+// Display-only reminder; evaluation (incl. defaults) is backend simcore's.
+const DEFAULT_RULES_NOTE =
+  'Azure default rules always apply after custom rules (read-only): ' +
+  'AllowVnetInBound 65000, AllowAzureLoadBalancerInBound 65001, DenyAllInBound 65500, ' +
+  'AllowVnetOutBound 65000, AllowInternetOutBound 65001, DenyAllOutBound 65500.';
+
+interface NodeData extends Record<string, unknown> {
+  label: string; sub: string; kind: ResourceKind; active: boolean;
+}
+
+function ResourceNode({ data }: { data: NodeData }) {
+  return (
+    <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
+      {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
+      {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
+      <strong>{data.label}</strong>
+      <span>{data.sub}</span>
+      {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
+    </div>
+  );
+}
+function GroupNode({ data }: { data: NodeData }) {
+  return (
+    <div className={`group-label ${data.active ? 'active' : ''}`}>
+      {data.label} · {data.sub}
+      {data.kind === 'subnet' && (
+        <Handle type="source" id="associate-nsg" position={Position.Bottom} />
+      )}
+    </div>
+  );
+}
+const nodeTypes = { resource: ResourceNode, group: GroupNode };
+
+function EvaluatedView({ event }: { event: SimEvent }) {
+  const ev = event.evaluated;
+  if (!ev) return null;
+  const trace = Array.isArray(ev.trace) ? (ev.trace as Record<string, unknown>[]) : null;
+  const route = (ev.route ?? null) as Record<string, unknown> | null;
+  return (
+    <div className="evaluated">
+      {trace && (
+        <ul className="trace">
+          {trace.map((t, i) => {
+            const rule = (t.rule ?? null) as Record<string, unknown> | null;
+            return (
+              <li key={i}>
+                <strong>{String(t.scope)}</strong> NSG: {String(t.decision)}
+                {rule ? <> by rule <strong>{String(rule.name)}</strong> (priority {String(rule.priority)})</> : ' (no NSG)'}
+                <div className="muted">{String(t.explanation ?? '')}</div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {route && (
+        <p className="route">
+          Route: <strong>{String(route.prefix ?? '')}</strong> → next hop{' '}
+          <strong>{String(route.next_hop_type ?? '')}</strong>
+          {route.next_hop_ip ? <> ({String(route.next_hop_ip)})</> : null}
+          {route.source ? <> · source {String(route.source)}</> : null}
+        </p>
+      )}
+      <details>
+        <summary>Raw evaluated data</summary>
+        <pre>{JSON.stringify(ev, null, 1).slice(0, 2000)}</pre>
+      </details>
+    </div>
+  );
+}
+
+function Workspace() {
+  const s = useStore();
+  const stale = useStore(selectStale);
+  const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('All');
+  const [src, setSrc] = useState('nic-a');
+  const [dst, setDst] = useState('nic-b');
+  const [diag, setDiag] = useState<DiagnosticKind>('ping');
+  const [running, setRunning] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
+  const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { fetchCatalog().then(setCatalog).catch(() => setCatalog([])); }, []);
+
+  // Playback: advance playhead at chosen speed; events are server-computed.
+  useEffect(() => {
+    if (!s.playing || !s.result) return;
+    if (s.playhead >= s.result.events.length - 1) { s.setPlaying(false); return; }
+    const t = setTimeout(() => s.setPlayhead(s.playhead + 1), 1000 / s.speed);
+    return () => clearTimeout(t);
+  }, [s.playing, s.playhead, s.result, s.speed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const vms = s.resources.filter((r) => r.kind === 'vm');
+  useEffect(() => {
+    if (vms.length && !vms.some((v) => v.id === src)) setSrc(vms[0].id);
+    if (vms.length > 1 && !vms.some((v) => v.id === dst)) setDst(vms[1].id);
+  }, [vms, src, dst]);
+
+  const current = s.result && s.playhead >= 0 ? s.result.events[s.playhead] : null;
+  const activeIds = new Set([current?.from_resource, current?.to_resource].filter(Boolean));
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<NodeData>>([]);
+  useEffect(() => {
+    setNodes(
+      [...s.resources]
+        .sort((a, b) => RANK[a.kind] - RANK[b.kind])
+        .map((r) => ({
+          id: r.id,
+          type: r.kind === 'vm' || r.kind === 'nsg' ? 'resource' : 'group',
+          position: { x: r.x, y: r.y },
+          ...(r.parentId ? { parentId: r.parentId, extent: 'parent' as const } : {}),
+          style:
+            r.kind === 'vnet' ? { width: 640, height: 330 }
+            : r.kind === 'subnet' ? { width: 270, height: 230 }
+            : undefined,
+          data: {
+            label: r.name,
+            sub:
+              r.kind === 'nsg'
+                ? `NSG · ${r.rules?.length ?? 0} custom rule(s)`
+                : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+            kind: r.kind,
+            active: activeIds.has(r.id),
+          },
+          selected: s.selectedId === r.id,
+        })),
+    );
+    // activeIds derives from playhead/result; listed explicitly below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.resources, s.selectedId, s.playhead, s.result]);
+
+  const edges: Edge[] = useMemo(() => {
+    const out: Edge[] = s.resources
+      .filter((r) => r.kind === 'subnet' && r.nsgId)
+      .map((r) => ({
+        id: `assoc-${r.id}-${r.nsgId}`, source: r.id, target: r.nsgId as string,
+        sourceHandle: 'associate-nsg', targetHandle: 'associated-subnet',
+        label: 'NSG association', style: { strokeDasharray: '5 4' },
+      }));
+    if (vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
+      out.push({
+        id: 'traffic', source: src, target: dst,
+        sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
+        animated: !!current, label: current ? current.kind : diag === 'tcp' ? 'TCP 443' : 'ping path',
+      });
+    }
+    return out;
+  }, [s.resources, vms, src, dst, current, diag]);
+
+  const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(catalog.map((c) => c.category))).sort()],
+    [catalog],
+  );
+  const visibleCatalog = catalog.filter(
+    (c) =>
+      (category === 'All' || c.category === category) &&
+      (c.name + c.category).toLowerCase().includes(query.toLowerCase()),
+  );
+
+  function validConnection(c: Connection | Edge): boolean {
+    const a = s.resources.find((r) => r.id === c.source);
+    const b = s.resources.find((r) => r.id === c.target);
+    if (!a || !b || a.id === b.id) return false;
+    return (a.kind === 'subnet' && b.kind === 'nsg') || (a.kind === 'vm' && b.kind === 'vm');
+  }
+  function onConnect(c: Connection) {
+    const a = s.resources.find((r) => r.id === c.source);
+    const b = s.resources.find((r) => r.id === c.target);
+    if (!a || !b) return;
+    if (a.kind === 'subnet' && b.kind === 'nsg') {
+      s.update(a.id, { nsgId: b.id });
+      s.update(b.id, { parentId: a.id });
+      s.setNotice(`${b.name} associated to subnet ${a.name}`);
+    } else if (a.kind === 'vm' && b.kind === 'vm') {
+      setSrc(a.id); setDst(b.id);
+    }
+  }
+
+  async function run() {
+    s.setError(null); setRunning(true);
+    const fingerprint = topologyFingerprint(s.resources);
+    try {
+      s.setResult(await runDiagnostic(diag, s.resources, src, dst), fingerprint);
+      s.setMode('Simulate');
+    } catch (e) {
+      s.setError(e instanceof Error ? e.message : String(e));
+    } finally { setRunning(false); }
+  }
+
+  async function refreshProjects() {
+    try { setProjects(await listProjects()); }
+    catch (e) { s.setError(`Project list failed — ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
+  async function onSave(asNew = false) {
+    s.setError(null); s.setNotice(null);
+    const name = s.projectName.trim() || 'Basic VNet lab';
+    try {
+      const p = !asNew && s.projectId != null
+        ? await updateProject(s.projectId, name, s.resources)
+        : await saveProject(name, s.resources);
+      if (p.id != null) s.setProjectId(p.id);
+      let count = '';
+      try {
+        const list = await listProjects();
+        setProjects(list);
+        count = ` · ${list.length} project(s) in your session`;
+      } catch { /* list is best-effort */ }
+      s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
+    } catch (e) {
+      s.setError(`Save failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onOpenProject(id: number) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const doc = await getProject(id);
+      if (Number(doc.schema_version ?? 1) < 3) {
+        s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at / instead.');
+        return;
+      }
+      const { name, resources } = parseProjectDocument(JSON.stringify(doc));
+      s.replaceAll(resources, name);
+      s.setProjectId(id);
+      const vms2 = resources.filter((r) => r.kind === 'vm');
+      if (vms2[0]) setSrc(vms2[0].id);
+      if (vms2[1]) setDst(vms2[1].id);
+      setProjectsOpen(false);
+      s.setNotice(`Opened project #${id} “${name}” (${resources.length} resources)`);
+    } catch (e) {
+      s.setError(`Open failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onDuplicateProject(id: number) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const p = await duplicateProject(id);
+      await refreshProjects();
+      s.setNotice(`Duplicated as project${p.id != null ? ` #${p.id}` : ''} “${p.name ?? ''}”`);
+    } catch (e) {
+      s.setError(`Duplicate failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onDeleteProject(id: number, name: string) {
+    if (!window.confirm(`Delete project #${id} “${name}”? This cannot be undone.`)) return;
+    s.setError(null); s.setNotice(null);
+    try {
+      await deleteProject(id);
+      if (s.projectId === id) s.setProjectId(null);
+      await refreshProjects();
+      s.setNotice(`Deleted project #${id} “${name}”`);
+    } catch (e) {
+      s.setError(`Delete failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  function onExport() {
+    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources);
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${doc.name.replace(/[^\w-]+/g, '-').toLowerCase()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    s.setNotice('Exported project JSON (schema v3)');
+  }
+
+  async function onImport(file: File) {
+    s.setError(null); s.setNotice(null);
+    try {
+      const { name, resources } = parseProjectDocument(await file.text());
+      s.replaceAll(resources, name);
+      s.setNotice(`Imported “${name}” (${resources.length} resources)`);
+    } catch (e) {
+      s.setError(`Import failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  return (
+    <div className="shell">
+      <header>
+        <strong>Azure Playground</strong>
+        <nav aria-label="Mode">
+          {MODES.map((m) => (
+            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => s.setMode(m)}>{m}</button>
+          ))}
+        </nav>
+        <input className="project-name" aria-label="Project name" value={s.projectName}
+          onChange={(e) => s.setProjectName(e.target.value)} />
+        <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
+        {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
+        <button aria-expanded={projectsOpen} onClick={() => {
+          setProjectsOpen(!projectsOpen);
+          if (!projectsOpen) void refreshProjects();
+        }}>Open…</button>
+        <button onClick={() => {
+          s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
+          setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
+        }}>New</button>
+        <button onClick={onExport}>Export</button>
+        <button onClick={() => fileRef.current?.click()}>Import</button>
+        <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
+        <span className="muted">Independent lab — not Microsoft</span>
+      </header>
+
+      {projectsOpen && (
+        <section className="projects" aria-label="Saved projects">
+          <strong>Your saved projects</strong>
+          <span className="muted">Session-scoped — only this browser session sees them.</span>
+          <button onClick={() => void refreshProjects()}>Refresh</button>
+          {projects === null ? <p className="muted">Loading…</p>
+            : projects.length === 0 ? <p className="muted">No saved projects yet — press Save.</p>
+            : (
+              <ul>
+                {projects.map((p) => (
+                  <li key={p.id} className={s.projectId === p.id ? 'on' : ''}>
+                    <span>#{p.id} {p.name}{s.projectId === p.id ? ' · open' : ''}</span>
+                    <button onClick={() => void onOpenProject(p.id)}>Open #{p.id}</button>
+                    <button onClick={() => void onDuplicateProject(p.id)}>Duplicate #{p.id}</button>
+                    <button className="danger-inline" onClick={() => void onDeleteProject(p.id, p.name)}>Delete #{p.id}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      )}
+
+      <aside className="left">
+        <h3>
+          Catalog
+          <button className="collapse" aria-expanded={leftOpen} onClick={() => setLeftOpen(!leftOpen)}>
+            {leftOpen ? 'Collapse' : 'Expand'}
+          </button>
+        </h3>
+        {leftOpen && (
+          <>
+            {s.mode === 'Labs' ? (
+              <div className="lab-card">
+                <strong>Lab: Basic VNet connectivity</strong>
+                <p className="muted">
+                  1 VNet (10.0.0.0/16), 2 subnets, 2 VMs, 1 NSG on sn-app.
+                  Run ping, then add an inbound deny rule to the NSG and re-run.
+                </p>
+                <button onClick={() => { s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab'); setSrc('nic-a'); setDst('nic-b'); }}>
+                  Reset lab
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
+                <div className="mvp">
+                  {MVP.map((m) => (
+                    <button key={m.kind} draggable
+                      onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
+                      onClick={() => s.add(m.kind)}>
+                      + {m.label}
+                    </button>
+                  ))}
+                </div>
+                <input placeholder="Search services…" value={query}
+                  onChange={(e) => setQuery(e.target.value)} aria-label="Search catalog" />
+                <div className="chips" role="group" aria-label="Catalog categories">
+                  {categories.map((c) => (
+                    <button key={c} className={category === c ? 'on' : ''} onClick={() => setCategory(c)}>{c}</button>
+                  ))}
+                </div>
+                <p className="muted">{visibleCatalog.length} service(s). Catalog-only services are visual references — behaviour MISSING, not addable yet.</p>
+                <ul className="catalog">
+                  {visibleCatalog.slice(0, 80).map((c) => (
+                    <li key={c.id}>{c.name} <em>{c.category} · {c.depth}</em></li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </aside>
+
+      <main
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          const kind = e.dataTransfer.getData('text/kind') as ResourceKind;
+          if (MVP.some((m) => m.kind === kind)) s.add(kind);
+        }}
+      >
+        <ReactFlow
+          nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView
+          onNodesChange={onNodesChange}
+          onNodeClick={(_, n) => s.select(n.id)}
+          onPaneClick={() => s.select(null)}
+          onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
+          onConnect={onConnect}
+          isValidConnection={validConnection}
+        >
+          <Background />
+          <Controls />
+        </ReactFlow>
+      </main>
+
+      <aside className="right">
+        <h3>
+          Inspector
+          <button className="collapse" aria-expanded={rightOpen} onClick={() => setRightOpen(!rightOpen)}>
+            {rightOpen ? 'Collapse' : 'Expand'}
+          </button>
+        </h3>
+        {rightOpen && (selected ? (
+          <Inspector key={selected.id} resource={selected} />
+        ) : <p className="muted">Select a resource on the canvas.</p>)}
+        {s.notice && <p className="ok" role="status">{s.notice}</p>}
+        {s.error && <p className="err" role="alert">{s.error}</p>}
+      </aside>
+
+      <section className="bottom">
+        <div className="controls">
+          <select value={diag} onChange={(e) => setDiag(e.target.value as DiagnosticKind)} aria-label="Protocol">
+            <option value="ping">Ping (ICMP)</option>
+            <option value="tcp">TCP 443</option>
+          </select>
+          <select value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Source">
+            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+          <span>→</span>
+          <select value={dst} onChange={(e) => setDst(e.target.value)} aria-label="Destination">
+            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+          <button onClick={run} disabled={running || vms.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
+          <button onClick={() => s.setPlaying(!s.playing)} disabled={!s.result}>
+            {s.playing ? 'Pause' : 'Resume'}
+          </button>
+          <button onClick={s.step} disabled={!s.result}>Step</button>
+          <button onClick={s.resetSim} disabled={!s.result}>Reset</button>
+          <label className="inline">Speed
+            <select value={s.speed} onChange={(e) => s.setSpeed(Number(e.target.value))} aria-label="Speed">
+              <option value={0.5}>0.5×</option><option value={1}>1×</option>
+              <option value={2}>2×</option><option value={4}>4×</option>
+            </select>
+          </label>
+          {s.result && (
+            <>
+              <strong className={s.result.outcome === 'delivered' ? 'ok' : 'err'}>
+                {s.result.outcome}
+              </strong>
+              {stale && <span className="stale" title="Topology changed since this run — re-run to refresh">STALE</span>}
+              <span className="muted" title={`snapshot_hash ${s.result.snapshot_hash ?? ''}`}>
+                engine {s.result.engine_version ?? '—'} · snapshot #{s.result.snapshot_hash?.slice(0, 12) ?? '—'}
+              </span>
+            </>
+          )}
+        </div>
+        {s.result && <p className="outcome-line">{s.result.explanation}{stale ? ' (STALE — topology edited since this run)' : ''}</p>}
+        <div className="console">
+          <ol className="timeline" aria-label="Event timeline">
+            {(s.result?.events ?? []).map((e, i) => (
+              <li key={i} className={i === s.playhead ? 'on' : ''}
+                onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
+                {i + 1}. {e.kind} — {e.decision ?? ''} {e.from_resource ?? ''}→{e.to_resource ?? ''}
+              </li>
+            ))}
+            {!s.result && <li className="muted">No run yet — press ▶ Run.</li>}
+          </ol>
+          <div className="packet" aria-label="Packet inspector">
+            {current ? (
+              <>
+                <strong>{current.kind}</strong>
+                {current.decision && <> · decision <strong>{current.decision}</strong></>}
+                {current.resulting_state && <> · state {current.resulting_state}</>}
+                <p>{current.explanation}</p>
+                {current.packet && (
+                  <table className="packet-table"><tbody>
+                    {Object.entries(current.packet).map(([k, v]) => (
+                      <tr key={k}><th>{k}</th><td>{v == null ? '—' : String(v)}</td></tr>
+                    ))}
+                  </tbody></table>
+                )}
+                <EvaluatedView event={current} />
+              </>
+            ) : <p className="muted">Run ping or TCP 443 — route + NSG decisions and drop explanations appear here.</p>}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Inspector({ resource: r }: { resource: LabResource }) {
+  const s = useStore();
+  const vnets = s.resources.filter((x) => x.kind === 'vnet');
+  const subnets = s.resources.filter((x) => x.kind === 'subnet');
+  const nsgs = s.resources.filter((x) => x.kind === 'nsg');
+  const ruleField = (index: number, label: string, key: keyof NsgRule, type = 'text') => (
+    <label key={key}>{label}
+      <input type={type} aria-label={`Rule ${index + 1} ${label}`}
+        value={String((r.rules ?? [])[index]?.[key] ?? '')}
+        onChange={(e) =>
+          s.updateRule(r.id, index, {
+            [key]: key === 'priority' ? Number(e.target.value) : e.target.value,
+          } as Partial<NsgRule>)} />
+    </label>
+  );
+  return (
+    <div className="inspector">
+      <p className="muted">{r.kind.toUpperCase()} · {r.id}</p>
+      <label>Name<input value={r.name} aria-label="Name"
+        onChange={(e) => s.update(r.id, { name: e.target.value })} /></label>
+      {r.kind === 'vnet' && (
+        <label>Address space<input value={r.addressSpace ?? ''} aria-label="Address space"
+          onChange={(e) => s.update(r.id, { addressSpace: e.target.value })} /></label>
+      )}
+      {r.kind === 'subnet' && (
+        <>
+          <label>Prefix<input value={r.prefix ?? ''} aria-label="Prefix"
+            onChange={(e) => s.update(r.id, { prefix: e.target.value })} /></label>
+          <label>Parent VNet
+            <select value={r.parentId ?? ''} aria-label="Parent VNet"
+              onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>
+          <label>Associated NSG
+            <select value={r.nsgId ?? ''} aria-label="Associated NSG"
+              onChange={(e) => {
+                const nsgId = e.target.value || undefined;
+                s.update(r.id, { nsgId });
+                if (nsgId) s.update(nsgId, { parentId: r.id });
+              }}>
+              <option value="">(none)</option>
+              {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select></label>
+        </>
+      )}
+      {r.kind === 'vm' && (
+        <>
+          <label>Private IP<input value={r.privateIp ?? ''} aria-label="Private IP"
+            onChange={(e) => s.update(r.id, { privateIp: e.target.value })} /></label>
+          <label>Subnet
+            <select value={r.parentId ?? ''} aria-label="Subnet"
+              onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+              {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
+            </select></label>
+        </>
+      )}
+      {r.kind === 'nsg' && (
+        <div className="rules">
+          <h4>Custom security rules</h4>
+          {(r.rules ?? []).map((rule, i) => (
+            <fieldset key={i} className="rule">
+              <legend>{rule.name} · {rule.direction} · {rule.access} · priority {rule.priority}</legend>
+              {ruleField(i, 'Name', 'name')}
+              {ruleField(i, 'Priority', 'priority', 'number')}
+              <label>Direction
+                <select value={rule.direction} aria-label={`Rule ${i + 1} Direction`}
+                  onChange={(e) => s.updateRule(r.id, i, { direction: e.target.value as NsgRule['direction'] })}>
+                  <option value="inbound">inbound</option><option value="outbound">outbound</option>
+                </select></label>
+              <label>Access
+                <select value={rule.access} aria-label={`Rule ${i + 1} Access`}
+                  onChange={(e) => s.updateRule(r.id, i, { access: e.target.value as NsgRule['access'] })}>
+                  <option value="Allow">Allow</option><option value="Deny">Deny</option>
+                </select></label>
+              {ruleField(i, 'Protocol', 'protocol')}
+              {ruleField(i, 'Source', 'source')}
+              {ruleField(i, 'Destination', 'destination')}
+              {ruleField(i, 'Source port', 'source_port')}
+              {ruleField(i, 'Destination port', 'destination_port')}
+              <button onClick={() => s.removeRule(r.id, i)}>Delete rule {rule.name}</button>
+            </fieldset>
+          ))}
+          <button onClick={() => s.addRule(r.id)}>Add inbound deny rule</button>
+          <p className="muted">{DEFAULT_RULES_NOTE}</p>
+        </div>
+      )}
+      <button className="danger" onClick={() => s.remove(r.id)}>Delete {r.name}</button>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ReactFlowProvider>
+      <Workspace />
+    </ReactFlowProvider>
+  );
+}
