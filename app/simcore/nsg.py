@@ -5,7 +5,13 @@ filtering/troubleshooting docs, checked 23 Dec 2026): five-tuple match,
 custom priority 100-4096 unique per direction, first match wins, default
 rules, inbound subnet->NIC / outbound NIC->subnet, both must allow,
 stateful return traffic. Service tags modelled: VirtualNetwork, Internet,
-AzureLoadBalancer (168.63.129.16). The caller passes
+AzureLoadBalancer (168.63.129.16). Application security groups (ASGs,
+Microsoft Learn "Implement application security groups", checked
+23 Dec 2026): a rule may name source_asg_ids / destination_asg_ids
+instead of an address; it then matches only packets whose source /
+destination NIC is a member of one of those ASGs (packet fields
+src_asg_ids / dst_asg_ids, filled by traffic from NIC config asg_ids).
+The caller passes
 context["virtual_network_prefixes"] scoped to the VNet where the NSG is
 evaluated (own + peered + connected on-premises; D2) — the tag set is
 per-VNet, never global. Internet = outside that set (and not the
@@ -64,6 +70,14 @@ def validate_rules(rules):
         if str(r.get("access", "")).capitalize() not in ("Allow", "Deny"):
             findings.append(f"rule {name}: access must be Allow|Deny")
         for field in ("source", "destination"):
+            asg_ids = r.get(f"{field}_asg_ids")
+            if asg_ids:
+                if not isinstance(asg_ids, list) or not all(
+                        isinstance(a, str) and a for a in asg_ids):
+                    findings.append(
+                        f"rule {name}: {field}_asg_ids must be a list of "
+                        "ASG resource ids")
+                continue  # ASG endpoint replaces the address endpoint
             err = _endpoint_error(r.get(field, "*"))
             if err:
                 findings.append(f"rule {name}: {field} {err}")
@@ -101,7 +115,10 @@ def _port_error(value):
         return f"{value!r} is not a port, range, list, or *"
 
 
-def _endpoint_matches(spec, ip, context):
+def _endpoint_matches(spec, ip, context, asg_ids=None, packet_asg_ids=None):
+    if asg_ids:
+        # ASG endpoint: matches only member NICs, never by address.
+        return bool(set(asg_ids) & set(packet_asg_ids or []))
     ip = parse_ip(ip)
     if spec == "*":
         return True
@@ -146,22 +163,33 @@ def evaluate_nsg(rules, direction, packet, context=None):
         proto = str(rule.get("protocol", "*")).lower()
         if proto != "*" and proto != str(packet.get("protocol", "")).lower():
             continue
-        if not _endpoint_matches(rule.get("source", "*"), packet["src_ip"], context):
+        if not _endpoint_matches(rule.get("source", "*"), packet["src_ip"],
+                                 context, rule.get("source_asg_ids"),
+                                 packet.get("src_asg_ids")):
             continue
-        if not _endpoint_matches(rule.get("destination", "*"), packet["dst_ip"], context):
+        if not _endpoint_matches(rule.get("destination", "*"),
+                                 packet["dst_ip"], context,
+                                 rule.get("destination_asg_ids"),
+                                 packet.get("dst_asg_ids")):
             continue
         if not _port_matches(rule.get("source_port", "*"), packet.get("src_port")):
             continue
         if not _port_matches(rule.get("destination_port", "*"), packet.get("dst_port")):
             continue
         access = str(rule["access"]).capitalize()
+        asg_note = ""
+        if rule.get("source_asg_ids") or rule.get("destination_asg_ids"):
+            asg_note = (" via ASG membership (source ASGs "
+                        f"{rule.get('source_asg_ids') or []}, destination "
+                        f"ASGs {rule.get('destination_asg_ids') or []})")
         return {"decision": access.lower(), "rule": rule,
                 "explanation": (
                     f"{direction} rule {rule['name']} (priority {rule['priority']}"
                     f"{', Azure default' if rule.get('default') else ''}) "
                     f"{access.lower()}s {packet.get('protocol')} "
                     f"{packet['src_ip']}:{packet.get('src_port')} -> "
-                    f"{packet['dst_ip']}:{packet.get('dst_port')}; first match wins")}
+                    f"{packet['dst_ip']}:{packet.get('dst_port')}"
+                    f"{asg_note}; first match wins")}
     # Unreachable while defaults exist; kept explicit rather than assumed.
     return {"decision": "deny", "rule": None,
             "explanation": f"no {direction} rule matched (defaults MISSING?)"}

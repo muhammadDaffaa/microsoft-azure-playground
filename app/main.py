@@ -1052,7 +1052,7 @@ def replay_simulation_run(run_id: int, request: Request):
     return {**fresh, "run_id": new_run_id, "replay_of": run_id,
             "matches_original": matches, "replay_comparison": comparison}
 
-# --- MVP labs (Milestone 3): seven simcore labs + validator ---------------
+# --- MVP labs (Milestone 3): eight simcore labs + validator ---------------
 @app.get("/api/mvp-labs")
 def mvp_labs():
     labs = list_labs()

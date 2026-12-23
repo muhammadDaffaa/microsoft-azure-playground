@@ -60,7 +60,7 @@ FastAPI backend (Docker) ---- SQLite (projects, designs, runs, price cache)
    |-- resource_config.py per-resource config schemas (47/47 playable)
    |-- registry.py        resource type registry (capabilities/ports, honest status)
    |-- simcore/           pure network core: IPAM + routing + NSG (headless)
-   |-- labs.py            seven MVP networking labs + simcore validator
+   |-- labs.py            MVP networking labs + simcore validator
    |-- pricing.py        Azure Retail Prices baseline ESTIMATE, 24h cache
    `-- mcp_api.py        MCP Streamable HTTP, read/simulate-only tools
 ```
@@ -107,9 +107,10 @@ persisted as a new run with `replay_of` + `matches_original`.
 MVP labs (Milestone 3, backend API; `app/labs.py`): `GET /api/mvp-labs`,
 `GET /api/mvp-labs/{id}` (objective/tasks/hints/initial topology/
 request/checks), `POST /api/mvp-labs/{id}/validate {topology, answers?}`
-scored validator over a fresh simcore simulation — seven labs:
+scored validator over a fresh simcore simulation — eight labs:
 basic-vnet, nsg-blocking, nsg-troubleshooting, route-table-udr,
-cidr-overlap, hub-spoke, hybrid-vpn. Product name is
+cidr-overlap, hub-spoke, hybrid-vpn, application-security-groups
+(ASG membership in simcore-0.4.0). Product name is
 exactly **Azure Playground** (title/OG/Twitter metadata; independent lab, not
 Microsoft).
 

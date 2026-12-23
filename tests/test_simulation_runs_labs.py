@@ -20,7 +20,8 @@ from app.main import app
 from tests.test_simcore import topo
 
 LAB_IDS = ["basic-vnet", "nsg-blocking", "nsg-troubleshooting",
-           "route-table-udr", "cidr-overlap", "hub-spoke", "hybrid-vpn"]
+           "route-table-udr", "cidr-overlap", "hub-spoke", "hybrid-vpn",
+           "application-security-groups"]
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +91,7 @@ def test_mvp_labs_list_and_detail_contract():
     assert r.status_code == 200
     labs = r.json()["labs"]
     assert [lab["id"] for lab in labs] == LAB_IDS
-    assert r.json()["count"] == 7
+    assert r.json()["count"] == 8
     for summary in labs:
         assert summary["title"] and summary["objective"]
         assert summary["max_score"] == 100

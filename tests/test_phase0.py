@@ -20,8 +20,8 @@ def test_registry_honest_status():
     assert r.status_code == 200
     body = r.json()
     types = {t["type"]: t for t in body["types"]}
-    # 93 catalog rows + 17 MVP network types (incl. privateDnsZone).
-    assert body["count"] == 93 + 17
+    # 93 catalog rows + 18 MVP network types (incl. applicationSecurityGroup).
+    assert body["count"] == 93 + 18
     assert types["azure.catalog.front-door"]["capabilities"] == \
         ["VISUAL", "CONFIGURABLE"]  # playable != network-SIMULATABLE
     catalog_only = [t for t in body["types"] if t["behaviour"] == "MISSING"

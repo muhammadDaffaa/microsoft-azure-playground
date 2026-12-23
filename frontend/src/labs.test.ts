@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addUdrRoute, associateRouteTable, buildNsgAnswers, initialControls,
+  addNicToAsg, addUdrRoute, associateRouteTable, buildNsgAnswers, initialControls,
   labCanvasResources, labComplete, loadCompleted, loadMvpCompleted,
   mergeCanvasIntoLabTopology, resourceCidr, runLabel, saveCompleted,
   saveMvpCompleted, scenarioCanvasResources, setLocalNetworkPrefixes,
@@ -147,6 +147,73 @@ describe('M3 MVP lab topology helpers', () => {
     // Original untouched.
     expect(t0.resources[4].config.routes).toEqual([]);
     expect(t0.resources[7].config.tunnel_state).toBe('Disconnected');
+  });
+
+  it('addNicToAsg adds membership immutably, dedupes, preserves config', () => {
+    const t0 = labTopo();
+    t0.resources.push(
+      { id: 'asg-web', type: 'azure.applicationSecurityGroup', config: {} },
+      { id: 'asg-db', type: 'azure.applicationSecurityGroup', config: {} },
+    );
+    const nic = (t: SimTopology) => t.resources.find((r) => r.id === 'nic-a')!;
+
+    // No asg_ids yet: created, other NIC config preserved.
+    const t1 = addNicToAsg(t0, 'nic-a', 'asg-web');
+    expect(nic(t1).config.asg_ids).toEqual(['asg-web']);
+    expect(nic(t1).config.private_ip).toBe('10.0.1.4');
+    expect(t1.connections).toEqual(t0.connections);
+    expect(t1.resources).toHaveLength(t0.resources.length);
+    // Original untouched (no shared mutation).
+    expect(nic(t0).config.asg_ids).toBeUndefined();
+    expect(t1).not.toBe(t0);
+    expect(nic(t1)).not.toBe(nic(t0));
+
+    // Appends after existing memberships, keeping order.
+    const t2 = addNicToAsg(t1, 'nic-a', 'asg-db');
+    expect(nic(t2).config.asg_ids).toEqual(['asg-web', 'asg-db']);
+    expect(nic(t1).config.asg_ids).toEqual(['asg-web']);
+
+    // Dedupe: re-adding an existing ASG does not duplicate it.
+    expect(nic(addNicToAsg(t2, 'nic-a', 'asg-web')).config.asg_ids)
+      .toEqual(['asg-web', 'asg-db']);
+    // Pre-existing duplicates / junk entries are collapsed away.
+    const messy = labTopo();
+    messy.resources[2].config = {
+      private_ip: '10.0.1.4', nsg_id: 'nsg-1',
+      asg_ids: ['asg-web', 'asg-web', 42],
+    };
+    const cleaned = addNicToAsg(messy, 'nic-a', 'asg-db');
+    expect(nic(cleaned).config.asg_ids).toEqual(['asg-web', 'asg-db']);
+    expect(nic(cleaned).config.nsg_id).toBe('nsg-1');
+
+    // Malformed asg_ids is replaced; unknown NIC / empty ids are no-ops.
+    const bad = labTopo();
+    bad.resources[2].config = { private_ip: '10.0.1.4', asg_ids: 'asg-web' };
+    expect(nic(addNicToAsg(bad, 'nic-a', 'asg-db')).config.asg_ids).toEqual(['asg-db']);
+    expect(addNicToAsg(t0, 'nic-missing', 'asg-web')).toEqual(t0);
+    expect(addNicToAsg(t0, '', 'asg-web')).toEqual(t0);
+    expect(addNicToAsg(t0, 'nic-a', '')).toEqual(t0);
+  });
+
+  it('ASG membership survives canvas merge; ASG stays panel-only', () => {
+    const t0 = labTopo();
+    t0.resources.push(
+      { id: 'asg-web', type: 'azure.applicationSecurityGroup', config: {} },
+    );
+    const withAsg = addNicToAsg(t0, 'nic-a', 'asg-web');
+    const canvas: LabResource[] = [
+      { id: 'hub', kind: 'vnet', name: 'hub', addressSpace: '10.0.0.0/16', x: 0, y: 0 },
+      { id: 'sn-spoke', kind: 'subnet', name: 'sn-spoke', parentId: 'hub', prefix: '10.0.1.0/24', x: 0, y: 0 },
+      { id: 'nic-a', kind: 'vm', name: 'nic-a', parentId: 'sn-spoke', privateIp: '10.0.1.4', x: 0, y: 0 },
+      { id: 'nsg-1', kind: 'nsg', name: 'nsg-1', x: 0, y: 0 },
+    ];
+    const merged = mergeCanvasIntoLabTopology(withAsg, canvas);
+    const byId = Object.fromEntries(merged.resources.map((r) => [r.id, r]));
+    expect(byId['nic-a'].config.asg_ids).toEqual(['asg-web']);
+    expect(byId['asg-web'].type).toBe('azure.applicationSecurityGroup');
+    const rows = topologySummary(withAsg);
+    expect(rows.find((r) => r.id === 'asg-web')?.canvas).toBe(false);
+    expect(rows.find((r) => r.id === 'nic-a')?.detail).toContain('ASG asg-web');
   });
 
   it('summary marks panel-only resources', () => {

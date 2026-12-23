@@ -5,7 +5,7 @@ import {
   validateMvpLab,
 } from './api';
 import {
-  addUdrRoute, associateRouteTable, buildNsgAnswers, cloneTopology,
+  addNicToAsg, addUdrRoute, associateRouteTable, buildNsgAnswers, cloneTopology,
   labCanvasResources, loadMvpCompleted, mergeCanvasIntoLabTopology,
   resourceCidr, resourcesOfType, runLabel, saveMvpCompleted,
   setLocalNetworkPrefixes, setResourceCidr, setTunnelState, topologySummary,
@@ -44,6 +44,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
   });
   const [cidrFix, setCidrFix] = useState({ resource: '', cidr: '' });
   const [hybrid, setHybrid] = useState({ lng: '', prefixes: '', connection: '', tunnel: 'connected' });
+  const [asgMembership, setAsgMembership] = useState({ nic: '', asg: '' });
 
   useEffect(() => {
     fetchMvpLabs().then(setList).catch((e) =>
@@ -62,6 +63,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
       setUdr({ routeTable: '', name: '', prefix: '', nextHopType: 'VirtualAppliance', nextHopIp: '' });
       setCidrFix({ resource: '', cidr: '' });
       setHybrid({ lng: '', prefixes: '', connection: '', tunnel: 'connected' });
+      setAsgMembership({ nic: '', asg: '' });
     } catch (e) {
       setError(`Lab failed to load — ${errText(e)}`);
     } finally { setBusy(false); }
@@ -100,6 +102,8 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
   const lngs = topo ? resourcesOfType(topo, 'azure.localNetworkGateway') : [];
   const connections = topo ? resourcesOfType(topo, 'azure.vpnConnection') : [];
   const hasNsg = topo ? resourcesOfType(topo, 'azure.networkSecurityGroup').length > 0 : false;
+  const nics = topo ? resourcesOfType(topo, 'azure.networkInterface') : [];
+  const asgs = topo ? resourcesOfType(topo, 'azure.applicationSecurityGroup') : [];
   const cidrResources = topo
     ? topo.resources.filter((r) => resourceCidr(r) !== '') : [];
   const unsupported = topo ? unsupportedResources(topo) : [];
@@ -199,7 +203,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
           </div>
           <p className="muted">
             Canvas edits VNet/subnet/VM/NSG only. Route tables, peerings,
-            gateways and on-prem resources stay in this panel — use the
+            ASGs, gateways and on-prem resources stay in this panel — use the
             configuration actions below, then validate.
           </p>
           {notice && <p className="muted" role="status">{notice}</p>}
@@ -353,6 +357,43 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
                   }}>Apply tunnel state</button>
                 </>
               )}
+            </fieldset>
+          )}
+
+          {nics.length > 0 && asgs.length > 0 && (
+            <fieldset className="rule">
+              <legend>Application security group membership</legend>
+              <label>Network interface (NIC)
+                <select value={pick(asgMembership.nic, nics)}
+                  onChange={(e) => setAsgMembership({ ...asgMembership, nic: e.target.value })}>
+                  {nics.map((r) => {
+                    const memberOf = Array.isArray(r.config.asg_ids)
+                      ? r.config.asg_ids.filter((x): x is string => typeof x === 'string')
+                      : [];
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {r.id}{memberOf.length ? ` (ASG: ${memberOf.join(', ')})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label>Application security group (ASG)
+                <select value={pick(asgMembership.asg, asgs)}
+                  onChange={(e) => setAsgMembership({ ...asgMembership, asg: e.target.value })}>
+                  {asgs.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
+                </select>
+              </label>
+              <button onClick={() => {
+                const nic = pick(asgMembership.nic, nics);
+                const asg = pick(asgMembership.asg, asgs);
+                if (!nic || !asg) return;
+                const already = nics.find((r) => r.id === nic)?.config.asg_ids;
+                applyConfig(addNicToAsg(topo, nic, asg),
+                  Array.isArray(already) && already.includes(asg)
+                    ? `NIC ${nic} is already in ASG ${asg} (no change)`
+                    : `NIC ${nic} added to ASG ${asg}`);
+              }}>Add NIC to ASG</button>
             </fieldset>
           )}
 

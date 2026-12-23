@@ -24,7 +24,7 @@ from .topology import (config, gateway_transits, of_type, peering_half,
                        virtual_network_tag_prefixes, vnet_spaces,
                        vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.3.0"
+ENGINE_VERSION = "simcore-0.4.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout")
@@ -122,6 +122,7 @@ def _endpoint_of_resource(topology, by_id, res):
                 # Appliance carries its own NSG slot too (D4).
                 "nic_id": res["id"],
                 "kind": "nic" if rtype == "azure.networkInterface" else "appliance",
+                "asg_ids": list(cfg.get("asg_ids") or []),
                 "resource": res, "public_ip": _public_ip_of(by_id, res)}
     if rtype == "hybrid.host":
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
@@ -260,6 +261,8 @@ def simulate_request(topology, request):
     elif dst_port is None and kind in ("tcp", "http"):
         dst_port = 443 if request.get("scheme") == "https" else 80
     run.packet = {"protocol": protocol, "src_ip": source["ip"],
+                  "src_asg_ids": list(source.get("asg_ids") or []),
+                  "dst_asg_ids": [],
                   "dst_ip": None,
                   "src_port": (request.get("source_port", 50000)
                                if protocol in ("tcp", "udp") else None),
@@ -288,6 +291,7 @@ def simulate_request(topology, request):
         return run.finish("invalid-configuration",
                           f"destination {dst_ref!r} MISSING or has no IP in topology")
     run.packet["dst_ip"] = destination["ip"]
+    run.packet["dst_asg_ids"] = list(destination.get("asg_ids") or [])
 
     forward = _forward(run, source, destination)
     if forward is not None:
@@ -315,6 +319,8 @@ def simulate_request(topology, request):
     # Return path: routing must also work; NSG return is stateful.
     run.packet = {**run.packet, "src_ip": destination["ip"],
                   "dst_ip": source["ip"],
+                  "src_asg_ids": list(destination.get("asg_ids") or []),
+                  "dst_asg_ids": list(source.get("asg_ids") or []),
                   "src_port": run.packet["dst_port"],
                   "dst_port": run.packet["src_port"]}
     run.event("stateful-return", "allow",
@@ -344,7 +350,9 @@ def _forward(run, source, destination, returning=False):
     topology, by_id = run.topology, run.by_id
     packet = {"protocol": run.packet["protocol"], "src_ip": run.packet["src_ip"],
               "dst_ip": run.packet["dst_ip"], "src_port": run.packet["src_port"],
-              "dst_port": run.packet["dst_port"]}
+              "dst_port": run.packet["dst_port"],
+              "src_asg_ids": list(run.packet.get("src_asg_ids") or []),
+              "dst_asg_ids": list(run.packet.get("dst_asg_ids") or [])}
     dst_ip = destination["ip"]
 
     # Outbound NSG at the source (NIC first, then subnet) for Azure sources.

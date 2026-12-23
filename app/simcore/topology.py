@@ -10,6 +10,8 @@ nsg_id / route_table_id), azure.networkInterface (parent=subnet, config
 private_ip, optional nsg_id), azure.networkSecurityGroup (config rules[]),
 azure.routeTable (config routes[], propagate_gateway_routes),
 azure.localNetworkGateway (config address_prefixes[]),
+azure.applicationSecurityGroup (no config; NICs join via config
+asg_ids[], NSG rules reference via source_asg_ids/destination_asg_ids),
 hybrid.onPremisesNetwork (config address_prefixes[]).
 Connections: azure.virtualNetworkPeering, azure.vpnConnection
 (config state: connected|disconnected, bgp: bool).
@@ -145,6 +147,58 @@ def validate_topology(topology):
         if ref and ref not in by_id:
             findings.append(finding(
                 "association-missing", f"{nic['id']}: nsg_id {ref!r} MISSING", nic["id"]))
+        for asg_id in config(nic).get("asg_ids") or []:
+            asg = by_id.get(asg_id)
+            if asg is None or asg.get("type") != "azure.applicationSecurityGroup":
+                findings.append(finding(
+                    "association-missing",
+                    f"{nic['id']}: asg_ids entry {asg_id!r} is not an "
+                    "application security group in this topology", nic["id"]))
+
+    # ASGs: all member NICs in one VNet (Microsoft Learn, checked
+    # 23 Dec 2026); a rule naming ASGs on both sides requires both
+    # groups' members in the same VNet.
+    def _nic_vnet(nic):
+        subnet = by_id.get(nic.get("parent_id"))
+        return subnet.get("parent_id") if subnet else None
+
+    asg_vnets = {}
+    for nic in of_type(topology, "azure.networkInterface"):
+        for asg_id in config(nic).get("asg_ids") or []:
+            vnet_id = _nic_vnet(nic)
+            if vnet_id:
+                asg_vnets.setdefault(asg_id, set()).add(vnet_id)
+    for asg_id, vnets in sorted(asg_vnets.items()):
+        if len(vnets) > 1:
+            findings.append(finding(
+                "asg-multiple-vnets",
+                f"{asg_id}: member NICs span VNets {sorted(vnets)}; all "
+                "NICs in an application security group must be in the "
+                "same virtual network", asg_id))
+    for nsg in of_type(topology, "azure.networkSecurityGroup"):
+        for rule in config(nsg).get("rules") or []:
+            sides = {}
+            for field in ("source", "destination"):
+                for asg_id in rule.get(f"{field}_asg_ids") or []:
+                    asg = by_id.get(asg_id)
+                    if asg is None or asg.get("type") != \
+                            "azure.applicationSecurityGroup":
+                        findings.append(finding(
+                            "association-missing",
+                            f"{nsg['id']}: rule {rule.get('name')!r} "
+                            f"{field}_asg_ids entry {asg_id!r} is not an "
+                            "application security group in this topology",
+                            nsg["id"]))
+                    sides.setdefault(field, set()).update(
+                        asg_vnets.get(asg_id, set()))
+            if sides.get("source") and sides.get("destination") and \
+                    sides["source"] != sides["destination"]:
+                findings.append(finding(
+                    "asg-rule-multiple-vnets",
+                    f"{nsg['id']}: rule {rule.get('name')!r} names source "
+                    f"ASGs in {sorted(sides['source'])} and destination "
+                    f"ASGs in {sorted(sides['destination'])}; both must "
+                    "be in the same virtual network", nsg["id"]))
 
     # Connections: endpoints exist; peering/VPN address spaces must not overlap.
     for conn in topology.get("connections", []):
