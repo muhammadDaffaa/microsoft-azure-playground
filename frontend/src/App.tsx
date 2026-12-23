@@ -13,6 +13,7 @@ import {
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
+import { ParityPanel } from './ParityPanel';
 
 const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -226,8 +227,8 @@ function Workspace() {
     const name = s.projectName.trim() || 'Basic VNet lab';
     try {
       const p = !asNew && s.projectId != null
-        ? await updateProject(s.projectId, name, s.resources)
-        : await saveProject(name, s.resources);
+        ? await updateProject(s.projectId, name, s.resources, s.meta)
+        : await saveProject(name, s.resources, s.meta);
       if (p.id != null) s.setProjectId(p.id);
       let count = '';
       try {
@@ -249,8 +250,8 @@ function Workspace() {
         s.setError('That is a legacy (schema v2) project from the classic UI — it has no simcore topology, so the workspace cannot open it. Open it at / instead.');
         return;
       }
-      const { name, resources } = parseProjectDocument(JSON.stringify(doc));
-      s.replaceAll(resources, name);
+      const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
+      s.replaceAll(resources, name, meta);
       s.setProjectId(id);
       const vms2 = resources.filter((r) => r.kind === 'vm');
       if (vms2[0]) setSrc(vms2[0].id);
@@ -287,7 +288,7 @@ function Workspace() {
   }
 
   function onExport() {
-    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources);
+    const doc = toProjectDocument(s.projectName.trim() || 'Basic VNet lab', s.resources, s.meta);
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -301,8 +302,8 @@ function Workspace() {
   async function onImport(file: File) {
     s.setError(null); s.setNotice(null);
     try {
-      const { name, resources } = parseProjectDocument(await file.text());
-      s.replaceAll(resources, name);
+      const { name, resources, meta } = parseProjectDocument(await file.text());
+      s.replaceAll(resources, name, meta);
       s.setNotice(`Imported “${name}” (${resources.length} resources)`);
     } catch (e) {
       s.setError(`Import failed — ${e instanceof Error ? e.message : String(e)}`);
@@ -406,6 +407,7 @@ function Workspace() {
                 </ul>
               </>
             )}
+            <ParityPanel />
           </>
         )}
       </aside>

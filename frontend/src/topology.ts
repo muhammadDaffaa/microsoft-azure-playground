@@ -1,4 +1,5 @@
 import type { LabResource, NsgRule, ResourceKind } from './types';
+import { defaultMeta, metaFromDocument, type ProjectMeta } from './parity';
 
 // Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
 // each, one NSG (no custom rules yet) associated to subnet B (sn-app) —
@@ -92,7 +93,9 @@ export function defaultDenyRule(existing: NsgRule[]): NsgRule {
 }
 
 /** Project document contract (schema v3): simcore topology + frontend layout. */
-export function toProjectDocument(name: string, resources: LabResource[]) {
+export function toProjectDocument(
+  name: string, resources: LabResource[], meta: ProjectMeta = defaultMeta,
+) {
   // Backend B2 contract: layout is {resource_id: {x, y}} (extra keys kept).
   // Display name + NSG canvas nesting ride in the layout entry; semantics
   // (incl. NSG rules/association) live in topology only.
@@ -109,6 +112,13 @@ export function toProjectDocument(name: string, resources: LabResource[]) {
         },
       ]),
     ) as Record<string, { x: number; y: number; name: string; parentId?: string }>,
+    // M2.6 parity: hierarchy setup + regions ride along; backend
+    // clean_hierarchy/clean_setup validate them on save.
+    hierarchy: meta.hierarchy,
+    setup: meta.setup,
+    region_a: meta.regionA,
+    region_b: meta.regionB,
+    controls: { waf: meta.setup.awaf_mode === 'Prevention' },
   };
 }
 
@@ -173,7 +183,9 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
 /** Parse an imported/exported project JSON document.
  *  Accepts schema-v3 {name, topology, layout}, {layout:{resources}},
  *  {resources:[...]}, or a bare simcore topology. Throws on anything else. */
-export function parseProjectDocument(text: string): { name: string; resources: LabResource[] } {
+export function parseProjectDocument(
+  text: string,
+): { name: string; resources: LabResource[]; meta: ProjectMeta } {
   const doc = JSON.parse(text) as Record<string, unknown>;
   const name = typeof doc.name === 'string' && doc.name ? doc.name : 'Imported lab';
   const layout = doc.layout as
@@ -184,7 +196,7 @@ export function parseProjectDocument(text: string): { name: string; resources: L
     ?? (doc.resources as unknown[] | undefined);
   if (Array.isArray(rawList) && rawList.length && (rawList[0] as Record<string, unknown>)?.kind) {
     const resources = rawList.map(cleanResource).filter((r): r is LabResource => !!r);
-    if (resources.length) return { name, resources };
+    if (resources.length) return { name, resources, meta: metaFromDocument(doc) };
   }
   if (doc.topology) {
     const resources = fromSimcoreTopology(doc.topology);
@@ -200,11 +212,11 @@ export function parseProjectDocument(text: string): { name: string; resources: L
         if (pos.parentId) r.parentId = pos.parentId;
       }
     }
-    if (resources.length) return { name, resources };
+    if (resources.length) return { name, resources, meta: metaFromDocument(doc) };
   }
   if (Array.isArray(doc.resources)) {
     const resources = fromSimcoreTopology(doc);
-    if (resources.length) return { name, resources };
+    if (resources.length) return { name, resources, meta: metaFromDocument(doc) };
   }
   throw new Error('Unrecognised project file: expected schema_version 3 document with topology/layout.');
 }

@@ -1,5 +1,9 @@
 import type { CatalogService, LabResource, SimResult } from './types';
 import { toProjectDocument, toSimcoreTopology } from './topology';
+import type {
+  CostEstimate, ProjectMeta, Region, RegionAvailability, RegionCommunication,
+} from './parity';
+import { costNodes } from './parity';
 
 // Same-origin relative API; session cookie isolation is handled by the
 // backend (anonymous pg_session cookie), unchanged from the old UI.
@@ -50,12 +54,12 @@ export async function runDiagnostic(
 
 /** Save as schema_version 3 {name, topology, layout}. Throws with the
  *  backend's message on failure; callers surface it, never swallow it. */
-export async function saveProject(name: string, resources: LabResource[]) {
+export async function saveProject(name: string, resources: LabResource[], meta?: ProjectMeta) {
   return json<{ id?: number; name?: string; schema_version?: number }>(
     await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(toProjectDocument(name, resources)),
+      body: JSON.stringify(toProjectDocument(name, resources, meta)),
     }),
   );
 }
@@ -75,12 +79,12 @@ export async function getProject(id: number): Promise<Record<string, unknown>> {
 }
 
 /** Update an already-open project in place (PUT), instead of duplicating. */
-export async function updateProject(id: number, name: string, resources: LabResource[]) {
+export async function updateProject(id: number, name: string, resources: LabResource[], meta?: ProjectMeta) {
   return json<{ id?: number; name?: string; schema_version?: number }>(
     await fetch(`/api/projects/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(toProjectDocument(name, resources)),
+      body: JSON.stringify(toProjectDocument(name, resources, meta)),
     }),
   );
 }
@@ -95,4 +99,35 @@ export async function deleteProject(id: number) {
   return json<{ deleted?: number }>(
     await fetch(`/api/projects/${id}`, { method: 'DELETE' }),
   );
+}
+
+// --- M2.6 parity: regions + cost (backend snapshot/model + Retail Prices) ---
+export async function fetchRegions(): Promise<Region[]> {
+  const data = await json<{ regions: Region[] }>(await fetch('/api/regions'));
+  return data.regions;
+}
+export async function fetchAvailability(regionId: string): Promise<RegionAvailability> {
+  return json<RegionAvailability>(
+    await fetch(`/api/regions/${encodeURIComponent(regionId)}/availability`),
+  );
+}
+export async function fetchCommunication(a: string, b: string): Promise<RegionCommunication> {
+  return json<RegionCommunication>(
+    await fetch(`/api/regions/${encodeURIComponent(a)}/communication/${encodeURIComponent(b)}`),
+  );
+}
+/** Baseline ESTIMATE for the workspace resources in Region A (USD).
+ *  Subnet/NSG are counted locally as unpriced, never guessed. */
+export async function fetchCost(
+  resources: LabResource[], region: string,
+): Promise<{ estimate: CostEstimate; unpriced: number }> {
+  const { nodes, unpriced } = costNodes(resources);
+  const estimate = await json<CostEstimate>(
+    await fetch('/api/cost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes, region, currency: 'USD' }),
+    }),
+  );
+  return { estimate, unpriced };
 }

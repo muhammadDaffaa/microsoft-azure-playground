@@ -59,8 +59,13 @@ with tests + docs citation + capability-status update, or it does not ship.
   Only then cut over the static bundle (reversible).
   Progress 23 Dec 2026: workspace project parity done (save-in-place,
   open/list, duplicate, delete, import/export, session isolation,
-  390px QA); hierarchy setup/regions/cost parity still open, so the
-  classic UI at / stays until the full gate passes.
+  390px QA); hierarchy setup/regions/cost parity done same day
+  (setup chain + AWAF + rename/add + ALZ template, Region A/B with
+  availability model + communication paths, Retail Prices baseline
+  ESTIMATE; all persisted in the v3 project document). Remaining
+  before cutover: labs parity (classic 5 scenarios vs workspace lab)
+  and a final 390px/desktop + console-clean pass, so the classic
+  UI at / stays until the full gate passes.
 
 ## Milestone 3 — Labs for the seven MVP scenarios
 

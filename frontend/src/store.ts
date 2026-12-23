@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { LabResource, NsgRule, ResourceKind, SimResult } from './types';
 import { defaultDenyRule, defaultLab, isResultStale, nextId } from './topology';
+import {
+  cloneMeta, defaultMeta, repairSetup, withAlzTemplate,
+  type Hierarchy, type ProjectMeta, type Setup,
+} from './parity';
 
 export type Mode = 'Build' | 'Configure' | 'Simulate' | 'Troubleshoot' | 'Labs';
 
@@ -11,6 +15,8 @@ interface State {
   projectName: string;
   /** Saved project currently open; Save updates it instead of duplicating. */
   projectId: number | null;
+  /** M2.6 parity: hierarchy setup + Region A/B (persisted in the project). */
+  meta: ProjectMeta;
   result: SimResult | null;
   /** Fingerprint of the topology the current result was computed from. */
   runFingerprint: string | null;
@@ -27,7 +33,13 @@ interface State {
   move: (id: string, x: number, y: number) => void;
   add: (kind: ResourceKind) => void;
   remove: (id: string) => void;
-  replaceAll: (resources: LabResource[], name?: string) => void;
+  replaceAll: (resources: LabResource[], name?: string, meta?: ProjectMeta) => void;
+  setSetup: (patch: Partial<Setup>) => void;
+  setRegion: (which: 'regionA' | 'regionB', id: string) => void;
+  renameHierarchy: (list: keyof Hierarchy, id: string, name: string) => void;
+  addHierarchy: (list: keyof Hierarchy, name: string) => void;
+  setRgRegion: (rgId: string, regionId: string) => void;
+  applyAlzTemplate: () => void;
   addRule: (nsgId: string) => void;
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
@@ -47,6 +59,7 @@ export const useStore = create<State>((set, get) => ({
   mode: 'Build',
   projectName: 'Basic VNet lab',
   projectId: null,
+  meta: cloneMeta(defaultMeta),
   result: null,
   runFingerprint: null,
   playhead: -1,
@@ -106,13 +119,62 @@ export const useStore = create<State>((set, get) => ({
       selectedId: null,
     });
   },
-  replaceAll: (resources, name) =>
+  replaceAll: (resources, name, meta) =>
     set({
       resources,
       ...(name ? { projectName: name } : {}),
+      meta: meta ? cloneMeta(meta) : cloneMeta(defaultMeta),
       selectedId: resources.find((r) => r.kind === 'vm')?.id ?? resources[0]?.id ?? null,
       result: null, runFingerprint: null, playhead: -1, playing: false, error: null, projectId: null,
     }),
+  setSetup: (patch) => {
+    const meta = cloneMeta(get().meta);
+    meta.setup = repairSetup(meta.hierarchy, { ...meta.setup, ...patch });
+    set({ meta });
+  },
+  setRegion: (which, id) => {
+    const meta = cloneMeta(get().meta);
+    meta[which] = id;
+    set({ meta });
+  },
+  renameHierarchy: (list, id, name) => {
+    const meta = cloneMeta(get().meta);
+    const row = meta.hierarchy[list].find((r) => r.id === id);
+    if (row) row.name = name.slice(0, 90);
+    set({ meta });
+  },
+  addHierarchy: (list, name) => {
+    const clean = name.trim().slice(0, 90);
+    if (!clean) return;
+    const meta = cloneMeta(get().meta);
+    const stamp = Date.now().toString(36);
+    if (list === 'management_groups') {
+      meta.hierarchy.management_groups.push({ id: `mg-${stamp}`, name: clean, parent_id: 'mg-root' });
+    } else if (list === 'subscriptions') {
+      meta.hierarchy.subscriptions.push({
+        id: `sub-${stamp}`, name: clean,
+        management_group_id: meta.setup.management_group_id,
+      });
+    } else {
+      meta.hierarchy.resource_groups.push({
+        id: `rg-${stamp}`, name: clean,
+        subscription_id: meta.setup.subscription_id, region_id: meta.regionA,
+      });
+    }
+    set({ meta });
+  },
+  setRgRegion: (rgId, regionId) => {
+    const meta = cloneMeta(get().meta);
+    const rg = meta.hierarchy.resource_groups.find((r) => r.id === rgId);
+    if (rg) rg.region_id = regionId;
+    set({ meta });
+  },
+  applyAlzTemplate: () => {
+    const meta = cloneMeta(get().meta);
+    meta.hierarchy = withAlzTemplate(meta.hierarchy, meta.regionA);
+    meta.setup = repairSetup(meta.hierarchy, meta.setup);
+    set({ meta, notice: 'ALZ template applied (idempotent)' });
+  },
   addRule: (nsgId) => {
     const nsg = get().resources.find((r) => r.id === nsgId);
     if (!nsg) return;
