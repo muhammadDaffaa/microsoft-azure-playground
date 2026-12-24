@@ -22,7 +22,7 @@ import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } fro
 import { ParityPanel } from './ParityPanel';
 import { LabsPanel } from './LabsPanel';
 
-const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
+const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'vnet', label: 'Virtual Network' },
   { kind: 'subnet', label: 'Subnet' },
@@ -136,6 +136,13 @@ function Workspace() {
   const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
   const [shares, setShares] = useState<ProjectShare[] | null>(null);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const pendingBaseline = useRef(false);
+  const docKey = `${topologyFingerprint(s.resources)}|${s.projectName}|${JSON.stringify(s.meta)}`;
+  const isSaved = savedKey !== null && savedKey === docKey;
+  useEffect(() => {
+    if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
+  }, [docKey]);
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
@@ -258,7 +265,7 @@ function Workspace() {
     const fingerprint = topologyFingerprint(s.resources);
     try {
       s.setResult(await runDiagnostic(diag, s.resources, src, dst), fingerprint);
-      s.setMode('Simulate');
+      s.setMode('Test');
     } catch (e) {
       s.setError(e instanceof Error ? e.message : String(e));
     } finally { setRunning(false); }
@@ -277,6 +284,7 @@ function Workspace() {
         ? await updateProject(s.projectId, name, s.resources, s.meta)
         : await saveProject(name, s.resources, s.meta);
       if (p.id != null) s.setProjectId(p.id);
+      setSavedKey(docKey);
       let count = '';
       try {
         const list = await listProjects();
@@ -299,6 +307,7 @@ function Workspace() {
       }
       const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
       s.replaceAll(resources, name, meta);
+      pendingBaseline.current = true;
       s.setProjectId(id);
       const vms2 = resources.filter((r) => r.kind === 'vm');
       if (vms2[0]) setSrc(vms2[0].id);
@@ -500,52 +509,74 @@ function Workspace() {
   return (
     <div className="shell">
       <header>
-        <strong>Azure Playground</strong>
-        <nav aria-label="Mode">
+        <strong className="brand">Azure Playground</strong>
+        <span className="project-title">
+          <input className="project-name" aria-label="Project name" value={s.projectName}
+            onChange={(e) => s.setProjectName(e.target.value)} />
+          <span aria-hidden="true">✎</span>
+          <span className={isSaved ? 'saved ok' : 'saved muted'} role="status">
+            {isSaved ? 'Saved ✓' : 'Unsaved'}
+          </span>
+        </span>
+        <nav aria-label="Mode" className="mode-tabs">
           {MODES.map((m) => (
-            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => { s.setMode(m); if (m === 'Labs') setLeftOpen(true); }}>{m}</button>
+            <button key={m} className={s.mode === m ? 'on' : ''} aria-pressed={s.mode === m}
+              onClick={() => { s.setMode(m); if (m === 'Learn') setLeftOpen(true); }}>{m}</button>
           ))}
         </nav>
-        <input className="project-name" aria-label="Project name" value={s.projectName}
-          onChange={(e) => s.setProjectName(e.target.value)} />
-        <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
-        {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
-        <button aria-expanded={projectsOpen} onClick={() => {
-          setProjectsOpen(!projectsOpen);
-          if (!projectsOpen) void refreshProjects();
-        }}>Open…</button>
-        <button onClick={() => {
-          s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
-          setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
-        }}>New</button>
-        <button onClick={onExport}>Export JSON</button>
-        <button onClick={onExportMarkdown}>Export Markdown</button>
-        <button onClick={onExportBicep}>Export Bicep</button>
-        <button onClick={() => void onExportPng()}>Export PNG</button>
-        <button onClick={() => fileRef.current?.click()}>Import</button>
+        <span className="header-actions">
+          <button onClick={() => void onShare()} disabled={s.projectId == null}
+            title={s.projectId == null ? 'Save the project to share it' : 'Create a revocable read-only share link'}>
+            Share
+          </button>
+          {s.projectId == null && <span className="muted share-hint">Save the project to share it</span>}
+          <details className="menu">
+            <summary>File ▾</summary>
+            <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+              <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
+              {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
+              <button aria-expanded={projectsOpen} onClick={() => {
+                setProjectsOpen(!projectsOpen);
+                if (!projectsOpen) void refreshProjects();
+              }}>Open…</button>
+              <button onClick={() => {
+                s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
+                setSavedKey(null);
+                setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
+              }}>New</button>
+              <button onClick={() => fileRef.current?.click()}>Import</button>
+              <button onClick={() => connectedRef.current?.click()}
+                title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
+                Import Azure snapshot
+              </button>
+              <button aria-expanded={sharesOpen} disabled={s.projectId == null}
+                title={s.projectId == null ? 'Save the project to manage share links' : 'List and revoke read-only share links'}
+                onClick={() => {
+                  setSharesOpen(!sharesOpen);
+                  if (!sharesOpen) void refreshShares();
+                }}>
+                Manage shares
+              </button>
+            </div>
+          </details>
+          <details className="menu">
+            <summary>Export ▾</summary>
+            <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+              <button onClick={onExport}>Export JSON</button>
+              <button onClick={onExportMarkdown}>Export Markdown</button>
+              <button onClick={onExportBicep}>Export Bicep</button>
+              <button onClick={() => void onExportPng()}>Export PNG</button>
+            </div>
+          </details>
+          <button aria-expanded={accountOpen} onClick={() => setAccountOpen(!accountOpen)}>
+            {account?.handle ? `@${account.handle}` : 'Account'}
+          </button>
+        </span>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
-        <button onClick={() => void onShare()} disabled={s.projectId == null}
-          title="Create a revocable read-only share link for the saved project">Share</button>
-        <button aria-expanded={sharesOpen} disabled={s.projectId == null}
-          onClick={() => {
-            setSharesOpen(!sharesOpen);
-            if (!sharesOpen) void refreshShares();
-          }}
-          title="List and revoke read-only share links for the saved project">
-          Manage shares
-        </button>
-        <button onClick={() => connectedRef.current?.click()}
-          title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
-          Import Azure snapshot
-        </button>
         <input ref={connectedRef} type="file" accept="application/json,.json" hidden
           aria-label="Import Azure snapshot JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImportAzureSnapshot(f); e.target.value = ''; }} />
-        <button aria-expanded={accountOpen} onClick={() => setAccountOpen(!accountOpen)}>
-          {account?.handle ? `@${account.handle}` : 'Account'}
-        </button>
-        <span className="muted">Independent lab — not Microsoft</span>
       </header>
 
       {(accountOpen || sharedToken) && (
@@ -656,7 +687,9 @@ function Workspace() {
         </h3>
         {leftOpen && (
           <>
-            {s.mode === 'Labs' ? <LabsPanel /> : (
+            {s.mode === 'Learn' ? <LabsPanel /> : s.mode === 'Test' ? (
+              <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
+            ) : (
               <>
                 <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
                 <div className="mvp">
@@ -686,7 +719,7 @@ function Workspace() {
                 </ul>
               </>
             )}
-            <ParityPanel />
+            {s.mode === 'Build' && <ParityPanel />}
           </>
         )}
       </aside>
@@ -726,6 +759,7 @@ function Workspace() {
         {s.error && <p className="err" role="alert">{s.error}</p>}
       </aside>
 
+      {s.mode === 'Test' && (
       <section className="bottom">
         <div className="controls">
           <select value={diag} onChange={(e) => setDiag(e.target.value as DiagnosticKind)} aria-label="Protocol">
@@ -794,9 +828,11 @@ function Workspace() {
           </div>
         </div>
       </section>
+      )}
 
       <footer>
         <span className="muted">{ICON_ATTRIBUTION}</span>
+        <span className="muted build-id">build {__BUILD_HASH__} · {__BUILD_DATE__} · {import.meta.env.MODE}</span>
       </footer>
     </div>
   );

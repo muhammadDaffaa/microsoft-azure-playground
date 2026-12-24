@@ -17,9 +17,9 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 ## UX items
 | ID | Item | Phase | Status |
 |---|---|---|---|
-| UX-01 | Top bar hierarchy: name+Saved, 3 mode tabs, Share, File▾, Export▾, Account | 1 | open |
-| UX-02 | 3 modes Learn/Build/Test; inactive-mode panels hidden | 1 | open |
-| UX-03 | Project name inline-editable with ✎ | 1 | open |
+| UX-01 | Top bar hierarchy: name+Saved, 3 mode tabs, Share, File▾, Export▾, Account | 1 | done 24 Dec 2026 |
+| UX-02 | 3 modes Learn/Build/Test; inactive-mode panels hidden | 1 | done 24 Dec 2026 |
+| UX-03 | Project name inline-editable with ✎ | 1 | done 24 Dec 2026 |
 | UX-04 | Lab panel: Goal → Steps (live ✓) → Hint → Check my work | 3 | open |
 | UX-05 | Welcome card: guided lab / example / blank canvas | 3 | open |
 | UX-06 | Catalog default playable-only; "Diagram only" badge, no internal jargon | 4 | open |
@@ -33,9 +33,9 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | UX-14 | One theme, WCAG AA contrast ≥4.5:1 | 2 | open |
 | UX-15 | Result card plain-language; bottom panel collapses in Build | 5 | open |
 | UX-16 | Official icons where the V25 set has them (verify), else labelled glyph | 2 | open |
-| UX-17 | Disabled controls say why ("Save the project to share it") | 1 | open |
+| UX-17 | Disabled controls say why ("Save the project to share it") | 1 | done 24 Dec 2026 |
 | UX-18 | Phone scope: view + run test + lab steps + inspector bottom sheet | 6 | open |
-| UX-19 | Footer build hash + deploy date + env; saved/unsaved indicator | 1 | open |
+| UX-19 | Footer build hash + deploy date + env; saved/unsaved indicator | 1 | done 24 Dec 2026 |
 
 ## Release gate (done = journey, not unit tests)
 | Gate | Criterion | Evidence | Status |

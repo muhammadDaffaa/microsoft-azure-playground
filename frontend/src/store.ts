@@ -17,7 +17,7 @@ export interface HeldCost {
   fingerprint: string;
 }
 
-export type Mode = 'Build' | 'Configure' | 'Simulate' | 'Troubleshoot' | 'Labs';
+export type Mode = 'Learn' | 'Build' | 'Test';
 
 interface State {
   resources: LabResource[];

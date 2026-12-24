@@ -36,7 +36,7 @@ test('icons with product names, footer attribution, Bicep and PNG export', async
 
   const [bicepDownload] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export Bicep' }).click(),
+    (await page.getByText('Export ▾').click(), page.getByRole('button', { name: 'Export Bicep' }).click()),
   ]);
   expect(bicepDownload.suggestedFilename()).toBe('basic-vnet-lab.bicep');
   const bicep = await readFile((await bicepDownload.path()) as string, 'utf8');
@@ -48,7 +48,7 @@ test('icons with product names, footer attribution, Bicep and PNG export', async
 
   const [pngDownload] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export PNG' }).click(),
+    (await page.getByText('Export ▾').click(), page.getByRole('button', { name: 'Export PNG' }).click()),
   ]);
   expect(pngDownload.suggestedFilename()).toBe('basic-vnet-lab.png');
   const png = await readFile((await pngDownload.path()) as string);

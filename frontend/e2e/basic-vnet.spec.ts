@@ -11,6 +11,7 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await expect(page.getByText('nsg-app').first()).toBeVisible();
 
   // Ping vm-web -> vm-app: delivered, with route + NSG events and snapshot.
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('button', { name: '▶ Run' }).click();
   await expect(page.locator('.outcome-line')).toContainText(/delivered|ICMP echo reply/);
   await expect(page.getByText(/nsg-evaluation/).first()).toBeVisible();
@@ -44,13 +45,16 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await expect(page.getByText('STALE')).toHaveCount(0);
 
   // Save via schema_version 3 project document.
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/Saved project/)).toBeVisible();
 
   // Project open parity: New clears, Open… lists the saved project,
   // opening restores it (deny rule intact), duplicate + delete work.
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(page.getByText(/New lab/)).toBeVisible();
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: 'Open…' }).click();
   await expect(page.getByText(/Your saved projects/)).toBeVisible();
   const openBtn = page.getByRole('button', { name: /^Open #\d+$/ }).first();
@@ -60,8 +64,10 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await page.getByText('nsg-app').first().click();
   await expect(page.getByLabel('Rule 1 Name')).toHaveValue('DenyAllInbound');
   // Save now updates the open project in place (no new copy).
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: /^Save #\d+$/ }).click();
   await expect(page.getByText(/Updated project #/)).toBeVisible();
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: 'Open…' }).click();
   await page.getByRole('button', { name: /^Duplicate #\d+$/ }).first().click();
   await expect(page.getByText(/Duplicated as project #/)).toBeVisible();
@@ -69,7 +75,8 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await page.getByRole('button', { name: /^Delete #\d+$/ }).first().click();
   await expect(page.getByText(/Deleted project #/)).toBeVisible();
 
-  // M2.6 parity: hierarchy setup + regions + cost panels.
+  // M2.6 parity: hierarchy setup + regions + cost panels (Build mode).
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
   await expect(page.getByText('① Setup — Landing Zone')).toBeVisible();
   await expect(page.getByLabel('Setup resource group')).toHaveValue('rg-app-prod');
   await page.getByLabel('AWAF mode').selectOption('Detection');
@@ -82,12 +89,15 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await expect(page.locator('.cost')).toContainText(/ESTIMATE \$[\d.]+\/month/, { timeout: 60_000 });
   await expect(page.locator('.cost')).toContainText('subnet/NSG unpriced');
   // Parity state persists through save + reopen.
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: /^Save #\d+$/ }).click();
   await expect(page.getByText(/Updated project #/)).toBeVisible();
+  await page.getByText('File ▾').click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(page.getByLabel('Region A')).toHaveValue('indonesiacentral');
   if (!(await page.getByText(/Your saved projects/).isVisible())) {
-    await page.getByRole('button', { name: 'Open…' }).click();
+    await page.getByText('File ▾').click();
+  await page.getByRole('button', { name: 'Open…' }).click();
   }
   await page.getByRole('button', { name: /^Open #\d+$/ }).first().click();
   await expect(page.getByText(/Opened project #/)).toBeVisible();
