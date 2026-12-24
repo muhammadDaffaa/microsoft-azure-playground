@@ -24,7 +24,7 @@ export const EDGE_LEGEND: { relationship: RelationshipKind; label: string }[] = 
 
 export function buildEdges(
   resources: LabResource[],
-  traffic: { src: string; dst: string; label: string } | null,
+  traffic: { src: string; dst: string; label: string; outcome?: string } | null,
 ): TypedEdge[] {
   const out: TypedEdge[] = resources
     .filter((r) => r.kind === 'subnet' && r.nsgId)
@@ -38,7 +38,8 @@ export function buildEdges(
     out.push({
       id: 'traffic', source: traffic.src, target: traffic.dst,
       sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
-      animated: true, label: traffic.label,
+      // Denied results never animate as a successful connection.
+      animated: traffic.outcome === 'delivered', label: traffic.label,
       style: { stroke: '#e8710a', strokeWidth: 2 },
       data: { relationship: 'connectivity-overlay' },
     });

@@ -14,10 +14,19 @@ describe('typed edges', () => {
     const edges = buildEdges(defaultLab, { src: 'nic-a', dst: 'nic-b', label: 'ping' });
     const overlay = edges.find((e) => e.id === 'traffic');
     expect(overlay?.data.relationship).toBe('connectivity-overlay');
-    expect(overlay?.animated).toBe(true);
+    expect(overlay?.animated).toBe(false); // no outcome = never animate as success
   });
   it('no overlay for same source/destination', () => {
     expect(buildEdges(defaultLab, { src: 'nic-a', dst: 'nic-a', label: 'x' })
       .some((e) => e.id === 'traffic')).toBe(false);
+  });
+});
+
+describe('denied overlay', () => {
+  it('animates only when delivered', () => {
+    const ok = buildEdges(defaultLab, { src: 'nic-a', dst: 'nic-b', label: 'ping', outcome: 'delivered' });
+    expect(ok.find((e) => e.id === 'traffic')?.animated).toBe(true);
+    const denied = buildEdges(defaultLab, { src: 'nic-a', dst: 'nic-b', label: '⛔ denied', outcome: 'denied' });
+    expect(denied.find((e) => e.id === 'traffic')?.animated).toBe(false);
   });
 });

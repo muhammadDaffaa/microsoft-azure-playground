@@ -1,4 +1,4 @@
-"""After-MVP simcore slices (simcore-0.5.0, 23 Dec 2026).
+"""After-MVP simcore slices (simcore-0.6.0, 23 Dec 2026).
 
 Behaviour basis (Microsoft Learn, checked 23 Dec 2026; full citations in
 docs/architecture/NETWORK_BEHAVIOR.md):
@@ -437,7 +437,7 @@ def test_after_mvp_determinism():
     second = simulate_request(copy.deepcopy(topology), dict(request))
     assert first["events"] == second["events"]
     assert first["snapshot_hash"] == second["snapshot_hash"]
-    assert first["engine_version"] == "simcore-0.5.0"
+    assert first["engine_version"] == "simcore-0.6.0"
 
 
 def test_firewall_lab_initial_denied_then_rule_fix_delivers():

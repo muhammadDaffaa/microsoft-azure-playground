@@ -240,7 +240,7 @@ function Workspace() {
   const edges: Edge[] = useMemo(
     () => buildEdges(s.resources,
       s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst)
-        ? { src, dst, label: current ? current.kind : 'test path' } : null),
+        ? { src, dst, outcome: s.result.outcome, label: s.result.outcome === 'delivered' ? (current ? current.kind : 'test path') : `⛔ ${s.result.outcome}` } : null),
     [s.resources, vms, src, dst, current, s.result],
   );
 
