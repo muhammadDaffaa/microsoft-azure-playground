@@ -44,10 +44,11 @@ interface NodeData extends Record<string, unknown> {
 /** Official Azure service icon (unmodified V25 SVG) with the product name
  *  rendered beside it by the caller; generic glyph when the pack has no
  *  icon for the service/kind. Decorative: the name text carries meaning. */
-function ServiceIcon({ url }: { url: string | null }) {
+const KIND_GLYPH: Record<string, string> = { subnet: '▦', nsg: '⛨' };
+function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
     ? <img className="service-icon" src={url} alt="" aria-hidden="true" width={22} height={22} />
-    : <span className="service-icon glyph" aria-hidden="true">◆</span>;
+    : <span className="service-icon glyph" aria-hidden="true">{(kind && KIND_GLYPH[kind]) || '◆'}</span>;
 }
 
 function ResourceNode({ data }: { data: NodeData }) {
@@ -56,7 +57,7 @@ function ResourceNode({ data }: { data: NodeData }) {
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
       <span className="node-head">
-        <ServiceIcon url={data.iconUrl} />
+        <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
       </span>
       <span className="product-name">{data.productName}</span>
@@ -68,7 +69,7 @@ function ResourceNode({ data }: { data: NodeData }) {
 function GroupNode({ data }: { data: NodeData }) {
   return (
     <div className={`group-label ${data.active ? 'active' : ''}`}>
-      <ServiceIcon url={data.iconUrl} />
+      <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
         <Handle type="source" id="associate-nsg" position={Position.Bottom} />
@@ -509,7 +510,7 @@ function Workspace() {
   return (
     <div className="shell">
       <header>
-        <strong className="brand">Azure Playground</strong>
+        <h1 className="brand">Azure Playground</h1>
         <span className="project-title">
           <input className="project-name" aria-label="Project name" value={s.projectName}
             onChange={(e) => s.setProjectName(e.target.value)} />
@@ -678,7 +679,7 @@ function Workspace() {
         </section>
       )}
 
-      <aside className="left">
+      <aside className="left" aria-label="Catalog and labs">
         <h3>
           Catalog
           <button className="collapse" aria-expanded={leftOpen} onClick={() => setLeftOpen(!leftOpen)}>
@@ -697,7 +698,7 @@ function Workspace() {
                     <button key={m.kind} draggable
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
-                      <ServiceIcon url={kindIcon(m.kind).url} /> + {m.label}
+                      <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} /> + {m.label}
                     </button>
                   ))}
                 </div>
@@ -724,7 +725,7 @@ function Workspace() {
         )}
       </aside>
 
-      <main
+      <main aria-label="Canvas"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           const kind = e.dataTransfer.getData('text/kind') as ResourceKind;
@@ -745,7 +746,7 @@ function Workspace() {
         </ReactFlow>
       </main>
 
-      <aside className="right">
+      <aside className="right" aria-label="Inspector">
         <h3>
           Inspector
           <button className="collapse" aria-expanded={rightOpen} onClick={() => setRightOpen(!rightOpen)}>

@@ -29,10 +29,10 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | UX-10 | Delete confirm + Undo toast | 4 | open |
 | UX-11 | Edges = real association only; test path = animated overlay | 5 | open |
 | UX-12 | NSG badge on subnet/NIC; inspector shows default + custom rules | 4 | open |
-| UX-13 | React Flow zoom Controls icons visible | 2 | open |
-| UX-14 | One theme, WCAG AA contrast ≥4.5:1 | 2 | open |
+| UX-13 | React Flow zoom Controls icons visible | 2 | done 24 Dec 2026 |
+| UX-14 | One theme, WCAG AA contrast ≥4.5:1 | 2 | done 24 Dec 2026 |
 | UX-15 | Result card plain-language; bottom panel collapses in Build | 5 | open |
-| UX-16 | Official icons where the V25 set has them (verify), else labelled glyph | 2 | open |
+| UX-16 | Official icons where the V25 set has them (verify), else labelled glyph | 2 | done 24 Dec 2026 |
 | UX-17 | Disabled controls say why ("Save the project to share it") | 1 | done 24 Dec 2026 |
 | UX-18 | Phone scope: view + run test + lab steps + inspector bottom sheet | 6 | open |
 | UX-19 | Footer build hash + deploy date + env; saved/unsaved indicator | 1 | done 24 Dec 2026 |
