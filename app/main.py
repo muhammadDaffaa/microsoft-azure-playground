@@ -247,6 +247,10 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS account_sessions(token_hash TEXT PRIMARY KEY,account_id INTEGER,created_at REAL,expires_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS project_shares(id INTEGER PRIMARY KEY,project_id INTEGER,owner TEXT,token_hash TEXT UNIQUE,permission TEXT,created_at REAL,expires_at REAL,revoked_at REAL)")
     c.execute("CREATE INDEX IF NOT EXISTS project_shares_project ON project_shares(project_id,owner)")
+    # Phase 8: project version history (previous version snapshotted on
+    # every update/restore; owner-scoped; capped per project).
+    c.execute("CREATE TABLE IF NOT EXISTS project_revisions(id INTEGER PRIMARY KEY,project_id INTEGER,owner TEXT,name TEXT,project_json TEXT,created_at REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS project_revisions_project ON project_revisions(project_id,owner,id)")
     for table in ("designs", "projects", "scenario_runs"):
         cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         if "owner" not in cols:  # anonymous-session isolation migration
@@ -803,15 +807,60 @@ def get_project(pid: int, request: Request):
     return {"id": r["id"], **proj,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
+REVISION_CAP = 20
+
+def _snapshot_revision(c, pid, request):
+    """Snapshot the current stored version before it is replaced."""
+    where, params = _owner_where(request)
+    r = c.execute(f"SELECT name,project_json FROM projects WHERE id=? AND {where}",
+                  (pid, *params)).fetchone()
+    if not r: raise HTTPException(404, "project not found")
+    c.execute("INSERT INTO project_revisions(project_id,owner,name,project_json,created_at) VALUES(?,?,?,?,?)",
+              (pid, _owner(request), r["name"], r["project_json"], time.time()))
+    c.execute("""DELETE FROM project_revisions WHERE project_id=? AND owner=?
+                 AND id NOT IN (SELECT id FROM project_revisions
+                                WHERE project_id=? AND owner=?
+                                ORDER BY id DESC LIMIT ?)""",
+              (pid, _owner(request), pid, _owner(request), REVISION_CAP))
+
 @app.put("/api/projects/{pid}")
 def update_project(pid: int, p: Project, request: Request):
     proj = clean_project(p)
     where, params = _owner_where(request)
     with db() as c:
+        _snapshot_revision(c, pid, request)
         cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
                         (proj["name"], json.dumps(proj), time.time(), pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
     return {"id": pid, **proj}
+
+@app.get("/api/projects/{pid}/revisions")
+def list_revisions(pid: int, request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        if not c.execute(f"SELECT id FROM projects WHERE id=? AND {where}",
+                         (pid, *params)).fetchone():
+            raise HTTPException(404, "project not found")
+        rows = c.execute(
+            "SELECT id,name,created_at FROM project_revisions "
+            "WHERE project_id=? AND owner=? ORDER BY id DESC LIMIT ?",
+            (pid, _owner(request), REVISION_CAP)).fetchall()
+    return {"revisions": [dict(r) for r in rows], "count": len(rows)}
+
+@app.post("/api/projects/{pid}/revisions/{rid}/restore")
+def restore_revision(pid: int, rid: int, request: Request):
+    where, params = _owner_where(request)
+    with db() as c:
+        rev = c.execute(
+            "SELECT name,project_json FROM project_revisions "
+            "WHERE id=? AND project_id=? AND owner=?",
+            (rid, pid, _owner(request))).fetchone()
+        if not rev: raise HTTPException(404, "revision not found")
+        _snapshot_revision(c, pid, request)  # restore is itself undoable
+        cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
+                        (rev["name"], rev["project_json"], time.time(), pid, *params))
+        if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"id": pid, "restored_revision": rid, "name": rev["name"]}
 
 @app.post("/api/projects/{pid}/duplicate", status_code=201)
 def duplicate_project(pid: int, request: Request):
@@ -833,6 +882,8 @@ def delete_project(pid: int, request: Request):
     with db() as c:
         cur = c.execute(f"DELETE FROM projects WHERE id=? AND {where}", (pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
+        c.execute("DELETE FROM project_revisions WHERE project_id=? AND owner=?",
+                  (pid, _owner(request)))
     return {"deleted": pid}
 
 # --- Optional accounts, read-only sharing, connected snapshot import -----

@@ -8,6 +8,7 @@ import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
 import { designToMarkdown, markdownFilename } from './markdownExport';
 import { bicepFilename, designToBicep } from './bicepExport';
+import { designToTerraform, terraformFilename } from './terraformExport';
 import { pngFilename, renderPngBlob } from './pngExport';
 import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
@@ -427,6 +428,11 @@ function Workspace() {
     s.setNotice('Exported Bicep (design topology; TODO comments where the design is silent)');
   }
 
+  function onExportTerraform() {
+    const name = s.projectName || 'azure-playground';
+    download(terraformFilename(name), designToTerraform(name, s.resources), 'text/plain');
+    s.setNotice('Exported Terraform (design topology; TODO comments where the design is silent)');
+  }
   async function onExportPng() {
     s.setError(null);
     const name = s.projectName.trim() || 'Basic VNet lab';
@@ -630,6 +636,7 @@ function Workspace() {
               <button onClick={onExport}>Export JSON</button>
               <button onClick={onExportMarkdown}>Export Markdown</button>
               <button onClick={onExportBicep}>Export Bicep</button>
+              <button onClick={onExportTerraform}>Export Terraform</button>
               <button onClick={() => void onExportPng()}>Export PNG</button>
             </div>
           </details>
