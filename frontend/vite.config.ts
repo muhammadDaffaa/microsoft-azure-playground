@@ -1,5 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+// Build identity shown in the footer (UX-19): deploy passes
+// BUILD_HASH=<git short HEAD> (Docker build arg); 'dev' when unset.
+const buildHash = (globalThis as { process?: { env?: Record<string, string> } })
+  .process?.env?.BUILD_HASH || 'dev';
 
 // Served under /workspace/ (first vertical slice route). Dev proxy to the
 // existing FastAPI backend (unchanged); in production the built bundle is
@@ -7,6 +11,10 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: '/workspace/',
   plugins: [react()],
+  define: {
+    __BUILD_HASH__: JSON.stringify(buildHash),
+    __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+  },
   server: {
     port: 5173,
     proxy: { '/api': 'http://127.0.0.1:8000', '/health': 'http://127.0.0.1:8000', '/static': 'http://127.0.0.1:8000' },

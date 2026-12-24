@@ -8,7 +8,8 @@ test('labs: predict, reveal, quiz, completion; console clean', async ({ page }) 
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
   await page.goto('/workspace/');
-  await page.getByRole('button', { name: 'Labs', exact: true }).click();
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await expect(page.getByText(/Architecture labs \(5 scenarios\)/)).toBeVisible();
   await expect(page.getByRole('button', { name: /SQLi, no WAF/ })).toBeVisible();
 
@@ -54,7 +55,8 @@ test('labs: predict, reveal, quiz, completion; console clean', async ({ page }) 
 test('mobile 390px labs: no horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/');
-  await page.getByRole('button', { name: 'Labs', exact: true }).click();
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await page.getByRole('button', { name: /SQLi, no WAF/ }).click();
   await expect(page.getByText(/Objective: Secure networking/)).toBeVisible();
   const overflow = await page.evaluate(() => ({
@@ -69,11 +71,12 @@ test('MVP labs: validate basic VNet, run history replay matches', async ({ page 
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   await page.goto('/workspace/');
-  await page.getByRole('button', { name: 'Labs', exact: true }).click();
-  await expect(page.getByText(/MVP networking labs \(8\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
+  await expect(page.getByText(/Guided labs \(9\)/)).toBeVisible();
   await page.getByRole('button', { name: /Basic VNet connectivity/ }).first().click();
   await expect(page.getByText(/Lab topology \(\d+ resources\)/)).toBeVisible();
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await page.getByRole('button', { name: 'Check my work', exact: true }).click();
   await expect(page.getByText(/✓ Passed — 100\/100 pts/)).toBeVisible();
   await expect(page.getByText(/Simulation: delivered/)).toBeVisible();
   await expect(page.getByText('Simulation run history')).toBeVisible();

@@ -12,11 +12,14 @@ test('export Markdown downloads an honest design summary', async ({ page }) => {
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
   await page.goto('/workspace/');
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
   await expect(page.getByText('Azure Playground', { exact: true }).first()).toBeVisible();
+  await page.getByText('Export ▾').click();
   await expect(page.getByRole('button', { name: 'Export Markdown' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
 
   // Run a simulation so the export carries a real latest result.
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('button', { name: '▶ Run' }).click();
   await expect(page.locator('.outcome-line')).toContainText(/delivered|ICMP echo reply/);
 

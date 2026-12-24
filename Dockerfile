@@ -3,7 +3,8 @@ WORKDIR /fe
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-RUN npm run build
+ARG BUILD_HASH=dev
+RUN BUILD_HASH=$BUILD_HASH npm run build
 
 FROM python:3.13-slim
 WORKDIR /srv

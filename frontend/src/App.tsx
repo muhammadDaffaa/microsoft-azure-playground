@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position,
   useNodesState,
-  type Node, type Edge, type Connection,
+  type Node, type Edge, type Connection, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
@@ -20,9 +20,10 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { ParityPanel } from './ParityPanel';
+import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
 
-const MODES: Mode[] = ['Build', 'Configure', 'Simulate', 'Troubleshoot', 'Labs'];
+const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'vnet', label: 'Virtual Network' },
   { kind: 'subnet', label: 'Subnet' },
@@ -30,11 +31,6 @@ const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'nsg', label: 'Network Security Group' },
 ];
 const RANK: Record<ResourceKind, number> = { vnet: 0, subnet: 1, vm: 2, nsg: 2 };
-// Display-only reminder; evaluation (incl. defaults) is backend simcore's.
-const DEFAULT_RULES_NOTE =
-  'Azure default rules always apply after custom rules (read-only): ' +
-  'AllowVnetInBound 65000, AllowAzureLoadBalancerInBound 65001, DenyAllInBound 65500, ' +
-  'AllowVnetOutBound 65000, AllowInternetOutBound 65001, DenyAllOutBound 65500.';
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
@@ -44,10 +40,11 @@ interface NodeData extends Record<string, unknown> {
 /** Official Azure service icon (unmodified V25 SVG) with the product name
  *  rendered beside it by the caller; generic glyph when the pack has no
  *  icon for the service/kind. Decorative: the name text carries meaning. */
-function ServiceIcon({ url }: { url: string | null }) {
+const KIND_GLYPH: Record<string, string> = { subnet: '▦', nsg: '⛨' };
+function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
     ? <img className="service-icon" src={url} alt="" aria-hidden="true" width={22} height={22} />
-    : <span className="service-icon glyph" aria-hidden="true">◆</span>;
+    : <span className="service-icon glyph" aria-hidden="true">{(kind && KIND_GLYPH[kind]) || '◆'}</span>;
 }
 
 function ResourceNode({ data }: { data: NodeData }) {
@@ -56,7 +53,7 @@ function ResourceNode({ data }: { data: NodeData }) {
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
       <span className="node-head">
-        <ServiceIcon url={data.iconUrl} />
+        <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
       </span>
       <span className="product-name">{data.productName}</span>
@@ -68,7 +65,7 @@ function ResourceNode({ data }: { data: NodeData }) {
 function GroupNode({ data }: { data: NodeData }) {
   return (
     <div className={`group-label ${data.active ? 'active' : ''}`}>
-      <ServiceIcon url={data.iconUrl} />
+      <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
         <Handle type="source" id="associate-nsg" position={Position.Bottom} />
@@ -121,6 +118,8 @@ function Workspace() {
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
+  const [showDiagramOnly, setShowDiagramOnly] = useState(false);
+  const [undo, setUndo] = useState<LabResource[] | null>(null);
   const [src, setSrc] = useState('nic-a');
   const [dst, setDst] = useState('nic-b');
   const [diag, setDiag] = useState<DiagnosticKind>('ping');
@@ -136,6 +135,24 @@ function Workspace() {
   const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
   const [shares, setShares] = useState<ProjectShare[] | null>(null);
+  const [welcome, setWelcome] = useState(() => {
+    try { return !localStorage.getItem('pg-welcomed'); } catch { return false; }
+  });
+  function dismissWelcome() {
+    setWelcome(false);
+    try { localStorage.setItem('pg-welcomed', '1'); } catch { /* private mode */ }
+  }
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const pendingBaseline = useRef(false);
+  const docKey = `${topologyFingerprint(s.resources)}|${s.projectName}|${JSON.stringify(s.meta)}`;
+  const isSaved = savedKey !== null && savedKey === docKey;
+  useEffect(() => {
+    if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
+  }, [docKey]);
+  const flowRef = useRef<ReactFlowInstance<Node<NodeData>, Edge> | null>(null);
+  useEffect(() => {
+    if (!welcome) flowRef.current?.fitView({ padding: 0.12 });
+  }, [welcome, s.mode]);
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
@@ -191,8 +208,10 @@ function Workspace() {
             label: r.name,
             sub:
               r.kind === 'nsg'
-                ? `NSG · ${r.rules?.length ?? 0} custom rule(s)`
-                : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
+                : r.kind === 'subnet' && r.nsgId
+                  ? `${r.prefix ?? ''} · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}`
+                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
             kind: r.kind,
             productName: kindIcon(r.kind).productName,
             iconUrl: kindIcon(r.kind).url,
@@ -213,23 +232,26 @@ function Workspace() {
         sourceHandle: 'associate-nsg', targetHandle: 'associated-subnet',
         label: 'NSG association', style: { strokeDasharray: '5 4' },
       }));
-    if (vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
+    if (s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
       out.push({
         id: 'traffic', source: src, target: dst,
         sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
-        animated: !!current, label: current ? current.kind : diag === 'tcp' ? 'TCP 443' : 'ping path',
+        animated: true, label: current ? current.kind : 'test path',
+        style: { stroke: '#e8710a', strokeWidth: 2 },
       });
     }
     return out;
-  }, [s.resources, vms, src, dst, current, diag]);
+  }, [s.resources, vms, src, dst, current, s.result]);
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(catalog.map((c) => c.category))).sort()],
     [catalog],
   );
+  const diagramOnlyCount = catalog.filter((c) => c.depth !== 'playable').length;
   const visibleCatalog = catalog.filter(
     (c) =>
+      (showDiagramOnly || c.depth === 'playable') &&
       (category === 'All' || c.category === category) &&
       (c.name + c.category).toLowerCase().includes(query.toLowerCase()),
   );
@@ -258,7 +280,7 @@ function Workspace() {
     const fingerprint = topologyFingerprint(s.resources);
     try {
       s.setResult(await runDiagnostic(diag, s.resources, src, dst), fingerprint);
-      s.setMode('Simulate');
+      s.setMode('Test');
     } catch (e) {
       s.setError(e instanceof Error ? e.message : String(e));
     } finally { setRunning(false); }
@@ -277,6 +299,7 @@ function Workspace() {
         ? await updateProject(s.projectId, name, s.resources, s.meta)
         : await saveProject(name, s.resources, s.meta);
       if (p.id != null) s.setProjectId(p.id);
+      setSavedKey(docKey);
       let count = '';
       try {
         const list = await listProjects();
@@ -299,6 +322,7 @@ function Workspace() {
       }
       const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
       s.replaceAll(resources, name, meta);
+      pendingBaseline.current = true;
       s.setProjectId(id);
       const vms2 = resources.filter((r) => r.kind === 'vm');
       if (vms2[0]) setSrc(vms2[0].id);
@@ -499,53 +523,94 @@ function Workspace() {
 
   return (
     <div className="shell">
+      {welcome && (
+        <div className="welcome-backdrop">
+          <section className="welcome" role="dialog" aria-label="Welcome">
+            <h2>Learn Azure networking by doing</h2>
+            <p>Draw a small Azure network, run a connection test, and understand
+              why it worked or was blocked — no Azure account needed.</p>
+            <button className="primary" onClick={() => {
+              dismissWelcome(); s.setMode('Learn'); setLeftOpen(true);
+            }}>Start guided lab (5 min)</button>
+            <button onClick={() => { dismissWelcome(); s.setMode('Build'); }}>
+              Open example network
+            </button>
+            <button onClick={() => {
+              dismissWelcome(); s.setMode('Build');
+              s.replaceAll([], 'Untitled network'); setSavedKey(null);
+            }}>Blank canvas</button>
+          </section>
+        </div>
+      )}
       <header>
-        <strong>Azure Playground</strong>
-        <nav aria-label="Mode">
+        <h1 className="brand">Azure Playground</h1>
+        <span className="project-title">
+          <input className="project-name" aria-label="Project name" value={s.projectName}
+            onChange={(e) => s.setProjectName(e.target.value)} />
+          <span aria-hidden="true">✎</span>
+          <span className={isSaved ? 'saved ok' : 'saved muted'} role="status">
+            {isSaved ? 'Saved ✓' : 'Unsaved'}
+          </span>
+        </span>
+        <nav aria-label="Mode" className="mode-tabs">
           {MODES.map((m) => (
-            <button key={m} className={s.mode === m ? 'on' : ''} onClick={() => { s.setMode(m); if (m === 'Labs') setLeftOpen(true); }}>{m}</button>
+            <button key={m} className={s.mode === m ? 'on' : ''} aria-pressed={s.mode === m}
+              onClick={() => { s.setMode(m); if (m === 'Learn') setLeftOpen(true); }}>{m}</button>
           ))}
         </nav>
-        <input className="project-name" aria-label="Project name" value={s.projectName}
-          onChange={(e) => s.setProjectName(e.target.value)} />
-        <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
-        {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
-        <button aria-expanded={projectsOpen} onClick={() => {
-          setProjectsOpen(!projectsOpen);
-          if (!projectsOpen) void refreshProjects();
-        }}>Open…</button>
-        <button onClick={() => {
-          s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
-          setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
-        }}>New</button>
-        <button onClick={onExport}>Export JSON</button>
-        <button onClick={onExportMarkdown}>Export Markdown</button>
-        <button onClick={onExportBicep}>Export Bicep</button>
-        <button onClick={() => void onExportPng()}>Export PNG</button>
-        <button onClick={() => fileRef.current?.click()}>Import</button>
+        <span className="header-actions">
+          <button onClick={() => void onShare()} disabled={s.projectId == null}
+            title={s.projectId == null ? 'Save the project to share it' : 'Create a revocable read-only share link'}>
+            Share
+          </button>
+          {s.projectId == null && <span className="muted share-hint">Save the project to share it</span>}
+          <details className="menu">
+            <summary>File ▾</summary>
+            <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+              <button onClick={() => void onSave()}>{s.projectId != null ? `Save #${s.projectId}` : 'Save'}</button>
+              {s.projectId != null && <button onClick={() => void onSave(true)}>Save as new</button>}
+              <button aria-expanded={projectsOpen} onClick={() => {
+                setProjectsOpen(!projectsOpen);
+                if (!projectsOpen) void refreshProjects();
+              }}>Open…</button>
+              <button onClick={() => {
+                s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
+                setSavedKey(null);
+                setSrc('nic-a'); setDst('nic-b'); s.setNotice('New lab (unsaved)');
+              }}>New</button>
+              <button onClick={() => fileRef.current?.click()}>Import</button>
+              <button onClick={() => connectedRef.current?.click()}
+                title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
+                Import Azure snapshot
+              </button>
+              <button aria-expanded={sharesOpen} disabled={s.projectId == null}
+                title={s.projectId == null ? 'Save the project to manage share links' : 'List and revoke read-only share links'}
+                onClick={() => {
+                  setSharesOpen(!sharesOpen);
+                  if (!sharesOpen) void refreshShares();
+                }}>
+                Manage shares
+              </button>
+            </div>
+          </details>
+          <details className="menu">
+            <summary>Export ▾</summary>
+            <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+              <button onClick={onExport}>Export JSON</button>
+              <button onClick={onExportMarkdown}>Export Markdown</button>
+              <button onClick={onExportBicep}>Export Bicep</button>
+              <button onClick={() => void onExportPng()}>Export PNG</button>
+            </div>
+          </details>
+          <button aria-expanded={accountOpen} onClick={() => setAccountOpen(!accountOpen)}>
+            {account?.handle ? `@${account.handle}` : 'Account'}
+          </button>
+        </span>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="Import JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ''; }} />
-        <button onClick={() => void onShare()} disabled={s.projectId == null}
-          title="Create a revocable read-only share link for the saved project">Share</button>
-        <button aria-expanded={sharesOpen} disabled={s.projectId == null}
-          onClick={() => {
-            setSharesOpen(!sharesOpen);
-            if (!sharesOpen) void refreshShares();
-          }}
-          title="List and revoke read-only share links for the saved project">
-          Manage shares
-        </button>
-        <button onClick={() => connectedRef.current?.click()}
-          title="Import an exported Azure snapshot JSON read-only; no credentials, no ARM calls">
-          Import Azure snapshot
-        </button>
         <input ref={connectedRef} type="file" accept="application/json,.json" hidden
           aria-label="Import Azure snapshot JSON file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImportAzureSnapshot(f); e.target.value = ''; }} />
-        <button aria-expanded={accountOpen} onClick={() => setAccountOpen(!accountOpen)}>
-          {account?.handle ? `@${account.handle}` : 'Account'}
-        </button>
-        <span className="muted">Independent lab — not Microsoft</span>
       </header>
 
       {(accountOpen || sharedToken) && (
@@ -647,7 +712,7 @@ function Workspace() {
         </section>
       )}
 
-      <aside className="left">
+      <aside className="left" aria-label="Catalog and labs">
         <h3>
           Catalog
           <button className="collapse" aria-expanded={leftOpen} onClick={() => setLeftOpen(!leftOpen)}>
@@ -656,15 +721,18 @@ function Workspace() {
         </h3>
         {leftOpen && (
           <>
-            {s.mode === 'Labs' ? <LabsPanel /> : (
+            {s.mode === 'Learn' ? <LabsPanel /> : s.mode === 'Test' ? (
+              <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
+            ) : (
               <>
-                <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
+                <p className="muted">Add to the canvas (click or drag):</p>
                 <div className="mvp">
                   {MVP.map((m) => (
                     <button key={m.kind} draggable
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
-                      <ServiceIcon url={kindIcon(m.kind).url} /> + {m.label}
+                      <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} />
+                      <span>+ {m.label}<small className="muted"> — {MVP_ANALOGIES[m.kind]}</small></span>
                     </button>
                   ))}
                 </div>
@@ -675,23 +743,35 @@ function Workspace() {
                     <button key={c} className={category === c ? 'on' : ''} onClick={() => setCategory(c)}>{c}</button>
                   ))}
                 </div>
-                <p className="muted">{visibleCatalog.length} service(s). Catalog-only services are visual references — behaviour MISSING, not addable yet.</p>
+                <label className="inline diagram-toggle">
+                  <input type="checkbox" checked={showDiagramOnly}
+                    onChange={(e) => setShowDiagramOnly(e.target.checked)} />
+                  Show diagram-only services ({diagramOnlyCount})
+                </label>
+                <p className="muted">{visibleCatalog.length} service(s) shown. Diagram-only services can be drawn for reference; they do not run in the test yet.</p>
                 <ul className="catalog">
                   {visibleCatalog.slice(0, 80).map((c) => (
                     <li key={c.id}>
                       <ServiceIcon url={catalogIconUrl(c.id)} />
-                      <span>{c.name} <em>{c.category} · {c.depth}</em></span>
+                      <span>
+                        {c.name}
+                        {c.depth !== 'playable' && <span className="badge">Diagram only</span>}
+                        <small className="muted">
+                          {c.purpose ?? c.category}
+                          {ANALOGIES[c.id] ? ` — ${ANALOGIES[c.id]}.` : ''}
+                        </small>
+                      </span>
                     </li>
                   ))}
                 </ul>
               </>
             )}
-            <ParityPanel />
+            {s.mode === 'Build' && <ParityPanel />}
           </>
         )}
       </aside>
 
-      <main
+      <main aria-label="Canvas"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           const kind = e.dataTransfer.getData('text/kind') as ResourceKind;
@@ -699,9 +779,10 @@ function Workspace() {
         }}
       >
         <ReactFlow
-          nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView
+          nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
+          onInit={(inst) => { flowRef.current = inst; }}
           onNodesChange={onNodesChange}
-          onNodeClick={(_, n) => s.select(n.id)}
+          onNodeClick={(_, n) => { s.select(n.id); if (window.innerWidth <= 760) setRightOpen(true); }}
           onPaneClick={() => s.select(null)}
           onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
           onConnect={onConnect}
@@ -712,7 +793,7 @@ function Workspace() {
         </ReactFlow>
       </main>
 
-      <aside className="right">
+      <aside className={`right ${rightOpen ? 'open' : ''}`} aria-label="Inspector">
         <h3>
           Inspector
           <button className="collapse" aria-expanded={rightOpen} onClick={() => setRightOpen(!rightOpen)}>
@@ -720,12 +801,18 @@ function Workspace() {
           </button>
         </h3>
         {rightOpen && (selected ? (
-          <Inspector key={selected.id} resource={selected} />
+          <Inspector key={selected.id} resource={selected} onDelete={(snap) => setUndo(snap)} />
         ) : <p className="muted">Select a resource on the canvas.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
+        {undo && (
+          <p role="status">
+            Deleted. <button onClick={() => { s.restore(undo); setUndo(null); }}>Undo</button>
+          </p>
+        )}
         {s.error && <p className="err" role="alert">{s.error}</p>}
       </aside>
 
+      {s.mode === 'Test' && (
       <section className="bottom">
         <div className="controls">
           <select value={diag} onChange={(e) => setDiag(e.target.value as DiagnosticKind)} aria-label="Protocol">
@@ -763,13 +850,32 @@ function Workspace() {
             </>
           )}
         </div>
-        {s.result && <p className="outcome-line">{s.result.explanation}{stale ? ' (STALE — topology edited since this run)' : ''}</p>}
+        {s.result ? (
+          <div className={`result-card ${s.result.outcome === 'delivered' ? 'ok-card' : 'err-card'}`}>
+            <strong>
+              {s.result.outcome === 'delivered' ? '✅ Allowed' : '⛔ Blocked'} —{' '}
+              {vms.find((v) => v.id === src)?.name ?? src} → {vms.find((v) => v.id === dst)?.name ?? dst}
+              {' '}({diag === 'tcp' ? 'TCP 443' : 'Ping'})
+            </strong>
+            <p className="outcome-line">
+              <strong>Why:</strong> {s.result.explanation}
+              {stale ? ' (STALE — topology edited since this run; press ▶ Run again)' : ''}
+            </p>
+          </div>
+        ) : (
+          <p className="outcome-line muted">
+            No test yet — pick two VMs and press ▶ Run. Subnets in one VNet can
+            already reach each other; an NSG rule is what usually blocks them.
+          </p>
+        )}
+        <details className="hop-details" open={!!s.result}>
+          <summary>Show hop-by-hop details</summary>
         <div className="console">
           <ol className="timeline" aria-label="Event timeline">
             {(s.result?.events ?? []).map((e, i) => (
               <li key={i} className={i === s.playhead ? 'on' : ''}
                 onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
-                {i + 1}. {e.kind} — {e.decision ?? ''} {e.from_resource ?? ''}→{e.to_resource ?? ''}
+                {i + 1}. {e.kind} — {e.decision ?? ''} {s.resources.find((r) => r.id === e.from_resource)?.name ?? e.from_resource ?? ''}→{s.resources.find((r) => r.id === e.to_resource)?.name ?? e.to_resource ?? ''}
               </li>
             ))}
             {!s.result && <li className="muted">No run yet — press ▶ Run.</li>}
@@ -793,16 +899,49 @@ function Workspace() {
             ) : <p className="muted">Run ping or TCP 443 — route + NSG decisions and drop explanations appear here.</p>}
           </div>
         </div>
+        </details>
       </section>
+      )}
 
       <footer>
         <span className="muted">{ICON_ATTRIBUTION}</span>
+        <span className="muted build-id">build {__BUILD_HASH__} · {__BUILD_DATE__} · {import.meta.env.MODE}</span>
       </footer>
     </div>
   );
 }
 
-function Inspector({ resource: r }: { resource: LabResource }) {
+function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
+  const toNum = (v: string) => {
+    const parts = v.split('.').map(Number);
+    return parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+      ? parts.reduce((a, n) => a * 256 + n, 0) : null;
+  };
+  let msg = prefix
+    ? `Must be inside ${prefix}. Azure reserves 5 IPs per subnet (.0–.3 and the last address).`
+    : 'Pick a subnet first; Azure reserves 5 IPs per subnet.';
+  let bad = false;
+  const ipNum = toNum(ip);
+  if (ip && ipNum === null) { msg = 'That is not a valid IPv4 address (example: 10.0.1.4).'; bad = true; }
+  else if (ipNum !== null && prefix) {
+    const [base, bitsRaw] = prefix.split('/');
+    const baseNum = toNum(base); const bits = Number(bitsRaw);
+    if (baseNum !== null && Number.isInteger(bits) && bits >= 0 && bits <= 32) {
+      const size = 2 ** (32 - bits);
+      const network = Math.floor(baseNum / size) * size;
+      if (ipNum < network || ipNum >= network + size) {
+        msg = `${ip} is outside ${prefix} — the VM would not connect.`; bad = true;
+      } else if (ipNum - network <= 3 || ipNum === network + size - 1) {
+        msg = `${ip} is one of the 5 addresses Azure reserves in ${prefix}.`; bad = true;
+      } else {
+        msg = `${ip} is inside ${prefix} ✓ (Azure reserves .0–.3 and the last address).`;
+      }
+    }
+  }
+  return <p className={bad ? 'err' : 'muted'} role={bad ? 'alert' : undefined}>{msg}</p>;
+}
+
+function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?: (snap: LabResource[]) => void }) {
   const s = useStore();
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
@@ -819,7 +958,14 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   );
   return (
     <div className="inspector">
-      <p className="muted">{r.kind.toUpperCase()} · {r.id}</p>
+      <p className="inspector-head">
+        <ServiceIcon url={kindIcon(r.kind).url} kind={r.kind} />
+        <strong>{kindIcon(r.kind).productName} · {r.name}</strong>
+      </p>
+      <p className="muted">{MVP_ANALOGIES[r.kind] ?? ''}</p>
+      <details className="advanced"><summary>Advanced</summary>
+        <p className="muted">Internal id: {r.id}</p>
+      </details>
       <label>Name<input value={r.name} aria-label="Name"
         onChange={(e) => s.update(r.id, { name: e.target.value })} /></label>
       {r.kind === 'vnet' && (
@@ -851,6 +997,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
         <>
           <label>Private IP<input value={r.privateIp ?? ''} aria-label="Private IP"
             onChange={(e) => s.update(r.id, { privateIp: e.target.value })} /></label>
+          <IpHint ip={r.privateIp ?? ''} prefix={subnets.find((sn) => sn.id === r.parentId)?.prefix} />
           <label>Subnet
             <select value={r.parentId ?? ''} aria-label="Subnet"
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
@@ -885,10 +1032,23 @@ function Inspector({ resource: r }: { resource: LabResource }) {
             </fieldset>
           ))}
           <button onClick={() => s.addRule(r.id)}>Add inbound deny rule</button>
-          <p className="muted">{DEFAULT_RULES_NOTE}</p>
+          <h5>Azure default rules (always apply, read-only)</h5>
+          <ul className="lab-nodes">
+            <li>AllowVnetInBound · priority 65000</li>
+            <li>AllowAzureLoadBalancerInBound · priority 65001</li>
+            <li>DenyAllInBound · priority 65500</li>
+            <li>AllowVnetOutBound · priority 65000</li>
+            <li>AllowInternetOutBound · priority 65001</li>
+            <li>DenyAllOutBound · priority 65500</li>
+          </ul>
+          <p className="muted">Custom rules run first (lower priority number wins).</p>
         </div>
       )}
-      <button className="danger" onClick={() => s.remove(r.id)}>Delete {r.name}</button>
+      <button className="danger" onClick={() => {
+        if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;
+        onDelete?.(s.resources.map((x) => ({ ...x, rules: x.rules?.map((y) => ({ ...y })) })));
+        s.remove(r.id);
+      }}>Delete {r.name}</button>
     </div>
   );
 }
