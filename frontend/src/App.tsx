@@ -20,6 +20,7 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { ParityPanel } from './ParityPanel';
+import { buildEdges, EDGE_LEGEND } from './edges';
 import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
 
@@ -119,7 +120,6 @@ function Workspace() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [showDiagramOnly, setShowDiagramOnly] = useState(false);
-  const [undo, setUndo] = useState<LabResource[] | null>(null);
   const [src, setSrc] = useState('nic-a');
   const [dst, setDst] = useState('nic-b');
   const [diag, setDiag] = useState<DiagnosticKind>('ping');
@@ -181,6 +181,19 @@ function Workspace() {
     return () => clearTimeout(t);
   }, [s.playing, s.playhead, s.result, s.speed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) { e.preventDefault(); s.undo(); }
+      else if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); s.redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const vms = s.resources.filter((r) => r.kind === 'vm');
   useEffect(() => {
     if (vms.length && !vms.some((v) => v.id === src)) setSrc(vms[0].id);
@@ -217,31 +230,19 @@ function Workspace() {
             iconUrl: kindIcon(r.kind).url,
             active: activeIds.has(r.id),
           },
-          selected: s.selectedId === r.id,
+          selected: s.selectedIds.includes(r.id),
         })),
     );
     // activeIds derives from playhead/result; listed explicitly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.resources, s.selectedId, s.playhead, s.result]);
+  }, [s.resources, s.selectedIds, s.playhead, s.result]);
 
-  const edges: Edge[] = useMemo(() => {
-    const out: Edge[] = s.resources
-      .filter((r) => r.kind === 'subnet' && r.nsgId)
-      .map((r) => ({
-        id: `assoc-${r.id}-${r.nsgId}`, source: r.id, target: r.nsgId as string,
-        sourceHandle: 'associate-nsg', targetHandle: 'associated-subnet',
-        label: 'NSG association', style: { strokeDasharray: '5 4' },
-      }));
-    if (s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
-      out.push({
-        id: 'traffic', source: src, target: dst,
-        sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
-        animated: true, label: current ? current.kind : 'test path',
-        style: { stroke: '#e8710a', strokeWidth: 2 },
-      });
-    }
-    return out;
-  }, [s.resources, vms, src, dst, current, s.result]);
+  const edges: Edge[] = useMemo(
+    () => buildEdges(s.resources,
+      s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst)
+        ? { src, dst, label: current ? current.kind : 'test path' } : null),
+    [s.resources, vms, src, dst, current, s.result],
+  );
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
   const categories = useMemo(
@@ -559,6 +560,10 @@ function Workspace() {
           ))}
         </nav>
         <span className="header-actions">
+          <button onClick={() => s.undo()} disabled={!s.past.length}
+            title={s.past.length ? 'Undo last change (Ctrl+Z)' : 'Nothing to undo yet'}>↩ Undo</button>
+          <button onClick={() => s.redo()} disabled={!s.future.length}
+            title={s.future.length ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo'}>↪ Redo</button>
           <button onClick={() => void onShare()} disabled={s.projectId == null}
             title={s.projectId == null ? 'Save the project to share it' : 'Create a revocable read-only share link'}>
             Share
@@ -725,7 +730,11 @@ function Workspace() {
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
-                <p className="muted">Add to the canvas (click or drag):</p>
+                <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources.</p>
+                <ul className="edge-legend" aria-label="Line legend">
+                  {EDGE_LEGEND.map((l) => <li key={l.relationship}>{l.label}</li>)}
+                  <li>Boxes inside boxes = containment (subnet in a VNet, VM in a subnet)</li>
+                </ul>
                 <div className="mvp">
                   {MVP.map((m) => (
                     <button key={m.kind} draggable
@@ -782,7 +791,11 @@ function Workspace() {
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
           onInit={(inst) => { flowRef.current = inst; }}
           onNodesChange={onNodesChange}
-          onNodeClick={(_, n) => { s.select(n.id); if (window.innerWidth <= 760) setRightOpen(true); }}
+          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+          onNodeClick={(e, n) => {
+            s.select(n.id, e.shiftKey || e.metaKey || e.ctrlKey);
+            if (window.innerWidth <= 760) setRightOpen(true);
+          }}
           onPaneClick={() => s.select(null)}
           onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
           onConnect={onConnect}
@@ -800,15 +813,25 @@ function Workspace() {
             {rightOpen ? 'Collapse' : 'Expand'}
           </button>
         </h3>
-        {rightOpen && (selected ? (
-          <Inspector key={selected.id} resource={selected} onDelete={(snap) => setUndo(snap)} />
-        ) : <p className="muted">Select a resource on the canvas.</p>)}
+        {rightOpen && (s.selectedIds.length > 1 ? (
+          <div className="inspector">
+            <p><strong>{s.selectedIds.length} resources selected</strong></p>
+            <ul className="lab-nodes">
+              {s.resources.filter((r) => s.selectedIds.includes(r.id)).map((r) => (
+                <li key={r.id}>{kindIcon(r.kind).productName} · {r.name}</li>
+              ))}
+            </ul>
+            <button className="danger" onClick={() => {
+              if (window.confirm(`Delete ${s.selectedIds.length} selected resources (and anything inside them)? You can undo right after.`)) {
+                s.removeMany([...s.selectedIds]);
+              }
+            }}>Delete selected ({s.selectedIds.length})</button>
+            <button onClick={() => s.select(null)}>Clear selection</button>
+          </div>
+        ) : selected ? (
+          <Inspector key={selected.id} resource={selected} />
+        ) : <p className="muted">Select a resource on the canvas. Shift-click selects several.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
-        {undo && (
-          <p role="status">
-            Deleted. <button onClick={() => { s.restore(undo); setUndo(null); }}>Undo</button>
-          </p>
-        )}
         {s.error && <p className="err" role="alert">{s.error}</p>}
       </aside>
 
@@ -941,7 +964,7 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
   return <p className={bad ? 'err' : 'muted'} role={bad ? 'alert' : undefined}>{msg}</p>;
 }
 
-function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?: (snap: LabResource[]) => void }) {
+function Inspector({ resource: r }: { resource: LabResource }) {
   const s = useStore();
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
@@ -1046,7 +1069,6 @@ function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?
       )}
       <button className="danger" onClick={() => {
         if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;
-        onDelete?.(s.resources.map((x) => ({ ...x, rules: x.rules?.map((y) => ({ ...y })) })));
         s.remove(r.id);
       }}>Delete {r.name}</button>
     </div>
