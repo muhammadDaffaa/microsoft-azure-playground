@@ -9,7 +9,7 @@ test('R1 journey: welcome -> guided lab -> basic-vnet passed', async ({ page }) 
   await page.goto('/workspace/');
   await expect(page.getByRole('dialog', { name: 'Welcome' })).toBeVisible();
   await page.getByRole('button', { name: 'Start guided lab (5 min)' }).click();
-  await expect(page.getByText(/Guided labs \(9\)/)).toBeVisible();
+  await expect(page.getByText(/Guided labs \(11\)/)).toBeVisible();
   await page.getByRole('button', { name: /Basic VNet connectivity/ }).first().click();
   await expect(page.getByText(/Goal:/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Steps' })).toBeVisible();

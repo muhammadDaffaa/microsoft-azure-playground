@@ -73,7 +73,7 @@ test('MVP labs: validate basic VNet, run history replay matches', async ({ page 
   await page.goto('/workspace/');
   await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
   await page.getByRole('button', { name: 'Learn', exact: true }).click();
-  await expect(page.getByText(/Guided labs \(9\)/)).toBeVisible();
+  await expect(page.getByText(/Guided labs \(11\)/)).toBeVisible();
   await page.getByRole('button', { name: /Basic VNet connectivity/ }).first().click();
   await expect(page.getByText(/Lab topology \(\d+ resources\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Check my work', exact: true }).click();
