@@ -22,6 +22,24 @@ describe('typed edges', () => {
   });
 });
 
+describe('Phase 6 typed edges', () => {
+  it('route table association is dashed; peering is solid connectivity', () => {
+    const resources = [
+      ...defaultLab.map((r) => r.id === 'sn-web' ? { ...r, routeTableId: 'rt-1' } : r),
+      { id: 'rt-1', kind: 'routeTable' as const, name: 'rt-1', parentId: 'sn-web', routes: [], x: 0, y: 0 },
+      { id: 'vnet-b', kind: 'vnet' as const, name: 'vnet-b', addressSpace: '10.1.0.0/16', x: 700, y: 0 },
+      { id: 'peer-1', kind: 'peering' as const, name: 'peer-1', localVnetId: 'vnet-a', remoteVnetId: 'vnet-b', x: 0, y: 0 },
+    ];
+    const edges = buildEdges(resources, null);
+    const assoc = edges.find((e) => e.id === 'assoc-rt-sn-web-rt-1');
+    expect(assoc?.data.relationship).toBe('association');
+    expect(assoc?.style?.strokeDasharray).toBe('5 4');
+    const peerEdges = edges.filter((e) => e.data.relationship === 'connectivity');
+    expect(peerEdges).toHaveLength(2);
+    expect(peerEdges.every((e) => !e.animated)).toBe(true);
+  });
+});
+
 describe('denied overlay', () => {
   it('animates only when delivered', () => {
     const ok = buildEdges(defaultLab, { src: 'nic-a', dst: 'nic-b', label: 'ping', outcome: 'delivered' });

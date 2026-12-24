@@ -30,8 +30,12 @@ const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'subnet', label: 'Subnet' },
   { kind: 'vm', label: 'Virtual Machine (NIC)' },
   { kind: 'nsg', label: 'Network Security Group' },
+  { kind: 'routeTable', label: 'Route Table' },
+  { kind: 'peering', label: 'VNet Peering' },
 ];
-const RANK: Record<ResourceKind, number> = { vnet: 0, subnet: 1, vm: 2, nsg: 2 };
+const RANK: Record<ResourceKind, number> = {
+  vnet: 0, subnet: 1, vm: 2, nsg: 2, routeTable: 2, peering: 2,
+};
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
@@ -41,7 +45,9 @@ interface NodeData extends Record<string, unknown> {
 /** Official Azure service icon (unmodified V25 SVG) with the product name
  *  rendered beside it by the caller; generic glyph when the pack has no
  *  icon for the service/kind. Decorative: the name text carries meaning. */
-const KIND_GLYPH: Record<string, string> = { subnet: '▦', nsg: '⛨' };
+const KIND_GLYPH: Record<string, string> = {
+  subnet: '▦', nsg: '⛨', routeTable: '➤', peering: '⇄',
+};
 function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
     ? <img className="service-icon" src={url} alt="" aria-hidden="true" width={22} height={22} />
@@ -52,7 +58,8 @@ function ResourceNode({ data }: { data: NodeData }) {
   return (
     <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
-      {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
+      {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
+      {data.kind === 'peering' && <Handle type="target" id="peering-in" position={Position.Left} />}
       <span className="node-head">
         <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
@@ -60,6 +67,7 @@ function ResourceNode({ data }: { data: NodeData }) {
       <span className="product-name">{data.productName}</span>
       <span>{data.sub}</span>
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
+      {data.kind === 'peering' && <Handle type="source" id="peering-out" position={Position.Right} />}
     </div>
   );
 }
@@ -69,7 +77,16 @@ function GroupNode({ data }: { data: NodeData }) {
       <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
-        <Handle type="source" id="associate-nsg" position={Position.Bottom} />
+        <>
+          <Handle type="source" id="associate-nsg" position={Position.Bottom} />
+          <Handle type="source" id="associate-route-table" position={Position.Bottom} />
+        </>
+      )}
+      {data.kind === 'vnet' && (
+        <>
+          <Handle type="source" id="peering-out" position={Position.Right} />
+          <Handle type="target" id="peering-in" position={Position.Left} />
+        </>
       )}
     </div>
   );
@@ -210,7 +227,7 @@ function Workspace() {
         .sort((a, b) => RANK[a.kind] - RANK[b.kind])
         .map((r) => ({
           id: r.id,
-          type: r.kind === 'vm' || r.kind === 'nsg' ? 'resource' : 'group',
+          type: r.kind === 'vnet' || r.kind === 'subnet' ? 'group' : 'resource',
           position: { x: r.x, y: r.y },
           ...(r.parentId ? { parentId: r.parentId, extent: 'parent' as const } : {}),
           style:
@@ -222,9 +239,13 @@ function Workspace() {
             sub:
               r.kind === 'nsg'
                 ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
-                : r.kind === 'subnet' && r.nsgId
-                  ? `${r.prefix ?? ''} · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}`
-                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                : r.kind === 'routeTable'
+                  ? `${r.routes?.length ?? 0} user-defined route(s)`
+                  : r.kind === 'peering'
+                    ? `${s.resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${s.resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
+                    : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
+                      ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${s.resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
+                      : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
             kind: r.kind,
             productName: kindIcon(r.kind).productName,
             iconUrl: kindIcon(r.kind).url,
@@ -261,7 +282,8 @@ function Workspace() {
     const a = s.resources.find((r) => r.id === c.source);
     const b = s.resources.find((r) => r.id === c.target);
     if (!a || !b || a.id === b.id) return false;
-    return (a.kind === 'subnet' && b.kind === 'nsg') || (a.kind === 'vm' && b.kind === 'vm');
+    return (a.kind === 'subnet' && (b.kind === 'nsg' || b.kind === 'routeTable'))
+      || (a.kind === 'vm' && b.kind === 'vm');
   }
   function onConnect(c: Connection) {
     const a = s.resources.find((r) => r.id === c.source);
@@ -269,6 +291,10 @@ function Workspace() {
     if (!a || !b) return;
     if (a.kind === 'subnet' && b.kind === 'nsg') {
       s.update(a.id, { nsgId: b.id });
+      s.update(b.id, { parentId: a.id });
+      s.setNotice(`${b.name} associated to subnet ${a.name}`);
+    } else if (a.kind === 'subnet' && b.kind === 'routeTable') {
+      s.update(a.id, { routeTableId: b.id });
       s.update(b.id, { parentId: a.id });
       s.setNotice(`${b.name} associated to subnet ${a.name}`);
     } else if (a.kind === 'vm' && b.kind === 'vm') {
@@ -969,6 +995,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
+  const routeTables = s.resources.filter((x) => x.kind === 'routeTable');
   const ruleField = (index: number, label: string, key: keyof NsgRule, type = 'text') => (
     <label key={key}>{label}
       <input type={type} aria-label={`Rule ${index + 1} ${label}`}
@@ -1013,6 +1040,16 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               }}>
               <option value="">(none)</option>
               {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select></label>
+          <label>Associated route table
+            <select value={r.routeTableId ?? ''} aria-label="Associated route table"
+              onChange={(e) => {
+                const routeTableId = e.target.value || undefined;
+                s.update(r.id, { routeTableId });
+                if (routeTableId) s.update(routeTableId, { parentId: r.id });
+              }}>
+              <option value="">(none — Azure system routes only)</option>
+              {routeTables.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
         </>
       )}
@@ -1105,6 +1142,87 @@ function Inspector({ resource: r }: { resource: LabResource }) {
             <li>DenyAllOutBound · priority 65500</li>
           </ul>
           <p className="muted">Custom rules run first (lower priority number wins).</p>
+        </div>
+      )}
+      {r.kind === 'routeTable' && (
+        <div className="rules">
+          <h4>User-defined routes</h4>
+          <p className="muted">Longest prefix wins; a route here overrides the
+            Azure system route for the same prefix. Next hop None drops traffic.</p>
+          {(r.routes ?? []).map((route, i) => (
+            <fieldset key={i} className="rule">
+              <legend>{route.name} · {route.prefix} → {route.next_hop_type}</legend>
+              <label>Name<input value={route.name} aria-label={`Route ${i + 1} Name`}
+                onChange={(e) => s.updateRoute(r.id, i, { name: e.target.value })} /></label>
+              <label>Address prefix<input value={route.prefix} aria-label={`Route ${i + 1} Prefix`}
+                onChange={(e) => s.updateRoute(r.id, i, { prefix: e.target.value })} /></label>
+              <label>Next hop type
+                <select value={route.next_hop_type} aria-label={`Route ${i + 1} Next hop type`}
+                  onChange={(e) => s.updateRoute(r.id, i, { next_hop_type: e.target.value })}>
+                  {['VirtualNetwork', 'VirtualAppliance', 'VirtualNetworkGateway', 'Internet', 'None']
+                    .map((v) => <option key={v} value={v}>{v}</option>)}
+                </select></label>
+              {route.next_hop_type === 'VirtualAppliance' && (
+                <label>Next hop IP (appliance)
+                  <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
+                    onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
+                </label>
+              )}
+              <button onClick={() => s.removeRoute(r.id, i)}>Delete route {route.name}</button>
+            </fieldset>
+          ))}
+          <button onClick={() => s.addRoute(r.id)}>Add route</button>
+          <label>
+            <input type="checkbox" aria-label="Propagate gateway routes"
+              checked={r.propagateGatewayRoutes !== false}
+              onChange={(e) => s.update(r.id, { propagateGatewayRoutes: e.target.checked })} />
+            {' '}Propagate gateway routes (learn VPN gateway routes)
+          </label>
+        </div>
+      )}
+      {r.kind === 'peering' && (
+        <div className="rules">
+          <h4>Peering settings</h4>
+          <p className="muted">Peering is not transitive: spoke A cannot reach
+            spoke B through the hub unless routes + forwarding allow it.</p>
+          <label>Local VNet
+            <select value={r.localVnetId ?? ''} aria-label="Local VNet"
+              onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
+              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>
+          <label>Remote VNet
+            <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
+              onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
+              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>
+          {r.localVnetId && r.localVnetId === r.remoteVnetId && (
+            <p className="err" role="alert">Local and remote VNet are the same —
+              add a second VNet and pick it as remote.</p>
+          )}
+          <label>
+            <input type="checkbox" aria-label="Allow virtual network access"
+              checked={r.allowVirtualNetworkAccess !== false}
+              onChange={(e) => s.update(r.id, { allowVirtualNetworkAccess: e.target.checked })} />
+            {' '}Allow virtual network access (both directions)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Allow forwarded traffic"
+              checked={!!r.allowForwardedTraffic}
+              onChange={(e) => s.update(r.id, { allowForwardedTraffic: e.target.checked })} />
+            {' '}Allow forwarded traffic (traffic from outside the peer VNet)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Allow gateway transit"
+              checked={!!r.allowGatewayTransit}
+              onChange={(e) => s.update(r.id, { allowGatewayTransit: e.target.checked })} />
+            {' '}Allow gateway transit (local VNet shares its gateway)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Use remote gateways"
+              checked={!!r.useRemoteGateways}
+              onChange={(e) => s.update(r.id, { useRemoteGateways: e.target.checked })} />
+            {' '}Use remote gateways (remote VNet uses the local gateway)
+          </label>
         </div>
       )}
       <button className="danger" onClick={() => {

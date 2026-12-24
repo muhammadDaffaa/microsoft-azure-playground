@@ -1,4 +1,4 @@
-import type { LabResource, NsgRule, ResourceKind } from './types';
+import type { LabResource, NsgRule, ResourceKind, RouteEntry } from './types';
 import { defaultMeta, metaFromDocument, type ProjectMeta } from './parity';
 
 // Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
@@ -20,12 +20,16 @@ const TYPE: Record<ResourceKind, string> = {
   subnet: 'azure.subnet',
   vm: 'azure.networkInterface',
   nsg: 'azure.networkSecurityGroup',
+  routeTable: 'azure.routeTable',
+  // Peering is a simcore connection, not a resource (see below).
+  peering: 'azure.virtualNetworkPeering',
 };
 const KIND: Record<string, ResourceKind> = {
   'azure.virtualNetwork': 'vnet',
   'azure.subnet': 'subnet',
   'azure.networkInterface': 'vm',
   'azure.networkSecurityGroup': 'nsg',
+  'azure.routeTable': 'routeTable',
 };
 
 /** Convert workspace resources to the simcore topology contract.
@@ -33,7 +37,7 @@ const KIND: Record<string, ResourceKind> = {
  *  a top-level resource carrying `config.rules` (no parent_id). */
 export function toSimcoreTopology(resources: LabResource[]) {
   return {
-    resources: resources.map((r) => ({
+    resources: resources.filter((r) => r.kind !== 'peering').map((r) => ({
       id: r.id,
       type: TYPE[r.kind],
       ...(r.parentId && (r.kind === 'subnet' || r.kind === 'vm')
@@ -43,9 +47,14 @@ export function toSimcoreTopology(resources: LabResource[]) {
         r.kind === 'vnet'
           ? { address_spaces: [r.addressSpace ?? ''] }
           : r.kind === 'subnet'
-            ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}) }
+            ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
+                ...(r.routeTableId ? { route_table_id: r.routeTableId } : {}) }
             : r.kind === 'nsg'
               ? { rules: (r.rules ?? []).map((rule) => ({ ...rule })) }
+              : r.kind === 'routeTable'
+                ? { routes: (r.routes ?? []).map((route) => ({ ...route })),
+                    ...(r.propagateGatewayRoutes === false
+                      ? { propagate_gateway_routes: false } : {}) }
               : { private_ip: r.privateIp ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
                   ...(r.os ? { os: r.os } : {}),
                   ...(r.size ? { size: r.size } : {}),
@@ -55,7 +64,27 @@ export function toSimcoreTopology(resources: LabResource[]) {
                   ...(r.privateIpAllocation
                     ? { private_ip_allocation: r.privateIpAllocation } : {}) },
     })),
-    connections: [] as unknown[],
+    // Peering canvas nodes become simcore connections. Access/forwarded
+    // flags are flat (both halves); gateway transit is the local half,
+    // use-remote-gateways the remote half (directional Azure flags).
+    connections: resources
+      .filter((r) => r.kind === 'peering' && r.localVnetId && r.remoteVnetId)
+      .map((r) => ({
+        id: r.id,
+        type: 'azure.virtualNetworkPeering',
+        from: r.localVnetId as string,
+        to: r.remoteVnetId as string,
+        config: {
+          ...(r.allowVirtualNetworkAccess === false
+            ? { allow_virtual_network_access: false } : {}),
+          ...(r.allowForwardedTraffic
+            ? { allow_forwarded_traffic: true } : {}),
+          ...(r.allowGatewayTransit
+            ? { from: { allow_gateway_transit: true } } : {}),
+          ...(r.useRemoteGateways
+            ? { to: { use_remote_gateways: true } } : {}),
+        },
+      })) as unknown[],
   };
 }
 
@@ -115,7 +144,8 @@ export function toProjectDocument(
         r.id,
         {
           x: r.x, y: r.y, name: r.name,
-          ...(r.kind === 'nsg' && r.parentId ? { parentId: r.parentId } : {}),
+          ...((r.kind === 'nsg' || r.kind === 'routeTable') && r.parentId
+            ? { parentId: r.parentId } : {}),
         },
       ]),
     ) as Record<string, { x: number; y: number; name: string; parentId?: string }>,
@@ -129,7 +159,7 @@ export function toProjectDocument(
   };
 }
 
-const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'nsg'];
+const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'nsg', 'routeTable', 'peering'];
 function cleanResource(raw: unknown): LabResource | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -151,6 +181,20 @@ function cleanResource(raw: unknown): LabResource | null {
       ? { privateIpAllocation: r.privateIpAllocation } : {}),
     ...(typeof r.nsgId === 'string' ? { nsgId: r.nsgId } : {}),
     ...(Array.isArray(r.rules) ? { rules: r.rules as NsgRule[] } : {}),
+    ...(typeof r.routeTableId === 'string' ? { routeTableId: r.routeTableId } : {}),
+    ...(Array.isArray(r.routes) ? { routes: r.routes as RouteEntry[] } : {}),
+    ...(typeof r.propagateGatewayRoutes === 'boolean'
+      ? { propagateGatewayRoutes: r.propagateGatewayRoutes } : {}),
+    ...(typeof r.localVnetId === 'string' ? { localVnetId: r.localVnetId } : {}),
+    ...(typeof r.remoteVnetId === 'string' ? { remoteVnetId: r.remoteVnetId } : {}),
+    ...(typeof r.allowVirtualNetworkAccess === 'boolean'
+      ? { allowVirtualNetworkAccess: r.allowVirtualNetworkAccess } : {}),
+    ...(typeof r.allowForwardedTraffic === 'boolean'
+      ? { allowForwardedTraffic: r.allowForwardedTraffic } : {}),
+    ...(typeof r.allowGatewayTransit === 'boolean'
+      ? { allowGatewayTransit: r.allowGatewayTransit } : {}),
+    ...(typeof r.useRemoteGateways === 'boolean'
+      ? { useRemoteGateways: r.useRemoteGateways } : {}),
     x: typeof r.x === 'number' ? r.x : 40,
     y: typeof r.y === 'number' ? r.y : 40,
   };
@@ -190,6 +234,13 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
         ? { privateIpAllocation: cfg.private_ip_allocation } : {}),
       ...(typeof cfg.nsg_id === 'string' ? { nsgId: cfg.nsg_id } : {}),
       ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
+      ...(kind === 'subnet' && typeof cfg.route_table_id === 'string'
+        ? { routeTableId: cfg.route_table_id } : {}),
+      ...(kind === 'routeTable'
+        ? { routes: (cfg.routes as RouteEntry[]) ?? [],
+            ...(cfg.propagate_gateway_routes === false
+              ? { propagateGatewayRoutes: false } : {}) }
+        : {}),
       x: 40 + (i % 3) * 300,
       y: 40 + Math.floor(i / 3) * 240,
     });
@@ -200,6 +251,38 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
       const owner = out.find((s) => s.kind === 'subnet' && s.nsgId === r.id);
       if (owner) { r.parentId = owner.id; r.x = 40; r.y = 140; }
     }
+    if (r.kind === 'routeTable' && !r.parentId) {
+      const owner = out.find((s) => s.kind === 'subnet' && s.routeTableId === r.id);
+      if (owner) { r.parentId = owner.id; r.x = 150; r.y = 140; }
+    }
+  }
+  // Peering connections become canvas nodes (flags read back from halves).
+  const connections = (topology as { connections?: unknown[] })?.connections ?? [];
+  let pi = 0;
+  for (const raw of connections) {
+    const c = raw as Record<string, unknown>;
+    if (c.type !== 'azure.virtualNetworkPeering' || typeof c.id !== 'string') continue;
+    const cfg = (c.config ?? {}) as Record<string, unknown>;
+    const fromHalf = (cfg.from ?? {}) as Record<string, unknown>;
+    const toHalf = (cfg.to ?? {}) as Record<string, unknown>;
+    out.push({
+      id: c.id, kind: 'peering', name: c.id,
+      ...(typeof c.from === 'string' ? { localVnetId: c.from } : {}),
+      ...(typeof c.to === 'string' ? { remoteVnetId: c.to } : {}),
+      ...(cfg.allow_virtual_network_access === false
+        || fromHalf.allow_virtual_network_access === false
+        || toHalf.allow_virtual_network_access === false
+        ? { allowVirtualNetworkAccess: false } : {}),
+      ...(cfg.allow_forwarded_traffic || fromHalf.allow_forwarded_traffic
+        || toHalf.allow_forwarded_traffic
+        ? { allowForwardedTraffic: true } : {}),
+      ...(cfg.allow_gateway_transit || fromHalf.allow_gateway_transit
+        ? { allowGatewayTransit: true } : {}),
+      ...(cfg.use_remote_gateways || toHalf.use_remote_gateways
+        ? { useRemoteGateways: true } : {}),
+      x: 700, y: 40 + pi * 120,
+    });
+    pi += 1;
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LabResource, NsgRule, ResourceKind, SimResult } from './types';
+import type { LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
 import {
   defaultDenyRule, defaultLab, isResultStale, nextId, topologyFingerprint,
 } from './topology';
@@ -28,7 +28,10 @@ const HISTORY_CAP = 50;
 let lastHistoryKey = '';
 let lastHistoryAt = 0;
 function cloneResources(rs: LabResource[]): LabResource[] {
-  return rs.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) }));
+  return rs.map((r) => ({
+    ...r, rules: r.rules?.map((x) => ({ ...x })),
+    routes: r.routes?.map((x) => ({ ...x })),
+  }));
 }
 
 interface State {
@@ -78,6 +81,9 @@ interface State {
   addRule: (nsgId: string) => void;
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
+  addRoute: (routeTableId: string) => void;
+  updateRoute: (routeTableId: string, index: number, patch: Partial<RouteEntry>) => void;
+  removeRoute: (routeTableId: string, index: number) => void;
   setResult: (r: SimResult | null, fingerprint?: string | null) => void;
   setCost: (c: HeldCost | null) => void;
   setLatestLab: (l: LatestLabResult | null) => void;
@@ -181,6 +187,21 @@ export const useStore = create<State>((set, get) => {
     } else if (kind === 'vm') {
       parent = resources.find((r) => r.kind === 'subnet')?.id;
       extra = { privateIp: `10.0.1.${count + 4}`, x: 40, y: 60 + (count % 3) * 60 };
+    } else if (kind === 'routeTable') {
+      // Route table: nest in, and associate to, first subnet without one.
+      const subnet =
+        resources.find((r) => r.kind === 'subnet' && !r.routeTableId) ??
+        resources.find((r) => r.kind === 'subnet');
+      parent = subnet?.id;
+      extra = { routes: [], x: 150, y: 140 };
+      if (subnet && !subnet.routeTableId) set({ resources: get().resources.map((r) => r.id === subnet.id ? { ...r, routeTableId: id } : r) });
+    } else if (kind === 'peering') {
+      // Peering needs two different VNets; default first -> second.
+      const vnets = resources.filter((r) => r.kind === 'vnet');
+      extra = {
+        localVnetId: vnets[0]?.id, remoteVnetId: vnets[1]?.id ?? vnets[0]?.id,
+        x: 700, y: 40 + count * 120,
+      };
     } else {
       // NSG: nest in, and associate to, the first subnet without one.
       const subnet =
@@ -211,7 +232,16 @@ export const useStore = create<State>((set, get) => {
     set({
       resources: get().resources
         .filter((r) => !doomed.has(r.id))
-        .map((r) => (r.nsgId && doomed.has(r.nsgId) ? { ...r, nsgId: undefined } : r)),
+        // A peering whose VNet is gone is dangling; remove it too.
+        .filter((r) => !(r.kind === 'peering'
+          && ((r.localVnetId && doomed.has(r.localVnetId))
+            || (r.remoteVnetId && doomed.has(r.remoteVnetId)))))
+        .map((r) => ({
+          ...r,
+          ...(r.nsgId && doomed.has(r.nsgId) ? { nsgId: undefined } : {}),
+          ...(r.routeTableId && doomed.has(r.routeTableId)
+            ? { routeTableId: undefined } : {}),
+        })),
       selectedId: null, selectedIds: [],
     });
   },
@@ -298,6 +328,29 @@ export const useStore = create<State>((set, get) => {
     const nsg = get().resources.find((r) => r.id === nsgId);
     if (!nsg?.rules) return;
     get().update(nsgId, { rules: nsg.rules.filter((_, i) => i !== index) });
+  },
+  addRoute: (routeTableId) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt) return;
+    const routes = rt.routes ?? [];
+    get().update(routeTableId, {
+      routes: [...routes, {
+        name: `route-${routes.length + 1}`, prefix: '0.0.0.0/0',
+        next_hop_type: 'None',
+      }],
+    });
+  },
+  updateRoute: (routeTableId, index, patch) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt?.routes) return;
+    get().update(routeTableId, {
+      routes: rt.routes.map((route, i) => (i === index ? { ...route, ...patch } : route)),
+    });
+  },
+  removeRoute: (routeTableId, index) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt?.routes) return;
+    get().update(routeTableId, { routes: rt.routes.filter((_, i) => i !== index) });
   },
   setResult: (result, fingerprint = null) =>
     set({ result, runFingerprint: result ? fingerprint : null, playhead: result ? 0 : -1, playing: !!result }),

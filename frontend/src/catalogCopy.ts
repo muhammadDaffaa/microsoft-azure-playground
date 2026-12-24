@@ -56,4 +56,6 @@ export const MVP_ANALOGIES: Record<string, string> = {
   subnet: 'one street inside that neighbourhood',
   vm: 'a rented computer with its own network card',
   nsg: 'a firewall rule list for a subnet or VM',
+  routeTable: 'a signpost list that can override where traffic goes',
+  peering: 'a private bridge between two VNets (not transitive)',
 };

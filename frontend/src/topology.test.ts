@@ -165,4 +165,65 @@ describe('simulation store', () => {
     expect(added.kind).toBe('nsg');
     expect(resources.find((r) => r.id === 'sn-web')?.nsgId).toBe(added.id);
   });
+
+  it('Phase 6 route table + peering round-trip through topology/project', () => {
+    const s = useStore.getState();
+    s.add('vnet'); // vnet-2, second VNet for the peering
+    s.add('routeTable');
+    const rt = useStore.getState().resources.at(-1)!;
+    expect(rt.kind).toBe('routeTable');
+    // Associated to the first subnet without one.
+    expect(useStore.getState().resources.find((r) => r.id === 'sn-web')?.routeTableId)
+      .toBe(rt.id);
+    s.addRoute(rt.id);
+    s.updateRoute(rt.id, 0, {
+      name: 'ViaHub', prefix: '10.2.0.0/16',
+      next_hop_type: 'VirtualAppliance', next_hop_ip: '10.0.1.10',
+    });
+    s.add('peering');
+    const peer = useStore.getState().resources.at(-1)!;
+    expect(peer.kind).toBe('peering');
+    s.update(peer.id, {
+      allowForwardedTraffic: true, allowGatewayTransit: true,
+      useRemoteGateways: true,
+    });
+    const resources = useStore.getState().resources;
+    const t = toSimcoreTopology(resources);
+    // Peering is a connection, never a resource.
+    expect(t.resources.some((r) => r.id === peer.id)).toBe(false);
+    expect(t.connections).toEqual([{
+      id: peer.id, type: 'azure.virtualNetworkPeering',
+      from: 'vnet-a', to: peer.remoteVnetId,
+      config: {
+        allow_forwarded_traffic: true,
+        from: { allow_gateway_transit: true },
+        to: { use_remote_gateways: true },
+      },
+    }]);
+    expect(t.resources.find((r) => r.id === rt.id)?.config).toEqual({
+      routes: [{
+        name: 'ViaHub', prefix: '10.2.0.0/16',
+        next_hop_type: 'VirtualAppliance', next_hop_ip: '10.0.1.10',
+      }],
+    });
+    expect(t.resources.find((r) => r.id === 'sn-web')?.config)
+      .toMatchObject({ route_table_id: rt.id });
+    // Project document round-trip preserves both kinds + flags.
+    const doc = toProjectDocument('phase6', resources);
+    const back = parseProjectDocument(JSON.stringify(doc)).resources;
+    expect(back.find((r) => r.id === rt.id)?.routes?.[0].name).toBe('ViaHub');
+    expect(back.find((r) => r.id === 'sn-web')?.routeTableId).toBe(rt.id);
+    const peerBack = back.find((r) => r.id === peer.id);
+    expect(peerBack?.kind).toBe('peering');
+    expect(peerBack?.allowForwardedTraffic).toBe(true);
+    expect(peerBack?.allowGatewayTransit).toBe(true);
+    expect(peerBack?.useRemoteGateways).toBe(true);
+    // Deleting the remote VNet removes the dangling peering.
+    s.remove(peer.remoteVnetId!);
+    expect(useStore.getState().resources.some((r) => r.id === peer.id)).toBe(false);
+    // Deleting the route table clears the subnet association.
+    s.remove(rt.id);
+    expect(useStore.getState().resources.find((r) => r.id === 'sn-web')?.routeTableId)
+      .toBeUndefined();
+  });
 });

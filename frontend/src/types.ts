@@ -1,6 +1,14 @@
 // Shared types. Networking rules live in the backend simcore only; the
 // frontend sends topology and renders server-computed events.
-export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'nsg';
+export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'nsg' | 'routeTable' | 'peering';
+
+/** One user-defined route, in the simcore config shape. */
+export interface RouteEntry {
+  name: string;
+  prefix: string; // CIDR (or service tag, modelled server-side)
+  next_hop_type: string; // VirtualNetwork|VirtualAppliance|VirtualNetworkGateway|Internet|None
+  next_hop_ip?: string; // required for VirtualAppliance
+}
 
 /** One custom NSG security rule, in the simcore config shape. */
 export interface NsgRule {
@@ -34,6 +42,16 @@ export interface LabResource {
   privateIpAllocation?: string; // Static | Dynamic
   nsgId?: string; // subnet (or vm NIC) -> associated NSG resource id
   rules?: NsgRule[]; // nsg custom rules
+  // Phase 6 advanced networking.
+  routeTableId?: string; // subnet -> associated route table resource id
+  routes?: RouteEntry[]; // routeTable user-defined routes
+  propagateGatewayRoutes?: boolean; // routeTable (default true)
+  localVnetId?: string; // peering: local (from) VNet id
+  remoteVnetId?: string; // peering: remote (to) VNet id
+  allowVirtualNetworkAccess?: boolean; // peering, both directions
+  allowForwardedTraffic?: boolean; // peering, both directions
+  allowGatewayTransit?: boolean; // peering, local half
+  useRemoteGateways?: boolean; // peering, remote half
   x: number;
   y: number;
 }
