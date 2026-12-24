@@ -35,6 +35,14 @@ ENGINE_VERSION = "simcore-0.5.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout")
+# Master-prompt decision vocabulary, mapped at the result boundary;
+# engine outcome names above stay unchanged for replay compatibility.
+NETWORK_DECISIONS = {
+    "delivered": "NETWORK_ALLOWED", "denied": "NETWORK_DENIED",
+    "no-route": "NETWORK_DENIED", "dns-failure": "INDETERMINATE",
+    "invalid-configuration": "INDETERMINATE",
+    "destination-unavailable": "NETWORK_ALLOWED", "timeout": "INDETERMINATE",
+}
 
 
 def snapshot_hash(topology, request):
@@ -257,7 +265,14 @@ class _Run:
 
     def finish(self, outcome, explanation, extra=None):
         self.event("outcome", outcome, explanation, state=outcome)
-        result = {"outcome": outcome, "explanation": explanation,
+        result = {"outcome": outcome,
+                  "network_decision": NETWORK_DECISIONS.get(
+                      outcome, "UNSUPPORTED_SCENARIO"),
+                  # Network-allowed never claims application connectivity.
+                  "application_outcome": outcome if outcome in (
+                      "delivered", "destination-unavailable", "timeout")
+                  else None,
+                  "explanation": explanation,
                   "events": self.events, "engine_version": ENGINE_VERSION,
                   "snapshot_hash": snapshot_hash(self.topology, self.request),
                   "request": copy.deepcopy(self.request)}

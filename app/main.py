@@ -30,6 +30,8 @@ from app.simcore import (ENGINE_VERSION as _ENGINE_VERSION,
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
 from app.connected import import_azure_snapshot
+from app.governance import (build_governance, clean_relationships,
+                            relationships_from_topology)
 
 BASE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", BASE / "data")); DATA.mkdir(parents=True, exist_ok=True)
@@ -498,7 +500,8 @@ def clean_setup(setup, hierarchy: dict, controls: dict) -> dict:
     return {"management_group_id": mg_id, "subscription_id": sub_id,
             "resource_group_id": rg_id, "awaf_mode": awaf}
 
-PROJECT_SCHEMA_VERSION = 3  # current; v1/absent + v2 = legacy node/edge doc
+PROJECT_SCHEMA_VERSION = 3  # frontend current; v4 opt-in (governance+relationships)
+MAX_PROJECT_SCHEMA_VERSION = 4
 LEGACY_SCHEMA_VERSION = 2   # legacy payloads keep storing/reading as v2
 # Topology (v3) resource types: every type in the registry — MVP dotted
 # types (azure.virtualNetwork, azure.subnet, hybrid.host, core.internet...)
@@ -523,6 +526,8 @@ class Project(BaseModel):
     attack: str | None = None
     hierarchy: dict | None = None
     setup: dict | None = None
+    governance: dict | None = None       # schema v4 scope objects
+    relationships: list[dict] | None = None  # schema v4 typed relationships
 
 def _endpoint_id(ref) -> str:
     """Topology connection endpoint: "resource-id" (simcore shape) or the
@@ -632,27 +637,38 @@ def clean_topology(topology, layout) -> tuple[dict, dict]:
             clean_layout)
 
 def clean_project(p: Project) -> dict:
-    if p.schema_version is not None and not 1 <= p.schema_version <= PROJECT_SCHEMA_VERSION:
+    if p.schema_version is not None and not 1 <= p.schema_version <= MAX_PROJECT_SCHEMA_VERSION:
         raise HTTPException(422, f"unsupported project schema_version "
-                                 f"{p.schema_version} (supported: 1-{PROJECT_SCHEMA_VERSION})")
+                                 f"{p.schema_version} (supported: 1-{MAX_PROJECT_SCHEMA_VERSION})")
     if p.region_a not in REGION_IDS or p.region_b not in REGION_IDS:
         raise HTTPException(422, "unknown region (MISSING in snapshot)")
     if p.attack is not None and p.attack not in ATTACKS:
         raise HTTPException(422, "unknown attack")
     hierarchy = clean_hierarchy(p.hierarchy, p.region_a)
-    if p.schema_version == 3 or p.topology is not None:
-        # Schema v3 (topology + layout). A topology sent under an explicit
-        # legacy version is ambiguous — reject instead of guessing.
-        if p.schema_version not in (None, 3):
-            raise HTTPException(422, "topology requires schema_version 3")
+    if p.schema_version in (3, 4) or p.topology is not None:
+        # Schema v3 (topology + layout); v4 adds governance + typed
+        # relationships additively. Legacy version + topology = ambiguous.
+        if p.schema_version not in (None, 3, 4):
+            raise HTTPException(422, "topology requires schema_version 3 or 4")
         if p.nodes or p.edges or p.connections:
-            raise HTTPException(422, "schema_version 3 uses topology; legacy "
+            raise HTTPException(422, "schema_version 3/4 uses topology; legacy "
                                      "nodes/edges/connections must be empty")
         topology, layout = clean_topology(p.topology, p.layout)
         controls = {k: bool(v) for k, v in p.controls.items() if k in CONTROLS}
         setup = clean_setup(p.setup, hierarchy, controls)
         controls["waf"] = setup["awaf_mode"] == "Prevention"
-        return {"name": p.name.strip(), "schema_version": PROJECT_SCHEMA_VERSION,
+        version = 4 if p.schema_version == 4 else PROJECT_SCHEMA_VERSION
+        extra = {}
+        if version == 4:
+            try:
+                extra["governance"] = build_governance(hierarchy, p.governance)
+                extra["relationships"] = clean_relationships(
+                    p.relationships,
+                    {r["id"] for r in topology["resources"]}) \
+                    or relationships_from_topology(topology)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+        return {"name": p.name.strip(), "schema_version": version, **extra,
                 "topology": topology, "layout": layout,
                 # Legacy fields stay present-but-empty so the old UI and
                 # export/import of the GET payload keep working.
@@ -803,7 +819,7 @@ def duplicate_project(pid: int, request: Request):
     proj = {k: src[k] for k in ("schema_version","nodes","edges","connections",
             "topology","layout",
             "findings","controls","region_a","region_b","down_zones","attack",
-            "hierarchy","setup") if k in src}
+            "hierarchy","setup","governance","relationships") if k in src}
     proj["name"] = (src["name"] + " copy")[:120]
     with db() as c:
         _check_cap(c, "projects", request)
