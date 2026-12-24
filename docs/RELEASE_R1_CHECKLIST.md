@@ -34,7 +34,7 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | UX-15 | Result card plain-language; bottom panel collapses in Build | 5 | done 24 Dec 2026 |
 | UX-16 | Official icons where the V25 set has them (verify), else labelled glyph | 2 | done 24 Dec 2026 |
 | UX-17 | Disabled controls say why ("Save the project to share it") | 1 | done 24 Dec 2026 |
-| UX-18 | Phone scope: view + run test + lab steps + inspector bottom sheet | 6 | open |
+| UX-18 | Phone scope: view + run test + lab steps + inspector bottom sheet | 6 | done 24 Dec 2026 |
 | UX-19 | Footer build hash + deploy date + env; saved/unsaved indicator | 1 | done 24 Dec 2026 |
 
 ## Release gate (done = journey, not unit tests)

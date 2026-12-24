@@ -179,3 +179,17 @@ main { background: var(--canvas); }
 .hop-details summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
 .bottom { height: auto; max-height: 340px; overflow: auto; }
 .console { max-height: 170px; }
+
+/* R1 Phase 6: phone scope (UX-18) — canvas first, Run under thumb, inspector sheet */
+@media (max-width: 760px) {
+  .shell { grid-template: "head" auto "projects" auto "main" 46dvh "bottom" auto "left" auto "right" auto "foot" auto / minmax(0, 1fr); }
+  header { row-gap: 6px; }
+  .brand { font-size: 15px; }
+  .project-name { width: 118px; }
+  .react-flow__controls button { width: 30px; height: 30px; }
+  .bottom { max-height: none; }
+  .bottom .controls button, .bottom .controls select { min-height: 48px; }
+  .right.open { position: sticky; bottom: 0; z-index: 20; background: #fff; max-height: 48dvh; overflow: auto; border-top: 2px solid var(--line); box-shadow: 0 -6px 20px rgba(23,32,42,.12); }
+  .menu-panel { min-width: 190px; }
+  .menu-panel button, details.menu summary, .header-actions > button { min-height: 44px; }
+}

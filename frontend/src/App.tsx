@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position,
   useNodesState,
-  type Node, type Edge, type Connection,
+  type Node, type Edge, type Connection, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
@@ -149,6 +149,10 @@ function Workspace() {
   useEffect(() => {
     if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
   }, [docKey]);
+  const flowRef = useRef<ReactFlowInstance<Node<NodeData>, Edge> | null>(null);
+  useEffect(() => {
+    if (!welcome) flowRef.current?.fitView({ padding: 0.12 });
+  }, [welcome, s.mode]);
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
@@ -775,9 +779,10 @@ function Workspace() {
         }}
       >
         <ReactFlow
-          nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView
+          nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
+          onInit={(inst) => { flowRef.current = inst; }}
           onNodesChange={onNodesChange}
-          onNodeClick={(_, n) => s.select(n.id)}
+          onNodeClick={(_, n) => { s.select(n.id); if (window.innerWidth <= 760) setRightOpen(true); }}
           onPaneClick={() => s.select(null)}
           onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
           onConnect={onConnect}
@@ -788,7 +793,7 @@ function Workspace() {
         </ReactFlow>
       </main>
 
-      <aside className="right" aria-label="Inspector">
+      <aside className={`right ${rightOpen ? 'open' : ''}`} aria-label="Inspector">
         <h3>
           Inspector
           <button className="collapse" aria-expanded={rightOpen} onClick={() => setRightOpen(!rightOpen)}>
