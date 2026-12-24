@@ -43,6 +43,27 @@ describe('toSimcoreTopology', () => {
     });
   });
 
+  it('Phase 4 VM config persists through topology + project round-trip', () => {
+    const resources = defaultLab.map((r) => r.id === 'nic-a'
+      ? { ...r, os: 'Windows', size: 'Standard_D4s_v5', powerState: 'stopped',
+          osDiskType: 'Standard SSD', osDiskSizeGb: 128,
+          privateIpAllocation: 'Dynamic', nsgId: 'nsg-app' } : r);
+    const nic = toSimcoreTopology(resources).resources.find((r) => r.id === 'nic-a');
+    expect(nic?.config).toMatchObject({
+      os: 'Windows', size: 'Standard_D4s_v5', power_state: 'stopped',
+      os_disk_type: 'Standard SSD', os_disk_size_gb: 128,
+      private_ip_allocation: 'Dynamic', nsg_id: 'nsg-app',
+    });
+    const back = parseProjectDocument(
+      JSON.stringify(toProjectDocument('x', resources)));
+    const vm = back.resources.find((r) => r.id === 'nic-a');
+    expect(vm).toMatchObject({
+      os: 'Windows', size: 'Standard_D4s_v5', powerState: 'stopped',
+      osDiskType: 'Standard SSD', osDiskSizeGb: 128,
+      privateIpAllocation: 'Dynamic', nsgId: 'nsg-app',
+    });
+  });
+
   it('defaultDenyRule bumps priority past collisions', () => {
     expect(defaultDenyRule([defaultDenyRule([])]).priority).toBe(110);
   });

@@ -1026,6 +1026,46 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
               {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
             </select></label>
+          <label>Private IP allocation
+            <select value={r.privateIpAllocation ?? 'Static'} aria-label="Private IP allocation"
+              onChange={(e) => s.update(r.id, { privateIpAllocation: e.target.value })}>
+              <option value="Static">Static</option><option value="Dynamic">Dynamic</option>
+            </select></label>
+          <label>NIC NSG (in addition to subnet NSG)
+            <select value={r.nsgId ?? ''} aria-label="NIC NSG"
+              onChange={(e) => s.update(r.id, { nsgId: e.target.value || undefined })}>
+              <option value="">(none)</option>
+              {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select></label>
+          <label>Operating system
+            <select value={r.os ?? 'Linux'} aria-label="Operating system"
+              onChange={(e) => s.update(r.id, { os: e.target.value })}>
+              <option value="Linux">Linux</option><option value="Windows">Windows</option>
+            </select></label>
+          <label>VM size
+            <select value={r.size ?? 'Standard_D2s_v5'} aria-label="VM size"
+              onChange={(e) => s.update(r.id, { size: e.target.value })}>
+              {['Standard_B2s', 'Standard_D2s_v5', 'Standard_D4s_v5', 'Standard_E4s_v5']
+                .map((v) => <option key={v} value={v}>{v}</option>)}
+            </select></label>
+          <label>Power state
+            <select value={r.powerState ?? 'running'} aria-label="Power state"
+              onChange={(e) => s.update(r.id, { powerState: e.target.value })}>
+              <option value="running">Running</option><option value="stopped">Stopped</option>
+            </select></label>
+          <label>OS disk type
+            <select value={r.osDiskType ?? 'Premium SSD'} aria-label="OS disk type"
+              onChange={(e) => s.update(r.id, { osDiskType: e.target.value })}>
+              {['Premium SSD', 'Standard SSD', 'Standard HDD']
+                .map((v) => <option key={v} value={v}>{v}</option>)}
+            </select></label>
+          <label>OS disk size (GB)
+            <input type="number" min={1} max={32767} aria-label="OS disk size GB"
+              value={r.osDiskSizeGb ?? 30}
+              onChange={(e) => s.update(r.id, { osDiskSizeGb: Number(e.target.value) })} />
+          </label>
+          <p className="muted">Region follows the project Region A selector.
+            Stopped VMs fail connectivity tests, like Azure.</p>
         </>
       )}
       {r.kind === 'nsg' && (

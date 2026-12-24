@@ -234,6 +234,35 @@ def validate_topology(topology):
                     f"{nic['id']}: asg_ids entry {asg_id!r} is not an "
                     "application security group in this topology", nic["id"]))
 
+    # Phase 4 VM/NIC configuration values (workspace VM = NIC resource;
+    # azure.virtualMachine carries the same keys). Unknown values are
+    # findings, never silently accepted.
+    for res in resources:
+        if res.get("type") not in ("azure.networkInterface",
+                                   "azure.virtualMachine"):
+            continue
+        cfg = config(res)
+        checks = (
+            ("power_state", ("running", "stopped")),
+            ("private_ip_allocation", ("Static", "Dynamic")),
+            ("os", ("Linux", "Windows")),
+            ("os_disk_type", ("Premium SSD", "Standard SSD", "Standard HDD")),
+        )
+        for key, allowed in checks:
+            if key in cfg and cfg[key] not in allowed:
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: {key} {cfg[key]!r} must be one of "
+                    f"{list(allowed)}", res["id"]))
+        size_gb = cfg.get("os_disk_size_gb")
+        if size_gb is not None and (isinstance(size_gb, bool)
+                                    or not isinstance(size_gb, (int, float))
+                                    or not 1 <= size_gb <= 32767):
+            findings.append(finding(
+                "invalid-config",
+                f"{res['id']}: os_disk_size_gb {size_gb!r} must be "
+                "1-32767 GB", res["id"]))
+
     # Dual-stack NICs: IPv6 alongside IPv4 (Microsoft Learn IPv6 overview,
     # checked 23 Dec 2026: each NIC must include at least one IPv4 IP
     # configuration; IPv6-only NICs are not supported).

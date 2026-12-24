@@ -46,7 +46,14 @@ export function toSimcoreTopology(resources: LabResource[]) {
             ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}) }
             : r.kind === 'nsg'
               ? { rules: (r.rules ?? []).map((rule) => ({ ...rule })) }
-              : { private_ip: r.privateIp ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}) },
+              : { private_ip: r.privateIp ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
+                  ...(r.os ? { os: r.os } : {}),
+                  ...(r.size ? { size: r.size } : {}),
+                  ...(r.powerState ? { power_state: r.powerState } : {}),
+                  ...(r.osDiskType ? { os_disk_type: r.osDiskType } : {}),
+                  ...(r.osDiskSizeGb ? { os_disk_size_gb: r.osDiskSizeGb } : {}),
+                  ...(r.privateIpAllocation
+                    ? { private_ip_allocation: r.privateIpAllocation } : {}) },
     })),
     connections: [] as unknown[],
   };
@@ -135,6 +142,13 @@ function cleanResource(raw: unknown): LabResource | null {
     ...(typeof r.addressSpace === 'string' ? { addressSpace: r.addressSpace } : {}),
     ...(typeof r.prefix === 'string' ? { prefix: r.prefix } : {}),
     ...(typeof r.privateIp === 'string' ? { privateIp: r.privateIp } : {}),
+    ...(typeof r.os === 'string' ? { os: r.os } : {}),
+    ...(typeof r.size === 'string' ? { size: r.size } : {}),
+    ...(typeof r.powerState === 'string' ? { powerState: r.powerState } : {}),
+    ...(typeof r.osDiskType === 'string' ? { osDiskType: r.osDiskType } : {}),
+    ...(typeof r.osDiskSizeGb === 'number' ? { osDiskSizeGb: r.osDiskSizeGb } : {}),
+    ...(typeof r.privateIpAllocation === 'string'
+      ? { privateIpAllocation: r.privateIpAllocation } : {}),
     ...(typeof r.nsgId === 'string' ? { nsgId: r.nsgId } : {}),
     ...(Array.isArray(r.rules) ? { rules: r.rules as NsgRule[] } : {}),
     x: typeof r.x === 'number' ? r.x : 40,
@@ -164,6 +178,16 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
         : {}),
       ...(kind === 'subnet' ? { prefix: String(cfg.prefix ?? '') } : {}),
       ...(kind === 'vm' ? { privateIp: String(cfg.private_ip ?? '') } : {}),
+      ...(kind === 'vm' && typeof cfg.os === 'string' ? { os: cfg.os } : {}),
+      ...(kind === 'vm' && typeof cfg.size === 'string' ? { size: cfg.size } : {}),
+      ...(kind === 'vm' && typeof cfg.power_state === 'string'
+        ? { powerState: cfg.power_state } : {}),
+      ...(kind === 'vm' && typeof cfg.os_disk_type === 'string'
+        ? { osDiskType: cfg.os_disk_type } : {}),
+      ...(kind === 'vm' && typeof cfg.os_disk_size_gb === 'number'
+        ? { osDiskSizeGb: cfg.os_disk_size_gb } : {}),
+      ...(kind === 'vm' && typeof cfg.private_ip_allocation === 'string'
+        ? { privateIpAllocation: cfg.private_ip_allocation } : {}),
       ...(typeof cfg.nsg_id === 'string' ? { nsgId: cfg.nsg_id } : {}),
       ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
       x: 40 + (i % 3) * 300,

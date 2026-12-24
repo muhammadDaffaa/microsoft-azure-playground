@@ -25,6 +25,13 @@ export interface LabResource {
   addressSpace?: string; // vnet CIDR
   prefix?: string; // subnet CIDR
   privateIp?: string; // vm NIC IP
+  // Phase 4 VM/NIC configuration (persisted in topology config).
+  os?: string; // Linux | Windows
+  size?: string; // VM size, e.g. Standard_D2s_v5
+  powerState?: string; // running | stopped (simcore honours stopped)
+  osDiskType?: string; // Premium SSD | Standard SSD | Standard HDD
+  osDiskSizeGb?: number;
+  privateIpAllocation?: string; // Static | Dynamic
   nsgId?: string; // subnet (or vm NIC) -> associated NSG resource id
   rules?: NsgRule[]; // nsg custom rules
   x: number;
