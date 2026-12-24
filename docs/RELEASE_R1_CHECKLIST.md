@@ -45,8 +45,8 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | G3 Visual | Desktop 1366×768 + phone 390×844 screenshots, every mode | EV-03 (EV-03a = baseline) | done 24 Dec 2026 (local) |
 | G4 A11y | axe 0 critical/serious; keyboard reachable | EV-04 | done 24 Dec 2026 (local) |
 | G5 Regression | pytest + Vitest + build PASS | EV-05 | done 24 Dec 2026 (local) |
-| G6 Production | Footer build hash = GitHub HEAD; G1 journey on production | EV-06 | open |
-| G7 Isolation | 3 parallel anonymous sessions isolated | EV-07 | open |
+| G6 Production | Footer build hash = GitHub HEAD; G1 journey on production | EV-06 | done 24 Dec 2026 (footer f32251b = GitHub HEAD; welcome → guided lab → basic-vnet 100/100 in 3.0s on production, console clean; EV-06-prod-journey.png) |
+| G7 Isolation | 3 parallel anonymous sessions isolated | EV-07 | done 24 Dec 2026 (3 sessions create 201, own 200, cross 404; share create/list/revoke 201/200/200, other-session shares 404; probes deleted) |
 
 ## Phases
 0 Freeze+setup · 1 IA (UX-01,02,03,17,19) · 2 Visual (UX-13,14,16) ·
