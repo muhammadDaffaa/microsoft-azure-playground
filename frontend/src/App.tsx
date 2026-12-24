@@ -228,15 +228,16 @@ function Workspace() {
         sourceHandle: 'associate-nsg', targetHandle: 'associated-subnet',
         label: 'NSG association', style: { strokeDasharray: '5 4' },
       }));
-    if (vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
+    if (s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
       out.push({
         id: 'traffic', source: src, target: dst,
         sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
-        animated: !!current, label: current ? current.kind : diag === 'tcp' ? 'TCP 443' : 'ping path',
+        animated: true, label: current ? current.kind : 'test path',
+        style: { stroke: '#e8710a', strokeWidth: 2 },
       });
     }
     return out;
-  }, [s.resources, vms, src, dst, current, diag]);
+  }, [s.resources, vms, src, dst, current, s.result]);
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
   const categories = useMemo(
@@ -844,13 +845,32 @@ function Workspace() {
             </>
           )}
         </div>
-        {s.result && <p className="outcome-line">{s.result.explanation}{stale ? ' (STALE — topology edited since this run)' : ''}</p>}
+        {s.result ? (
+          <div className={`result-card ${s.result.outcome === 'delivered' ? 'ok-card' : 'err-card'}`}>
+            <strong>
+              {s.result.outcome === 'delivered' ? '✅ Allowed' : '⛔ Blocked'} —{' '}
+              {vms.find((v) => v.id === src)?.name ?? src} → {vms.find((v) => v.id === dst)?.name ?? dst}
+              {' '}({diag === 'tcp' ? 'TCP 443' : 'Ping'})
+            </strong>
+            <p className="outcome-line">
+              <strong>Why:</strong> {s.result.explanation}
+              {stale ? ' (STALE — topology edited since this run; press ▶ Run again)' : ''}
+            </p>
+          </div>
+        ) : (
+          <p className="outcome-line muted">
+            No test yet — pick two VMs and press ▶ Run. Subnets in one VNet can
+            already reach each other; an NSG rule is what usually blocks them.
+          </p>
+        )}
+        <details className="hop-details" open={!!s.result}>
+          <summary>Show hop-by-hop details</summary>
         <div className="console">
           <ol className="timeline" aria-label="Event timeline">
             {(s.result?.events ?? []).map((e, i) => (
               <li key={i} className={i === s.playhead ? 'on' : ''}
                 onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
-                {i + 1}. {e.kind} — {e.decision ?? ''} {e.from_resource ?? ''}→{e.to_resource ?? ''}
+                {i + 1}. {e.kind} — {e.decision ?? ''} {s.resources.find((r) => r.id === e.from_resource)?.name ?? e.from_resource ?? ''}→{s.resources.find((r) => r.id === e.to_resource)?.name ?? e.to_resource ?? ''}
               </li>
             ))}
             {!s.result && <li className="muted">No run yet — press ▶ Run.</li>}
@@ -874,6 +894,7 @@ function Workspace() {
             ) : <p className="muted">Run ping or TCP 443 — route + NSG decisions and drop explanations appear here.</p>}
           </div>
         </div>
+        </details>
       </section>
       )}
 
