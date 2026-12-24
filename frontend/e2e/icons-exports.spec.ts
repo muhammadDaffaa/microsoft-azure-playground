@@ -12,6 +12,7 @@ test('icons with product names, footer attribution, Bicep and PNG export', async
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
   await page.goto('/workspace/');
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
   await expect(page.getByText('Azure Playground', { exact: true }).first()).toBeVisible();
 
   // Canvas: VNet + VM nodes carry the official icon + product name;

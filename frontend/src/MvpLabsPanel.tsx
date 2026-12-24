@@ -92,7 +92,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
   function applyConfig(next: SimTopology, what: string) {
     setTopology(next);
     setResult(null);
-    setNotice(`Configuration applied: ${what}. Validate to check it.`);
+    setNotice(`Configuration applied: ${what}. Press “Check my work”.`);
   }
 
   const topo = topology;
@@ -115,10 +115,9 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
 
   return (
     <div className="mvp-labs">
-      <h4>MVP networking labs ({list?.length ?? 7})</h4>
+      <h4>Guided labs ({list?.length ?? 7})</h4>
       <p className="muted">
-        Fix the topology, then validate — checks and simulation run on the
-        backend. Completed {completed.length}/{list?.length ?? '…'}.
+        Follow the steps, fix the network, then check your work. Completed {completed.length}/{list?.length ?? '…'}.
       </p>
       {error && <p className="err" role="alert">{error}</p>}
       {list === null && !error && <p className="muted">Loading MVP labs…</p>}
@@ -136,10 +135,10 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
       {detail && topo && (
         <div className="lab-detail">
           <strong>{detail.title}{done ? ' ✓ completed' : ''}</strong>
-          <p className="muted">Objective: {detail.objective}</p>
+          <p><strong>Goal:</strong> {detail.objective}</p>
           {(detail.tasks ?? []).length > 0 && (
             <>
-              <h5>Tasks</h5>
+              <h5>Steps</h5>
               <ol className="lab-log">
                 {detail.tasks.map((t, i) => <li key={i}>{String(t)}</li>)}
               </ol>
@@ -162,9 +161,14 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
             <>
               <h5>Checks</h5>
               <ul className="lab-nodes">
-                {detail.checks.map((c) => (
-                  <li key={c.id}>{c.label} <em>({c.points} pts)</em></li>
-                ))}
+{detail.checks.map((c) => {
+                  const live = result?.checks.find((r) => r.id === c.id);
+                  return (
+                    <li key={c.id}>
+                      {live ? (live.passed ? '✓ ' : '✗ ') : '○ '}{c.label} <em>({c.points} pts)</em>
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
@@ -416,7 +420,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
           )}
 
           <button disabled={busy} onClick={() => void validate()}>
-            {result ? 'Validate again' : 'Validate'}
+            {result ? 'Check my work again' : 'Check my work'}
           </button>
 
           {result && (

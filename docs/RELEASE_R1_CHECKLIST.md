@@ -20,8 +20,8 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | UX-01 | Top bar hierarchy: name+Saved, 3 mode tabs, Share, File▾, Export▾, Account | 1 | done 24 Dec 2026 |
 | UX-02 | 3 modes Learn/Build/Test; inactive-mode panels hidden | 1 | done 24 Dec 2026 |
 | UX-03 | Project name inline-editable with ✎ | 1 | done 24 Dec 2026 |
-| UX-04 | Lab panel: Goal → Steps (live ✓) → Hint → Check my work | 3 | open |
-| UX-05 | Welcome card: guided lab / example / blank canvas | 3 | open |
+| UX-04 | Lab panel: Goal → Steps (live ✓) → Hint → Check my work | 3 | done 24 Dec 2026 |
+| UX-05 | Welcome card: guided lab / example / blank canvas | 3 | done 24 Dec 2026 |
 | UX-06 | Catalog default playable-only; "Diagram only" badge, no internal jargon | 4 | open |
 | UX-07 | Every service: one plain line + analogy | 4 | open |
 | UX-08 | Inspector header = product name + resource name; id under Advanced | 4 | open |

@@ -137,6 +137,13 @@ function Workspace() {
   const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
   const [shares, setShares] = useState<ProjectShare[] | null>(null);
+  const [welcome, setWelcome] = useState(() => {
+    try { return !localStorage.getItem('pg-welcomed'); } catch { return false; }
+  });
+  function dismissWelcome() {
+    setWelcome(false);
+    try { localStorage.setItem('pg-welcomed', '1'); } catch { /* private mode */ }
+  }
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const pendingBaseline = useRef(false);
   const docKey = `${topologyFingerprint(s.resources)}|${s.projectName}|${JSON.stringify(s.meta)}`;
@@ -509,6 +516,25 @@ function Workspace() {
 
   return (
     <div className="shell">
+      {welcome && (
+        <div className="welcome-backdrop">
+          <section className="welcome" role="dialog" aria-label="Welcome">
+            <h2>Learn Azure networking by doing</h2>
+            <p>Draw a small Azure network, run a connection test, and understand
+              why it worked or was blocked — no Azure account needed.</p>
+            <button className="primary" onClick={() => {
+              dismissWelcome(); s.setMode('Learn'); setLeftOpen(true);
+            }}>Start guided lab (5 min)</button>
+            <button onClick={() => { dismissWelcome(); s.setMode('Build'); }}>
+              Open example network
+            </button>
+            <button onClick={() => {
+              dismissWelcome(); s.setMode('Build');
+              s.replaceAll([], 'Untitled network'); setSavedKey(null);
+            }}>Blank canvas</button>
+          </section>
+        </div>
+      )}
       <header>
         <h1 className="brand">Azure Playground</h1>
         <span className="project-title">

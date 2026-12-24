@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 // re-run denied naming the rule -> save (schema v3) + session isolation.
 test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser }) => {
   await page.goto('/workspace/');
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
   await expect(page.getByText('Azure Playground', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('vm-web').first()).toBeVisible();
   await expect(page.getByText('vm-app').first()).toBeVisible();
@@ -115,6 +116,7 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
 test('mobile 390px: panels stack, no horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/');
+  await page.getByRole('button', { name: 'Open example network' }).click().catch(() => undefined);
   await expect(page.getByText('Azure Playground', { exact: true }).first()).toBeVisible();
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
