@@ -126,7 +126,7 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
           <li key={lab.id}>
             <button className={detail?.id === lab.id ? 'on' : ''} disabled={busy}
               onClick={() => void open(lab.id)}>
-              {completed.includes(lab.id) ? '✓ ' : ''}{lab.title}
+              {completed.includes(lab.id) ? '✓ ' : ''}{lab.title}{lab.track ? ` · ${lab.track} L${lab.level}` : ''}
             </button>
           </li>
         ))}

@@ -22,7 +22,8 @@ from tests.test_simcore import topo
 LAB_IDS = ["basic-vnet", "nsg-blocking", "nsg-troubleshooting",
            "route-table-udr", "cidr-overlap", "hub-spoke", "hybrid-vpn",
            "application-security-groups",
-           "azure-firewall-default-deny"]
+           "azure-firewall-default-deny",
+           "nic-nsg-troubleshooting", "stopped-vm-failure"]
 
 
 @pytest.fixture(autouse=True)
@@ -92,7 +93,7 @@ def test_mvp_labs_list_and_detail_contract():
     assert r.status_code == 200
     labs = r.json()["labs"]
     assert [lab["id"] for lab in labs] == LAB_IDS
-    assert r.json()["count"] == 9  # + azure-firewall-default-deny (simcore-0.5.0)
+    assert r.json()["count"] == 11  # + nic-nsg + stopped-vm (Phase 7)
     for summary in labs:
         assert summary["title"] and summary["objective"]
         assert summary["max_score"] == 100

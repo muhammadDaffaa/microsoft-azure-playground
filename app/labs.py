@@ -80,6 +80,25 @@ def _nsg_topology(rule):
     return topology
 
 
+def _nic_nsg_topology(rule):
+    topology = _basic_topology()
+    topology["resources"].append(
+        _res("nsg-nic-b", "azure.networkSecurityGroup", name="nsg-nic-b",
+             rules=[rule]))
+    for resource in topology["resources"]:
+        if resource["id"] == "nic-b":
+            resource["config"]["nsg_id"] = "nsg-nic-b"
+    return topology
+
+
+def _stopped_vm_topology():
+    topology = _basic_topology()
+    for resource in topology["resources"]:
+        if resource["id"] == "vm-b":
+            resource["config"]["power_state"] = "stopped"
+    return topology
+
+
 def _route_table_topology():
     topology = _basic_topology()
     topology["resources"] += [
@@ -538,9 +557,79 @@ LABS = [
         ],
         "intentional_mistake": "network rule allows port 80, not 443",
     },
+    {
+        "id": "nic-nsg-troubleshooting",
+        "title": "NIC-level NSG troubleshooting",
+        "objective": "The subnet allows the ping but it is still denied. "
+                     "Find the second NSG scope and fix it.",
+        "tasks": [
+            "Run the ping and read both inbound NSG evaluations "
+            "(subnet first, then NIC).",
+            "Fix the NIC-level NSG so vm-a can ping vm-b.",
+            "Validate the fixed topology; the ping must be delivered.",
+        ],
+        "hints": [
+            "Inbound traffic is evaluated at the subnet NSG first, "
+            "then the NIC NSG; both must allow it.",
+            "A clean subnet NSG does not prove the NIC scope is clean.",
+        ],
+        "initial_topology": _nic_nsg_topology(
+            _deny_rule("DenyPingAtNic", 150)),
+        "request": dict(_PING_AB),
+        "checks": [
+            _check("topology-valid", "Topology has no validation findings", 20),
+            _check("ping-delivered", "Ping vm-a -> vm-b is delivered", 60),
+            _check("inbound-allowed",
+                   "Inbound NSG evaluation allows the ping", 20),
+        ],
+        "intentional_mistake": "inbound deny rule on destination NIC NSG",
+    },
+    {
+        "id": "stopped-vm-failure",
+        "title": "Failure scenario: stopped VM",
+        "objective": "Connectivity fails although routing and NSGs are "
+                     "correct. Diagnose the endpoint state and restore it.",
+        "tasks": [
+            "Run the ping and read why the destination does not answer.",
+            "Start the stopped VM (power state running).",
+            "Validate; the ping must be delivered without NSG changes.",
+        ],
+        "hints": [
+            "Network-allowed is not application connectivity: a stopped "
+            "endpoint cannot answer.",
+            "Check endpoint power state before changing rules.",
+        ],
+        "initial_topology": _stopped_vm_topology(),
+        "request": dict(_PING_AB),
+        "checks": [
+            _check("topology-valid", "Topology has no validation findings", 20),
+            _check("ping-delivered", "Ping vm-a -> vm-b is delivered", 60),
+            _check("destination-running",
+                   "Destination VM power state is running", 20),
+        ],
+        "intentional_mistake": "destination VM power_state=stopped",
+    },
 ]
 
 _LABS_BY_ID = {lab["id"]: lab for lab in LABS}
+
+# Phase 7 learning path: ordered tracks, level per lab.
+LAB_PATH = {
+    "basic-vnet": ("Foundations", 1),
+    "nsg-blocking": ("Foundations", 1),
+    "nsg-troubleshooting": ("Foundations", 2),
+    "nic-nsg-troubleshooting": ("Foundations", 2),
+    "stopped-vm-failure": ("Failure scenarios", 2),
+    "route-table-udr": ("Routing", 2),
+    "cidr-overlap": ("Routing", 2),
+    "hub-spoke": ("Routing", 3),
+    "hybrid-vpn": ("Hybrid", 3),
+    "application-security-groups": ("Security", 3),
+    "azure-firewall-default-deny": ("Security", 3),
+}
+for _lab in LABS:
+    _track, _level = LAB_PATH.get(_lab["id"], ("General", 2))
+    _lab["track"], _lab["level"] = _track, _level
 
 
 def _max_score(lab):
@@ -551,6 +640,7 @@ def list_labs():
     """Summaries only: no topology, hints or checks detail."""
     return [{"id": lab["id"], "title": lab["title"],
              "objective": lab["objective"], "max_score": _max_score(lab),
+             "track": lab["track"], "level": lab["level"],
              "task_count": len(lab["tasks"]),
              "check_count": len(lab["checks"])} for lab in LABS]
 
@@ -564,7 +654,8 @@ def public_lab(lab):
     """Learner-facing detail. Deliberately excludes intentional_mistake
     and any expected answer / solution."""
     detail = {"id": lab["id"], "title": lab["title"],
-              "objective": lab["objective"], "tasks": list(lab["tasks"]),
+              "objective": lab["objective"], "track": lab["track"],
+              "level": lab["level"], "tasks": list(lab["tasks"]),
               "hints": list(lab["hints"]),
               "initial_topology": copy.deepcopy(lab["initial_topology"]),
               "request": dict(lab["request"]),
@@ -1196,6 +1287,31 @@ def _lab_checks(lab_id, ctx):
                 inbound_allow,
                 "inbound NSG evaluation allows the ping" if inbound_allow
                 else "no inbound NSG allow evaluation in the simulation"),
+        }
+    if lab_id == "nic-nsg-troubleshooting":
+        inbound_allow = any(
+            (e.get("evaluated") or {}).get("scope") == "inbound"
+            and e.get("decision") == "allow"
+            for e in _events(simulation, "nsg-evaluation"))
+        return {
+            "topology-valid": _check_topology_valid(ctx),
+            "ping-delivered": _check_delivered(ctx, "ping delivered"),
+            "inbound-allowed": (
+                inbound_allow,
+                "inbound NSG evaluation allows the ping" if inbound_allow
+                else "no inbound NSG allow evaluation in the simulation"),
+        }
+    if lab_id == "stopped-vm-failure":
+        dest = ctx["by_id"].get(_resolved(ctx, "vm-b")) or {}
+        running = (dest.get("config") or {}).get(
+            "power_state", "running") == "running"
+        return {
+            "topology-valid": _check_topology_valid(ctx),
+            "ping-delivered": _check_delivered(ctx, "ping delivered"),
+            "destination-running": (
+                running,
+                "destination VM is running" if running
+                else "destination VM is not running"),
         }
     if lab_id == "route-table-udr":
         return {

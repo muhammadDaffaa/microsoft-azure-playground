@@ -141,6 +141,7 @@ export interface SimTopology {
 }
 
 export interface MvpLabSummary {
+  track?: string; level?: number;
   id: string; title: string; objective: string;
   tasks: string[]; hints: string[];
 }
