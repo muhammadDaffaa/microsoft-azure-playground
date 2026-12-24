@@ -24,6 +24,7 @@ import { ParityPanel } from './ParityPanel';
 import { buildEdges, EDGE_LEGEND } from './edges';
 import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
+import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -135,6 +136,10 @@ function Workspace() {
   const s = useStore();
   const stale = useStore(selectStale);
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [draftOffer, setDraftOffer] = useState<Draft | null>(null);
+  const draftResolved = useRef(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [showDiagramOnly, setShowDiagramOnly] = useState(false);
@@ -167,6 +172,47 @@ function Workspace() {
   useEffect(() => {
     if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
   }, [docKey]);
+  // M1 P0-1 draft autosave: offer restore once on load (never silent),
+  // then autosave unsaved edits locally; clear on save / back-to-initial.
+  const initialDocKey = useRef(docKey);
+  const isDirty = !isSaved && docKey !== initialDocKey.current;
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('share')) {
+      draftResolved.current = true; return;
+    }
+    const draft = readDraft();
+    if (draft) setDraftOffer(draft); else draftResolved.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!draftResolved.current) return;
+    if (isSaved || docKey === initialDocKey.current) { clearDraft(); return; }
+    const t = setTimeout(() => writeDraft({
+      savedAt: Date.now(), projectId: s.projectId, name: s.projectName,
+      resources: s.resources, meta: s.meta,
+    }), 500);
+    return () => clearTimeout(t);
+  }, [docKey, isSaved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+  function resolveDraft(restore: boolean) {
+    const draft = draftOffer;
+    setDraftOffer(null);
+    draftResolved.current = true;
+    if (!draft) return;
+    if (restore) {
+      s.replaceAll(draft.resources, draft.name, draft.meta);
+      s.setProjectId(draft.projectId);
+      setSavedKey(null);
+      s.setNotice(`Restored unsaved draft “${draft.name}” from ${new Date(draft.savedAt).toLocaleString()}`);
+    } else {
+      clearDraft();
+    }
+  }
   const flowRef = useRef<ReactFlowInstance<Node<NodeData>, Edge> | null>(null);
   useEffect(() => {
     if (!welcome) flowRef.current?.fitView({ padding: 0.12 });
@@ -174,8 +220,18 @@ function Workspace() {
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { fetchCatalog().then(setCatalog).catch(() => setCatalog([])); }, []);
-  useEffect(() => { fetchAccount().then(setAccount).catch(() => setAccount(null)); }, []);
+  function loadCatalog() {
+    fetchCatalog()
+      .then((c) => { setCatalog(c); setCatalogError(null); })
+      .catch((e) => setCatalogError(e instanceof Error ? e.message : String(e)));
+  }
+  function loadAccount() {
+    fetchAccount()
+      .then((a) => { setAccount(a); setAccountError(null); })
+      .catch((e) => setAccountError(e instanceof Error ? e.message : String(e)));
+  }
+  useEffect(loadCatalog, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadAccount, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const token = new URLSearchParams(window.location.search).get('share');
     if (!token) return;
@@ -651,6 +707,19 @@ function Workspace() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImportAzureSnapshot(f); e.target.value = ''; }} />
       </header>
 
+      {draftOffer && (
+        <section className="projects" aria-label="Unsaved draft">
+          <strong>Unsaved draft found</strong>
+          <span className="muted">
+            “{draftOffer.name}” ({draftOffer.resources.length} resources), autosaved{' '}
+            {new Date(draftOffer.savedAt).toLocaleString()} in this browser.
+            Restore it, or discard it and keep the current canvas.
+          </span>
+          <button className="primary-inline" onClick={() => resolveDraft(true)}>Restore draft</button>
+          <button onClick={() => resolveDraft(false)}>Discard draft</button>
+        </section>
+      )}
+
       {(accountOpen || sharedToken) && (
         <section className="projects" aria-label="Account and sharing">
           {sharedToken && (
@@ -660,7 +729,13 @@ function Workspace() {
               <button onClick={() => void onCopyShared()}>Copy to my workspace</button>
             </>
           )}
-          {accountOpen && (account?.authenticated ? (
+          {accountOpen && accountError && (
+            <>
+              <span className="err" role="alert">Account status failed to load — {accountError}</span>
+              <button onClick={loadAccount}>Retry account</button>
+            </>
+          )}
+          {accountOpen && !accountError && (account?.authenticated ? (
             <>
               <strong>Account @{account.handle}</strong>
               <span className="muted">Projects in this workspace follow your account across devices.</span>
@@ -764,6 +839,13 @@ function Workspace() {
             ) : (
               <>
                 <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources.</p>
+                {catalogError && (
+                  <p className="err" role="alert">
+                    Service catalog failed to load — {catalogError}. The canvas
+                    resources above still work.{' '}
+                    <button onClick={loadCatalog}>Retry catalog</button>
+                  </p>
+                )}
                 <ul className="edge-legend" aria-label="Line legend">
                   {EDGE_LEGEND.map((l) => <li key={l.relationship}>{l.label}</li>)}
                   <li>Boxes inside boxes = containment (subnet in a VNet, VM in a subnet)</li>
