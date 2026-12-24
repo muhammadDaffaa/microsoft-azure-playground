@@ -40,11 +40,11 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 ## Release gate (done = journey, not unit tests)
 | Gate | Criterion | Evidence | Status |
 |---|---|---|---|
-| G1 Journey | New user finishes basic-vnet unaided ≤10 min | EV-01 Playwright journey | open |
+| G1 Journey | New user finishes basic-vnet unaided ≤10 min | EV-01 Playwright journey | done 24 Dec 2026 (local) |
 | G2 Comprehension | 2 non-IT testers explain why a packet was blocked | EV-02 test notes (D3) | open |
-| G3 Visual | Desktop 1366×768 + phone 390×844 screenshots, every mode | EV-03 (EV-03a = baseline) | open |
-| G4 A11y | axe 0 critical/serious; keyboard reachable | EV-04 | open |
-| G5 Regression | pytest + Vitest + build PASS | EV-05 | open |
+| G3 Visual | Desktop 1366×768 + phone 390×844 screenshots, every mode | EV-03 (EV-03a = baseline) | done 24 Dec 2026 (local) |
+| G4 A11y | axe 0 critical/serious; keyboard reachable | EV-04 | done 24 Dec 2026 (local) |
+| G5 Regression | pytest + Vitest + build PASS | EV-05 | done 24 Dec 2026 (local) |
 | G6 Production | Footer build hash = GitHub HEAD; G1 journey on production | EV-06 | open |
 | G7 Isolation | 3 parallel anonymous sessions isolated | EV-07 | open |
 
