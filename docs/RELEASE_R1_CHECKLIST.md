@@ -22,13 +22,13 @@ WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 | UX-03 | Project name inline-editable with ✎ | 1 | done 24 Dec 2026 |
 | UX-04 | Lab panel: Goal → Steps (live ✓) → Hint → Check my work | 3 | done 24 Dec 2026 |
 | UX-05 | Welcome card: guided lab / example / blank canvas | 3 | done 24 Dec 2026 |
-| UX-06 | Catalog default playable-only; "Diagram only" badge, no internal jargon | 4 | open |
-| UX-07 | Every service: one plain line + analogy | 4 | open |
-| UX-08 | Inspector header = product name + resource name; id under Advanced | 4 | open |
-| UX-09 | Private IP helper + inline validation (subnet range, 5 reserved IPs) | 4 | open |
-| UX-10 | Delete confirm + Undo toast | 4 | open |
+| UX-06 | Catalog default playable-only; "Diagram only" badge, no internal jargon | 4 | done 24 Dec 2026 |
+| UX-07 | Every service: one plain line + analogy | 4 | done 24 Dec 2026 |
+| UX-08 | Inspector header = product name + resource name; id under Advanced | 4 | done 24 Dec 2026 |
+| UX-09 | Private IP helper + inline validation (subnet range, 5 reserved IPs) | 4 | done 24 Dec 2026 |
+| UX-10 | Delete confirm + Undo toast | 4 | done 24 Dec 2026 |
 | UX-11 | Edges = real association only; test path = animated overlay | 5 | open |
-| UX-12 | NSG badge on subnet/NIC; inspector shows default + custom rules | 4 | open |
+| UX-12 | NSG badge on subnet/NIC; inspector shows default + custom rules | 4 | done 24 Dec 2026 |
 | UX-13 | React Flow zoom Controls icons visible | 2 | done 24 Dec 2026 |
 | UX-14 | One theme, WCAG AA contrast ≥4.5:1 | 2 | done 24 Dec 2026 |
 | UX-15 | Result card plain-language; bottom panel collapses in Build | 5 | open |

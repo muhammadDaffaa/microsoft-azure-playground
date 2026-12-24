@@ -48,6 +48,7 @@ interface State {
   move: (id: string, x: number, y: number) => void;
   add: (kind: ResourceKind) => void;
   remove: (id: string) => void;
+  restore: (resources: LabResource[]) => void;
   replaceAll: (resources: LabResource[], name?: string, meta?: ProjectMeta) => void;
   setSetup: (patch: Partial<Setup>) => void;
   setRegion: (which: 'regionA' | 'regionB', id: string) => void;
@@ -138,6 +139,7 @@ export const useStore = create<State>((set, get) => ({
       selectedId: null,
     });
   },
+  restore: (resources) => set({ resources }),
   replaceAll: (resources, name, meta) =>
     set({
       resources,

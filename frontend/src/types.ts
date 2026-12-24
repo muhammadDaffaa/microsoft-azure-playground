@@ -61,4 +61,5 @@ export interface CatalogService {
   name: string;
   category: string;
   depth: string;
+  purpose?: string;
 }

@@ -20,6 +20,7 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { ParityPanel } from './ParityPanel';
+import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
@@ -30,11 +31,6 @@ const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'nsg', label: 'Network Security Group' },
 ];
 const RANK: Record<ResourceKind, number> = { vnet: 0, subnet: 1, vm: 2, nsg: 2 };
-// Display-only reminder; evaluation (incl. defaults) is backend simcore's.
-const DEFAULT_RULES_NOTE =
-  'Azure default rules always apply after custom rules (read-only): ' +
-  'AllowVnetInBound 65000, AllowAzureLoadBalancerInBound 65001, DenyAllInBound 65500, ' +
-  'AllowVnetOutBound 65000, AllowInternetOutBound 65001, DenyAllOutBound 65500.';
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
@@ -122,6 +118,8 @@ function Workspace() {
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
+  const [showDiagramOnly, setShowDiagramOnly] = useState(false);
+  const [undo, setUndo] = useState<LabResource[] | null>(null);
   const [src, setSrc] = useState('nic-a');
   const [dst, setDst] = useState('nic-b');
   const [diag, setDiag] = useState<DiagnosticKind>('ping');
@@ -206,8 +204,10 @@ function Workspace() {
             label: r.name,
             sub:
               r.kind === 'nsg'
-                ? `NSG · ${r.rules?.length ?? 0} custom rule(s)`
-                : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
+                : r.kind === 'subnet' && r.nsgId
+                  ? `${r.prefix ?? ''} · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}`
+                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
             kind: r.kind,
             productName: kindIcon(r.kind).productName,
             iconUrl: kindIcon(r.kind).url,
@@ -243,8 +243,10 @@ function Workspace() {
     () => ['All', ...Array.from(new Set(catalog.map((c) => c.category))).sort()],
     [catalog],
   );
+  const diagramOnlyCount = catalog.filter((c) => c.depth !== 'playable').length;
   const visibleCatalog = catalog.filter(
     (c) =>
+      (showDiagramOnly || c.depth === 'playable') &&
       (category === 'All' || c.category === category) &&
       (c.name + c.category).toLowerCase().includes(query.toLowerCase()),
   );
@@ -718,13 +720,14 @@ function Workspace() {
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
-                <p className="muted">Simulatable network resources — click or drag onto the canvas:</p>
+                <p className="muted">Add to the canvas (click or drag):</p>
                 <div className="mvp">
                   {MVP.map((m) => (
                     <button key={m.kind} draggable
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
-                      <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} /> + {m.label}
+                      <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} />
+                      <span>+ {m.label}<small className="muted"> — {MVP_ANALOGIES[m.kind]}</small></span>
                     </button>
                   ))}
                 </div>
@@ -735,12 +738,24 @@ function Workspace() {
                     <button key={c} className={category === c ? 'on' : ''} onClick={() => setCategory(c)}>{c}</button>
                   ))}
                 </div>
-                <p className="muted">{visibleCatalog.length} service(s). Catalog-only services are visual references — behaviour MISSING, not addable yet.</p>
+                <label className="inline diagram-toggle">
+                  <input type="checkbox" checked={showDiagramOnly}
+                    onChange={(e) => setShowDiagramOnly(e.target.checked)} />
+                  Show diagram-only services ({diagramOnlyCount})
+                </label>
+                <p className="muted">{visibleCatalog.length} service(s) shown. Diagram-only services can be drawn for reference; they do not run in the test yet.</p>
                 <ul className="catalog">
                   {visibleCatalog.slice(0, 80).map((c) => (
                     <li key={c.id}>
                       <ServiceIcon url={catalogIconUrl(c.id)} />
-                      <span>{c.name} <em>{c.category} · {c.depth}</em></span>
+                      <span>
+                        {c.name}
+                        {c.depth !== 'playable' && <span className="badge">Diagram only</span>}
+                        <small className="muted">
+                          {c.purpose ?? c.category}
+                          {ANALOGIES[c.id] ? ` — ${ANALOGIES[c.id]}.` : ''}
+                        </small>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -780,9 +795,14 @@ function Workspace() {
           </button>
         </h3>
         {rightOpen && (selected ? (
-          <Inspector key={selected.id} resource={selected} />
+          <Inspector key={selected.id} resource={selected} onDelete={(snap) => setUndo(snap)} />
         ) : <p className="muted">Select a resource on the canvas.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
+        {undo && (
+          <p role="status">
+            Deleted. <button onClick={() => { s.restore(undo); setUndo(null); }}>Undo</button>
+          </p>
+        )}
         {s.error && <p className="err" role="alert">{s.error}</p>}
       </aside>
 
@@ -865,7 +885,37 @@ function Workspace() {
   );
 }
 
-function Inspector({ resource: r }: { resource: LabResource }) {
+function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
+  const toNum = (v: string) => {
+    const parts = v.split('.').map(Number);
+    return parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+      ? parts.reduce((a, n) => a * 256 + n, 0) : null;
+  };
+  let msg = prefix
+    ? `Must be inside ${prefix}. Azure reserves 5 IPs per subnet (.0–.3 and the last address).`
+    : 'Pick a subnet first; Azure reserves 5 IPs per subnet.';
+  let bad = false;
+  const ipNum = toNum(ip);
+  if (ip && ipNum === null) { msg = 'That is not a valid IPv4 address (example: 10.0.1.4).'; bad = true; }
+  else if (ipNum !== null && prefix) {
+    const [base, bitsRaw] = prefix.split('/');
+    const baseNum = toNum(base); const bits = Number(bitsRaw);
+    if (baseNum !== null && Number.isInteger(bits) && bits >= 0 && bits <= 32) {
+      const size = 2 ** (32 - bits);
+      const network = Math.floor(baseNum / size) * size;
+      if (ipNum < network || ipNum >= network + size) {
+        msg = `${ip} is outside ${prefix} — the VM would not connect.`; bad = true;
+      } else if (ipNum - network <= 3 || ipNum === network + size - 1) {
+        msg = `${ip} is one of the 5 addresses Azure reserves in ${prefix}.`; bad = true;
+      } else {
+        msg = `${ip} is inside ${prefix} ✓ (Azure reserves .0–.3 and the last address).`;
+      }
+    }
+  }
+  return <p className={bad ? 'err' : 'muted'} role={bad ? 'alert' : undefined}>{msg}</p>;
+}
+
+function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?: (snap: LabResource[]) => void }) {
   const s = useStore();
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
@@ -882,7 +932,14 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   );
   return (
     <div className="inspector">
-      <p className="muted">{r.kind.toUpperCase()} · {r.id}</p>
+      <p className="inspector-head">
+        <ServiceIcon url={kindIcon(r.kind).url} kind={r.kind} />
+        <strong>{kindIcon(r.kind).productName} · {r.name}</strong>
+      </p>
+      <p className="muted">{MVP_ANALOGIES[r.kind] ?? ''}</p>
+      <details className="advanced"><summary>Advanced</summary>
+        <p className="muted">Internal id: {r.id}</p>
+      </details>
       <label>Name<input value={r.name} aria-label="Name"
         onChange={(e) => s.update(r.id, { name: e.target.value })} /></label>
       {r.kind === 'vnet' && (
@@ -914,6 +971,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
         <>
           <label>Private IP<input value={r.privateIp ?? ''} aria-label="Private IP"
             onChange={(e) => s.update(r.id, { privateIp: e.target.value })} /></label>
+          <IpHint ip={r.privateIp ?? ''} prefix={subnets.find((sn) => sn.id === r.parentId)?.prefix} />
           <label>Subnet
             <select value={r.parentId ?? ''} aria-label="Subnet"
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
@@ -948,10 +1006,23 @@ function Inspector({ resource: r }: { resource: LabResource }) {
             </fieldset>
           ))}
           <button onClick={() => s.addRule(r.id)}>Add inbound deny rule</button>
-          <p className="muted">{DEFAULT_RULES_NOTE}</p>
+          <h5>Azure default rules (always apply, read-only)</h5>
+          <ul className="lab-nodes">
+            <li>AllowVnetInBound · priority 65000</li>
+            <li>AllowAzureLoadBalancerInBound · priority 65001</li>
+            <li>DenyAllInBound · priority 65500</li>
+            <li>AllowVnetOutBound · priority 65000</li>
+            <li>AllowInternetOutBound · priority 65001</li>
+            <li>DenyAllOutBound · priority 65500</li>
+          </ul>
+          <p className="muted">Custom rules run first (lower priority number wins).</p>
         </div>
       )}
-      <button className="danger" onClick={() => s.remove(r.id)}>Delete {r.name}</button>
+      <button className="danger" onClick={() => {
+        if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;
+        onDelete?.(s.resources.map((x) => ({ ...x, rules: x.rules?.map((y) => ({ ...y })) })));
+        s.remove(r.id);
+      }}>Delete {r.name}</button>
     </div>
   );
 }
