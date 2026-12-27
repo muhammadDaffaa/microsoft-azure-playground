@@ -8,6 +8,7 @@ import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
 import { designToMarkdown, markdownFilename } from './markdownExport';
 import { bicepFilename, designToBicep } from './bicepExport';
+import { designToTerraform, terraformFilename } from './terraformExport';
 import { pngFilename, renderPngBlob } from './pngExport';
 import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
@@ -20,8 +21,10 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { ParityPanel } from './ParityPanel';
+import { buildEdges, EDGE_LEGEND } from './edges';
 import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
+import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -29,8 +32,12 @@ const MVP: { kind: ResourceKind; label: string }[] = [
   { kind: 'subnet', label: 'Subnet' },
   { kind: 'vm', label: 'Virtual Machine (NIC)' },
   { kind: 'nsg', label: 'Network Security Group' },
+  { kind: 'routeTable', label: 'Route Table' },
+  { kind: 'peering', label: 'VNet Peering' },
 ];
-const RANK: Record<ResourceKind, number> = { vnet: 0, subnet: 1, vm: 2, nsg: 2 };
+const RANK: Record<ResourceKind, number> = {
+  vnet: 0, subnet: 1, vm: 2, nsg: 2, routeTable: 2, peering: 2,
+};
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
@@ -40,7 +47,9 @@ interface NodeData extends Record<string, unknown> {
 /** Official Azure service icon (unmodified V25 SVG) with the product name
  *  rendered beside it by the caller; generic glyph when the pack has no
  *  icon for the service/kind. Decorative: the name text carries meaning. */
-const KIND_GLYPH: Record<string, string> = { subnet: '▦', nsg: '⛨' };
+const KIND_GLYPH: Record<string, string> = {
+  subnet: '▦', nsg: '⛨', routeTable: '➤', peering: '⇄',
+};
 function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
     ? <img className="service-icon" src={url} alt="" aria-hidden="true" width={22} height={22} />
@@ -51,7 +60,8 @@ function ResourceNode({ data }: { data: NodeData }) {
   return (
     <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
-      {data.kind === 'nsg' && <Handle type="target" id="associated-subnet" position={Position.Top} />}
+      {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
+      {data.kind === 'peering' && <Handle type="target" id="peering-in" position={Position.Left} />}
       <span className="node-head">
         <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
@@ -59,6 +69,7 @@ function ResourceNode({ data }: { data: NodeData }) {
       <span className="product-name">{data.productName}</span>
       <span>{data.sub}</span>
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
+      {data.kind === 'peering' && <Handle type="source" id="peering-out" position={Position.Right} />}
     </div>
   );
 }
@@ -68,7 +79,16 @@ function GroupNode({ data }: { data: NodeData }) {
       <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
-        <Handle type="source" id="associate-nsg" position={Position.Bottom} />
+        <>
+          <Handle type="source" id="associate-nsg" position={Position.Bottom} />
+          <Handle type="source" id="associate-route-table" position={Position.Bottom} />
+        </>
+      )}
+      {data.kind === 'vnet' && (
+        <>
+          <Handle type="source" id="peering-out" position={Position.Right} />
+          <Handle type="target" id="peering-in" position={Position.Left} />
+        </>
       )}
     </div>
   );
@@ -116,10 +136,13 @@ function Workspace() {
   const s = useStore();
   const stale = useStore(selectStale);
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [draftOffer, setDraftOffer] = useState<Draft | null>(null);
+  const draftResolved = useRef(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [showDiagramOnly, setShowDiagramOnly] = useState(false);
-  const [undo, setUndo] = useState<LabResource[] | null>(null);
   const [src, setSrc] = useState('nic-a');
   const [dst, setDst] = useState('nic-b');
   const [diag, setDiag] = useState<DiagnosticKind>('ping');
@@ -149,6 +172,47 @@ function Workspace() {
   useEffect(() => {
     if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
   }, [docKey]);
+  // M1 P0-1 draft autosave: offer restore once on load (never silent),
+  // then autosave unsaved edits locally; clear on save / back-to-initial.
+  const initialDocKey = useRef(docKey);
+  const isDirty = !isSaved && docKey !== initialDocKey.current;
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('share')) {
+      draftResolved.current = true; return;
+    }
+    const draft = readDraft();
+    if (draft) setDraftOffer(draft); else draftResolved.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!draftResolved.current) return;
+    if (isSaved || docKey === initialDocKey.current) { clearDraft(); return; }
+    const t = setTimeout(() => writeDraft({
+      savedAt: Date.now(), projectId: s.projectId, name: s.projectName,
+      resources: s.resources, meta: s.meta,
+    }), 500);
+    return () => clearTimeout(t);
+  }, [docKey, isSaved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+  function resolveDraft(restore: boolean) {
+    const draft = draftOffer;
+    setDraftOffer(null);
+    draftResolved.current = true;
+    if (!draft) return;
+    if (restore) {
+      s.replaceAll(draft.resources, draft.name, draft.meta);
+      s.setProjectId(draft.projectId);
+      setSavedKey(null);
+      s.setNotice(`Restored unsaved draft “${draft.name}” from ${new Date(draft.savedAt).toLocaleString()}`);
+    } else {
+      clearDraft();
+    }
+  }
   const flowRef = useRef<ReactFlowInstance<Node<NodeData>, Edge> | null>(null);
   useEffect(() => {
     if (!welcome) flowRef.current?.fitView({ padding: 0.12 });
@@ -156,8 +220,18 @@ function Workspace() {
   const fileRef = useRef<HTMLInputElement>(null);
   const connectedRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { fetchCatalog().then(setCatalog).catch(() => setCatalog([])); }, []);
-  useEffect(() => { fetchAccount().then(setAccount).catch(() => setAccount(null)); }, []);
+  function loadCatalog() {
+    fetchCatalog()
+      .then((c) => { setCatalog(c); setCatalogError(null); })
+      .catch((e) => setCatalogError(e instanceof Error ? e.message : String(e)));
+  }
+  function loadAccount() {
+    fetchAccount()
+      .then((a) => { setAccount(a); setAccountError(null); })
+      .catch((e) => setAccountError(e instanceof Error ? e.message : String(e)));
+  }
+  useEffect(loadCatalog, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadAccount, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const token = new URLSearchParams(window.location.search).get('share');
     if (!token) return;
@@ -181,6 +255,19 @@ function Workspace() {
     return () => clearTimeout(t);
   }, [s.playing, s.playhead, s.result, s.speed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) { e.preventDefault(); s.undo(); }
+      else if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); s.redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const vms = s.resources.filter((r) => r.kind === 'vm');
   useEffect(() => {
     if (vms.length && !vms.some((v) => v.id === src)) setSrc(vms[0].id);
@@ -197,7 +284,7 @@ function Workspace() {
         .sort((a, b) => RANK[a.kind] - RANK[b.kind])
         .map((r) => ({
           id: r.id,
-          type: r.kind === 'vm' || r.kind === 'nsg' ? 'resource' : 'group',
+          type: r.kind === 'vnet' || r.kind === 'subnet' ? 'group' : 'resource',
           position: { x: r.x, y: r.y },
           ...(r.parentId ? { parentId: r.parentId, extent: 'parent' as const } : {}),
           style:
@@ -209,39 +296,31 @@ function Workspace() {
             sub:
               r.kind === 'nsg'
                 ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
-                : r.kind === 'subnet' && r.nsgId
-                  ? `${r.prefix ?? ''} · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}`
-                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                : r.kind === 'routeTable'
+                  ? `${r.routes?.length ?? 0} user-defined route(s)`
+                  : r.kind === 'peering'
+                    ? `${s.resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${s.resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
+                    : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
+                      ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${s.resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
+                      : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
             kind: r.kind,
             productName: kindIcon(r.kind).productName,
             iconUrl: kindIcon(r.kind).url,
             active: activeIds.has(r.id),
           },
-          selected: s.selectedId === r.id,
+          selected: s.selectedIds.includes(r.id),
         })),
     );
     // activeIds derives from playhead/result; listed explicitly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.resources, s.selectedId, s.playhead, s.result]);
+  }, [s.resources, s.selectedIds, s.playhead, s.result]);
 
-  const edges: Edge[] = useMemo(() => {
-    const out: Edge[] = s.resources
-      .filter((r) => r.kind === 'subnet' && r.nsgId)
-      .map((r) => ({
-        id: `assoc-${r.id}-${r.nsgId}`, source: r.id, target: r.nsgId as string,
-        sourceHandle: 'associate-nsg', targetHandle: 'associated-subnet',
-        label: 'NSG association', style: { strokeDasharray: '5 4' },
-      }));
-    if (s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst) && src !== dst) {
-      out.push({
-        id: 'traffic', source: src, target: dst,
-        sourceHandle: 'traffic-out', targetHandle: 'traffic-in',
-        animated: true, label: current ? current.kind : 'test path',
-        style: { stroke: '#e8710a', strokeWidth: 2 },
-      });
-    }
-    return out;
-  }, [s.resources, vms, src, dst, current, s.result]);
+  const edges: Edge[] = useMemo(
+    () => buildEdges(s.resources,
+      s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst)
+        ? { src, dst, outcome: s.result.outcome, label: s.result.outcome === 'delivered' ? (current ? current.kind : 'test path') : `⛔ ${s.result.outcome}` } : null),
+    [s.resources, vms, src, dst, current, s.result],
+  );
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
   const categories = useMemo(
@@ -260,7 +339,8 @@ function Workspace() {
     const a = s.resources.find((r) => r.id === c.source);
     const b = s.resources.find((r) => r.id === c.target);
     if (!a || !b || a.id === b.id) return false;
-    return (a.kind === 'subnet' && b.kind === 'nsg') || (a.kind === 'vm' && b.kind === 'vm');
+    return (a.kind === 'subnet' && (b.kind === 'nsg' || b.kind === 'routeTable'))
+      || (a.kind === 'vm' && b.kind === 'vm');
   }
   function onConnect(c: Connection) {
     const a = s.resources.find((r) => r.id === c.source);
@@ -268,6 +348,10 @@ function Workspace() {
     if (!a || !b) return;
     if (a.kind === 'subnet' && b.kind === 'nsg') {
       s.update(a.id, { nsgId: b.id });
+      s.update(b.id, { parentId: a.id });
+      s.setNotice(`${b.name} associated to subnet ${a.name}`);
+    } else if (a.kind === 'subnet' && b.kind === 'routeTable') {
+      s.update(a.id, { routeTableId: b.id });
       s.update(b.id, { parentId: a.id });
       s.setNotice(`${b.name} associated to subnet ${a.name}`);
     } else if (a.kind === 'vm' && b.kind === 'vm') {
@@ -400,6 +484,11 @@ function Workspace() {
     s.setNotice('Exported Bicep (design topology; TODO comments where the design is silent)');
   }
 
+  function onExportTerraform() {
+    const name = s.projectName || 'azure-playground';
+    download(terraformFilename(name), designToTerraform(name, s.resources), 'text/plain');
+    s.setNotice('Exported Terraform (design topology; TODO comments where the design is silent)');
+  }
   async function onExportPng() {
     s.setError(null);
     const name = s.projectName.trim() || 'Basic VNet lab';
@@ -559,6 +648,10 @@ function Workspace() {
           ))}
         </nav>
         <span className="header-actions">
+          <button onClick={() => s.undo()} disabled={!s.past.length}
+            title={s.past.length ? 'Undo last change (Ctrl+Z)' : 'Nothing to undo yet'}>↩ Undo</button>
+          <button onClick={() => s.redo()} disabled={!s.future.length}
+            title={s.future.length ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo'}>↪ Redo</button>
           <button onClick={() => void onShare()} disabled={s.projectId == null}
             title={s.projectId == null ? 'Save the project to share it' : 'Create a revocable read-only share link'}>
             Share
@@ -599,6 +692,7 @@ function Workspace() {
               <button onClick={onExport}>Export JSON</button>
               <button onClick={onExportMarkdown}>Export Markdown</button>
               <button onClick={onExportBicep}>Export Bicep</button>
+              <button onClick={onExportTerraform}>Export Terraform</button>
               <button onClick={() => void onExportPng()}>Export PNG</button>
             </div>
           </details>
@@ -613,6 +707,19 @@ function Workspace() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImportAzureSnapshot(f); e.target.value = ''; }} />
       </header>
 
+      {draftOffer && (
+        <section className="projects" aria-label="Unsaved draft">
+          <strong>Unsaved draft found</strong>
+          <span className="muted">
+            “{draftOffer.name}” ({draftOffer.resources.length} resources), autosaved{' '}
+            {new Date(draftOffer.savedAt).toLocaleString()} in this browser.
+            Restore it, or discard it and keep the current canvas.
+          </span>
+          <button className="primary-inline" onClick={() => resolveDraft(true)}>Restore draft</button>
+          <button onClick={() => resolveDraft(false)}>Discard draft</button>
+        </section>
+      )}
+
       {(accountOpen || sharedToken) && (
         <section className="projects" aria-label="Account and sharing">
           {sharedToken && (
@@ -622,7 +729,13 @@ function Workspace() {
               <button onClick={() => void onCopyShared()}>Copy to my workspace</button>
             </>
           )}
-          {accountOpen && (account?.authenticated ? (
+          {accountOpen && accountError && (
+            <>
+              <span className="err" role="alert">Account status failed to load — {accountError}</span>
+              <button onClick={loadAccount}>Retry account</button>
+            </>
+          )}
+          {accountOpen && !accountError && (account?.authenticated ? (
             <>
               <strong>Account @{account.handle}</strong>
               <span className="muted">Projects in this workspace follow your account across devices.</span>
@@ -725,7 +838,18 @@ function Workspace() {
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
-                <p className="muted">Add to the canvas (click or drag):</p>
+                <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources.</p>
+                {catalogError && (
+                  <p className="err" role="alert">
+                    Service catalog failed to load — {catalogError}. The canvas
+                    resources above still work.{' '}
+                    <button onClick={loadCatalog}>Retry catalog</button>
+                  </p>
+                )}
+                <ul className="edge-legend" aria-label="Line legend">
+                  {EDGE_LEGEND.map((l) => <li key={l.relationship}>{l.label}</li>)}
+                  <li>Boxes inside boxes = containment (subnet in a VNet, VM in a subnet)</li>
+                </ul>
                 <div className="mvp">
                   {MVP.map((m) => (
                     <button key={m.kind} draggable
@@ -782,7 +906,11 @@ function Workspace() {
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
           onInit={(inst) => { flowRef.current = inst; }}
           onNodesChange={onNodesChange}
-          onNodeClick={(_, n) => { s.select(n.id); if (window.innerWidth <= 760) setRightOpen(true); }}
+          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+          onNodeClick={(e, n) => {
+            s.select(n.id, e.shiftKey || e.metaKey || e.ctrlKey);
+            if (window.innerWidth <= 760) setRightOpen(true);
+          }}
           onPaneClick={() => s.select(null)}
           onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
           onConnect={onConnect}
@@ -800,15 +928,25 @@ function Workspace() {
             {rightOpen ? 'Collapse' : 'Expand'}
           </button>
         </h3>
-        {rightOpen && (selected ? (
-          <Inspector key={selected.id} resource={selected} onDelete={(snap) => setUndo(snap)} />
-        ) : <p className="muted">Select a resource on the canvas.</p>)}
+        {rightOpen && (s.selectedIds.length > 1 ? (
+          <div className="inspector">
+            <p><strong>{s.selectedIds.length} resources selected</strong></p>
+            <ul className="lab-nodes">
+              {s.resources.filter((r) => s.selectedIds.includes(r.id)).map((r) => (
+                <li key={r.id}>{kindIcon(r.kind).productName} · {r.name}</li>
+              ))}
+            </ul>
+            <button className="danger" onClick={() => {
+              if (window.confirm(`Delete ${s.selectedIds.length} selected resources (and anything inside them)? You can undo right after.`)) {
+                s.removeMany([...s.selectedIds]);
+              }
+            }}>Delete selected ({s.selectedIds.length})</button>
+            <button onClick={() => s.select(null)}>Clear selection</button>
+          </div>
+        ) : selected ? (
+          <Inspector key={selected.id} resource={selected} />
+        ) : <p className="muted">Select a resource on the canvas. Shift-click selects several.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
-        {undo && (
-          <p role="status">
-            Deleted. <button onClick={() => { s.restore(undo); setUndo(null); }}>Undo</button>
-          </p>
-        )}
         {s.error && <p className="err" role="alert">{s.error}</p>}
       </aside>
 
@@ -941,11 +1079,12 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
   return <p className={bad ? 'err' : 'muted'} role={bad ? 'alert' : undefined}>{msg}</p>;
 }
 
-function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?: (snap: LabResource[]) => void }) {
+function Inspector({ resource: r }: { resource: LabResource }) {
   const s = useStore();
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
+  const routeTables = s.resources.filter((x) => x.kind === 'routeTable');
   const ruleField = (index: number, label: string, key: keyof NsgRule, type = 'text') => (
     <label key={key}>{label}
       <input type={type} aria-label={`Rule ${index + 1} ${label}`}
@@ -991,6 +1130,16 @@ function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?
               <option value="">(none)</option>
               {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
+          <label>Associated route table
+            <select value={r.routeTableId ?? ''} aria-label="Associated route table"
+              onChange={(e) => {
+                const routeTableId = e.target.value || undefined;
+                s.update(r.id, { routeTableId });
+                if (routeTableId) s.update(routeTableId, { parentId: r.id });
+              }}>
+              <option value="">(none — Azure system routes only)</option>
+              {routeTables.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select></label>
         </>
       )}
       {r.kind === 'vm' && (
@@ -1003,6 +1152,46 @@ function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
               {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
             </select></label>
+          <label>Private IP allocation
+            <select value={r.privateIpAllocation ?? 'Static'} aria-label="Private IP allocation"
+              onChange={(e) => s.update(r.id, { privateIpAllocation: e.target.value })}>
+              <option value="Static">Static</option><option value="Dynamic">Dynamic</option>
+            </select></label>
+          <label>NIC NSG (in addition to subnet NSG)
+            <select value={r.nsgId ?? ''} aria-label="NIC NSG"
+              onChange={(e) => s.update(r.id, { nsgId: e.target.value || undefined })}>
+              <option value="">(none)</option>
+              {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select></label>
+          <label>Operating system
+            <select value={r.os ?? 'Linux'} aria-label="Operating system"
+              onChange={(e) => s.update(r.id, { os: e.target.value })}>
+              <option value="Linux">Linux</option><option value="Windows">Windows</option>
+            </select></label>
+          <label>VM size
+            <select value={r.size ?? 'Standard_D2s_v5'} aria-label="VM size"
+              onChange={(e) => s.update(r.id, { size: e.target.value })}>
+              {['Standard_B2s', 'Standard_D2s_v5', 'Standard_D4s_v5', 'Standard_E4s_v5']
+                .map((v) => <option key={v} value={v}>{v}</option>)}
+            </select></label>
+          <label>Power state
+            <select value={r.powerState ?? 'running'} aria-label="Power state"
+              onChange={(e) => s.update(r.id, { powerState: e.target.value })}>
+              <option value="running">Running</option><option value="stopped">Stopped</option>
+            </select></label>
+          <label>OS disk type
+            <select value={r.osDiskType ?? 'Premium SSD'} aria-label="OS disk type"
+              onChange={(e) => s.update(r.id, { osDiskType: e.target.value })}>
+              {['Premium SSD', 'Standard SSD', 'Standard HDD']
+                .map((v) => <option key={v} value={v}>{v}</option>)}
+            </select></label>
+          <label>OS disk size (GB)
+            <input type="number" min={1} max={32767} aria-label="OS disk size GB"
+              value={r.osDiskSizeGb ?? 30}
+              onChange={(e) => s.update(r.id, { osDiskSizeGb: Number(e.target.value) })} />
+          </label>
+          <p className="muted">Region follows the project Region A selector.
+            Stopped VMs fail connectivity tests, like Azure.</p>
         </>
       )}
       {r.kind === 'nsg' && (
@@ -1044,9 +1233,89 @@ function Inspector({ resource: r, onDelete }: { resource: LabResource; onDelete?
           <p className="muted">Custom rules run first (lower priority number wins).</p>
         </div>
       )}
+      {r.kind === 'routeTable' && (
+        <div className="rules">
+          <h4>User-defined routes</h4>
+          <p className="muted">Longest prefix wins; a route here overrides the
+            Azure system route for the same prefix. Next hop None drops traffic.</p>
+          {(r.routes ?? []).map((route, i) => (
+            <fieldset key={i} className="rule">
+              <legend>{route.name} · {route.prefix} → {route.next_hop_type}</legend>
+              <label>Name<input value={route.name} aria-label={`Route ${i + 1} Name`}
+                onChange={(e) => s.updateRoute(r.id, i, { name: e.target.value })} /></label>
+              <label>Address prefix<input value={route.prefix} aria-label={`Route ${i + 1} Prefix`}
+                onChange={(e) => s.updateRoute(r.id, i, { prefix: e.target.value })} /></label>
+              <label>Next hop type
+                <select value={route.next_hop_type} aria-label={`Route ${i + 1} Next hop type`}
+                  onChange={(e) => s.updateRoute(r.id, i, { next_hop_type: e.target.value })}>
+                  {['VirtualNetwork', 'VirtualAppliance', 'VirtualNetworkGateway', 'Internet', 'None']
+                    .map((v) => <option key={v} value={v}>{v}</option>)}
+                </select></label>
+              {route.next_hop_type === 'VirtualAppliance' && (
+                <label>Next hop IP (appliance)
+                  <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
+                    onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
+                </label>
+              )}
+              <button onClick={() => s.removeRoute(r.id, i)}>Delete route {route.name}</button>
+            </fieldset>
+          ))}
+          <button onClick={() => s.addRoute(r.id)}>Add route</button>
+          <label>
+            <input type="checkbox" aria-label="Propagate gateway routes"
+              checked={r.propagateGatewayRoutes !== false}
+              onChange={(e) => s.update(r.id, { propagateGatewayRoutes: e.target.checked })} />
+            {' '}Propagate gateway routes (learn VPN gateway routes)
+          </label>
+        </div>
+      )}
+      {r.kind === 'peering' && (
+        <div className="rules">
+          <h4>Peering settings</h4>
+          <p className="muted">Peering is not transitive: spoke A cannot reach
+            spoke B through the hub unless routes + forwarding allow it.</p>
+          <label>Local VNet
+            <select value={r.localVnetId ?? ''} aria-label="Local VNet"
+              onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
+              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>
+          <label>Remote VNet
+            <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
+              onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
+              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>
+          {r.localVnetId && r.localVnetId === r.remoteVnetId && (
+            <p className="err" role="alert">Local and remote VNet are the same —
+              add a second VNet and pick it as remote.</p>
+          )}
+          <label>
+            <input type="checkbox" aria-label="Allow virtual network access"
+              checked={r.allowVirtualNetworkAccess !== false}
+              onChange={(e) => s.update(r.id, { allowVirtualNetworkAccess: e.target.checked })} />
+            {' '}Allow virtual network access (both directions)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Allow forwarded traffic"
+              checked={!!r.allowForwardedTraffic}
+              onChange={(e) => s.update(r.id, { allowForwardedTraffic: e.target.checked })} />
+            {' '}Allow forwarded traffic (traffic from outside the peer VNet)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Allow gateway transit"
+              checked={!!r.allowGatewayTransit}
+              onChange={(e) => s.update(r.id, { allowGatewayTransit: e.target.checked })} />
+            {' '}Allow gateway transit (local VNet shares its gateway)
+          </label>
+          <label>
+            <input type="checkbox" aria-label="Use remote gateways"
+              checked={!!r.useRemoteGateways}
+              onChange={(e) => s.update(r.id, { useRemoteGateways: e.target.checked })} />
+            {' '}Use remote gateways (remote VNet uses the local gateway)
+          </label>
+        </div>
+      )}
       <button className="danger" onClick={() => {
         if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;
-        onDelete?.(s.resources.map((x) => ({ ...x, rules: x.rules?.map((y) => ({ ...y })) })));
         s.remove(r.id);
       }}>Delete {r.name}</button>
     </div>

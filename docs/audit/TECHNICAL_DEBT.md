@@ -72,3 +72,30 @@ two-day prototype that now needs to become a simulator.
 New simulation behaviour ships with: schema entry, docs citation + checked
 date, unit tests, and capability-status update in the same change. A feature
 that cannot meet that bar stays `VISUAL`/`CONFIGURABLE` and says so in the UI.
+
+
+## Reconciliation (Phase 2 Foundation, 24 Dec 2026)
+
+Verified against repo HEAD after R1 + Phase 2 slices; original items above
+kept for history, status now:
+
+1. Edges semantics — CLOSED for topology: typed connections + v4 typed
+   relationships (containment/association/connectivity/dependency/visual);
+   visual never affects simulation.
+2. Docs/deployment drift — PARTIAL: README/R1 checklist current; VM compose
+   live definition still UNVERIFIED in repo; MCP exposure allowlist explicit.
+3. Schema version — CLOSED: v1/v2 legacy, v3 topology, v4 governance +
+   relationships opt-in, lossless v3->v4 upgrade tested, unknown = 422.
+4. Frontend monolith — CLOSED: React/TypeScript workspace, classic removed.
+5. Lockfile/non-root/healthcheck — CLOSED (requirements.lock, Dockerfile);
+   base-image digest pin still OPEN.
+6. Rate limiting — CLOSED: app rate limit + caps + body cap at edge.
+7. SQLite ceiling — OPEN by decision (ADR-005/TDR-03): revisit only on
+   measured write contention or approved collaboration.
+8. MCP allowlist — CLOSED: explicit hostname allowlist, read/simulate only.
+9. Catalog duplication — PARTIAL: registry v2 single-source fields landed
+   Phase 2; frontend copy/pricing generation from registry still OPEN.
+10. Test evidence — CLOSED locally (pytest/Vitest/Playwright/axe gates);
+    GitHub Actions workflows permission still OPEN (owner Alex).
+16. main.py split — OPEN: governance extracted to app/governance.py Phase 2;
+    full api/ route split is next slice (Phase 3), behaviour-preserving.

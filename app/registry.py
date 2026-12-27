@@ -1,4 +1,4 @@
-"""Resource type registry (Phase 0, M0.4).
+"""Resource type registry v2 (Phase 2 Foundation, 24 Dec 2026; v1 Phase 0).
 
 One entry per resource *type*: capabilities, config schema reference, ports,
 containment, docs provenance. Existing catalog services are migrated at
@@ -35,12 +35,14 @@ _MVP = {
                             [{"id": "nic", "kind": "connectivity",
                               "accepts": ["azure.networkInterface"]}],
                             [], ["os", "size", "power_state", "nic_id",
+                                 "os_disk_type", "os_disk_size_gb",
                                  "listening_ports"]),
     "azure.networkInterface": ("Network Interface", "Networking",
                                ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [{"id": "associate-nsg", "kind": "association",
                                  "accepts": ["azure.networkSecurityGroup"]}],
                                [], ["private_ip", "private_ip_v6", "nsg_id",
+                                    "private_ip_allocation",
                                     "public_ip_id", "asg_ids"]),
     "azure.publicIpAddress": ("Public IP Address", "Networking",
                               ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
@@ -119,6 +121,35 @@ _MVP = {
 _SIMCORE_SCOPE = "docs/architecture/NETWORK_BEHAVIOR.md"
 
 
+# ARM type only where verified in-repo (Phase 1 remap example); rest stay
+# null/MISSING until docs-validated per type — never guessed.
+_ARM_TYPES = {"azure.networkSecurityGroup":
+              "Microsoft.Network/networkSecurityGroups"}
+_PARENT_SCOPE = {"azure.subnet": "resource", "azure.networkInterface": "resource",
+                 "core.internet": "tenant", "hybrid.host": "resource",
+                 "hybrid.router": "resource", "hybrid.onPremisesNetwork": "tenant"}
+
+
+def _v2_fields(type_id, caps, ports, contains, purpose=None):
+    arm = _ARM_TYPES.get(type_id)
+    return {
+        "arm_type": arm,
+        "parent_scope": _PARENT_SCOPE.get(type_id, "resourceGroup"),
+        "relationships": [{"kind": port["kind"], "port": port["id"],
+                           "accepts": port["accepts"]} for port in ports],
+        "containment": {"can_contain": contains,
+                        "contained_by": (["azure.virtualNetwork"]
+                                         if type_id == "azure.subnet" else [])},
+        "validation_rules": [],
+        "simulation": {"module": "app.simcore" if "SIMULATABLE" in caps else None,
+                       "scope_doc": _SIMCORE_SCOPE if "SIMULATABLE" in caps else None},
+        "pricing": {"meter": None, "status": "MISSING"},
+        "deployment": {"bicep_type": arm,
+                       "status": "export-only" if arm else "MISSING"},
+        "copy": {"purpose": purpose, "analogy": None},
+    }
+
+
 def build_registry(catalog, config_schemas):
     """Registry payload from the existing catalog + MVP network types."""
     types = []
@@ -134,8 +165,11 @@ def build_registry(catalog, config_schemas):
             "behaviour": ("architecture-lab" if playable else "MISSING"),
             "config_schema_keys": [f["key"] for f in config_schemas.get(svc["id"], [])],
             "ports": [],
-            "containment": {"can_contain": []},
+            "config_schema": config_schemas.get(svc["id"], []),
             "docs": [{"url": svc.get("source_url"), "checked_at": svc.get("checked_at")}],
+            **_v2_fields(f"azure.catalog.{svc['id']}",
+                         ["VISUAL", "CONFIGURABLE"] if playable else ["VISUAL"],
+                         [], [], purpose=svc.get("purpose")),
         })
     for type_id, (display, category, caps, ports, contains, keys) in _MVP.items():
         types.append({
@@ -150,11 +184,12 @@ def build_registry(catalog, config_schemas):
                           if "SIMULATABLE" in caps
                           else "MISSING"),
             "config_schema_keys": keys,
+            "config_schema": [{"key": k} for k in keys],
             "ports": ports,
-            "containment": {"can_contain": contains},
+            **_v2_fields(type_id, caps, ports, contains),
             "docs": [{"url": None, "checked_at": "2026-12-23",
                       "scope": _SIMCORE_SCOPE}],
         })
-    return {"registry_version": 1, "checked_at": "2026-12-23",
+    return {"registry_version": 2, "checked_at": "2026-12-24",
             "capability_vocabulary": list(CAPABILITIES),
             "count": len(types), "types": types}

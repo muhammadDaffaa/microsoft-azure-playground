@@ -32,6 +32,8 @@ const KIND_LABEL: Record<ResourceKind, string> = {
   subnet: 'Subnet',
   vm: 'Virtual Machine (NIC)',
   nsg: 'Network Security Group',
+  routeTable: 'Route Table',
+  peering: 'Virtual Network Peering',
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -87,8 +89,13 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
   switch (r.kind) {
     case 'vnet':
       return `address space ${orMissing(r.addressSpace)}`;
-    case 'subnet':
-      return `prefix ${orMissing(r.prefix)}; ${nsgText}`;
+    case 'subnet': {
+      const rt = r.routeTableId ? byId.get(r.routeTableId) : undefined;
+      const rtText = r.routeTableId
+        ? `route table ${cell(rt?.name ?? r.routeTableId)} (${code(r.routeTableId)})`
+        : 'no route table associated';
+      return `prefix ${orMissing(r.prefix)}; ${nsgText}; ${rtText}`;
+    }
     case 'vm':
       return `private IP ${orMissing(r.privateIp)}; ${nsgText}`;
     case 'nsg': {
@@ -100,6 +107,25 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
         `${cell(rule.source_port)} → ${cell(rule.destination)}:` +
         `${cell(rule.destination_port)})`).join('; ');
       return `${rules.length} custom rule(s): ${listed}`;
+    }
+    case 'routeTable': {
+      const routes = r.routes ?? [];
+      const listed = routes.map((route) =>
+        `${cell(route.name)} (${cell(route.prefix)} → ${cell(route.next_hop_type)}` +
+        `${route.next_hop_ip ? ` ${cell(route.next_hop_ip)}` : ''})`).join('; ');
+      return `${routes.length} user-defined route(s)` +
+        `${listed ? `: ${listed}` : ''}; propagate gateway routes ` +
+        `${r.propagateGatewayRoutes === false ? 'off' : 'on'}`;
+    }
+    case 'peering': {
+      const local = r.localVnetId ? byId.get(r.localVnetId) : undefined;
+      const remote = r.remoteVnetId ? byId.get(r.remoteVnetId) : undefined;
+      return `${cell(local?.name ?? r.localVnetId ?? 'MISSING')} ⇄ ` +
+        `${cell(remote?.name ?? r.remoteVnetId ?? 'MISSING')}; ` +
+        `access ${r.allowVirtualNetworkAccess === false ? 'off' : 'on'}, ` +
+        `forwarded ${r.allowForwardedTraffic ? 'on' : 'off'}, ` +
+        `gateway transit ${r.allowGatewayTransit ? 'on' : 'off'}, ` +
+        `use remote gateways ${r.useRemoteGateways ? 'on' : 'off'}`;
     }
   }
 }

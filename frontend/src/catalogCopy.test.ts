@@ -6,7 +6,8 @@ describe('catalog plain-language copy (UX-07)', () => {
     expect(Object.keys(ANALOGIES)).toHaveLength(47);
     for (const v of Object.values(ANALOGIES)) expect(v.length).toBeGreaterThan(10);
   });
-  it('covers the 4 canvas kinds', () => {
-    expect(Object.keys(MVP_ANALOGIES).sort()).toEqual(['nsg', 'subnet', 'vm', 'vnet']);
+  it('covers the 6 canvas kinds', () => {
+    expect(Object.keys(MVP_ANALOGIES).sort())
+      .toEqual(['nsg', 'peering', 'routeTable', 'subnet', 'vm', 'vnet']);
   });
 });

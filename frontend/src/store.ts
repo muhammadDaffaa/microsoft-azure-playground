@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LabResource, NsgRule, ResourceKind, SimResult } from './types';
+import type { LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
 import {
   defaultDenyRule, defaultLab, isResultStale, nextId, topologyFingerprint,
 } from './topology';
@@ -19,9 +19,27 @@ export interface HeldCost {
 
 export type Mode = 'Learn' | 'Build' | 'Test';
 
+export interface DocSnapshot {
+  resources: LabResource[];
+  meta: ProjectMeta;
+  projectName: string;
+}
+const HISTORY_CAP = 50;
+let lastHistoryKey = '';
+let lastHistoryAt = 0;
+function cloneResources(rs: LabResource[]): LabResource[] {
+  return rs.map((r) => ({
+    ...r, rules: r.rules?.map((x) => ({ ...x })),
+    routes: r.routes?.map((x) => ({ ...x })),
+  }));
+}
+
 interface State {
   resources: LabResource[];
   selectedId: string | null;
+  selectedIds: string[];
+  past: DocSnapshot[];
+  future: DocSnapshot[];
   mode: Mode;
   projectName: string;
   /** Saved project currently open; Save updates it instead of duplicating. */
@@ -43,7 +61,11 @@ interface State {
   setMode: (m: Mode) => void;
   setProjectName: (n: string) => void;
   setProjectId: (id: number | null) => void;
-  select: (id: string | null) => void;
+  select: (id: string | null, additive?: boolean) => void;
+  selectMany: (ids: string[]) => void;
+  removeMany: (ids: string[]) => void;
+  undo: () => void;
+  redo: () => void;
   update: (id: string, patch: Partial<LabResource>) => void;
   move: (id: string, x: number, y: number) => void;
   add: (kind: ResourceKind) => void;
@@ -59,6 +81,9 @@ interface State {
   addRule: (nsgId: string) => void;
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
+  addRoute: (routeTableId: string) => void;
+  updateRoute: (routeTableId: string, index: number, patch: Partial<RouteEntry>) => void;
+  removeRoute: (routeTableId: string, index: number) => void;
   setResult: (r: SimResult | null, fingerprint?: string | null) => void;
   setCost: (c: HeldCost | null) => void;
   setLatestLab: (l: LatestLabResult | null) => void;
@@ -71,9 +96,34 @@ interface State {
   setNotice: (n: string | null) => void;
 }
 
-export const useStore = create<State>((set, get) => ({
+export const useStore = create<State>((set, get) => {
+  const snapshot = (): DocSnapshot => ({
+    resources: cloneResources(get().resources),
+    meta: cloneMeta(get().meta),
+    projectName: get().projectName,
+  });
+  /** Record pre-mutation state. Same-key edits within 1s (typing) coalesce
+   *  into one undo step. Any new edit clears the redo stack. */
+  const pushHistory = (key: string) => {
+    const now = Date.now();
+    if (key === lastHistoryKey && now - lastHistoryAt < 1000) { lastHistoryAt = now; return; }
+    lastHistoryKey = key; lastHistoryAt = now;
+    set({ past: [...get().past.slice(-(HISTORY_CAP - 1)), snapshot()], future: [] });
+  };
+  const applySnapshot = (snap: DocSnapshot) => {
+    const ids = get().selectedIds.filter((id) => snap.resources.some((r) => r.id === id));
+    set({
+      resources: cloneResources(snap.resources), meta: cloneMeta(snap.meta),
+      projectName: snap.projectName,
+      selectedIds: ids, selectedId: ids[ids.length - 1] ?? null,
+    });
+  };
+  return {
   resources: defaultLab,
   selectedId: 'nic-a',
+  selectedIds: ['nic-a'],
+  past: [],
+  future: [],
   mode: 'Build',
   projectName: 'Basic VNet lab',
   projectId: null,
@@ -90,11 +140,40 @@ export const useStore = create<State>((set, get) => ({
   setMode: (mode) => set({ mode }),
   setProjectName: (projectName) => set({ projectName }),
   setProjectId: (projectId) => set({ projectId }),
-  select: (selectedId) => set({ selectedId }),
-  update: (id, patch) =>
-    set({ resources: get().resources.map((r) => (r.id === id ? { ...r, ...patch } : r)) }),
+  select: (id, additive = false) => {
+    if (!additive) { set({ selectedId: id, selectedIds: id ? [id] : [] }); return; }
+    if (!id) return;
+    const cur = get().selectedIds;
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    set({ selectedIds: next, selectedId: next[next.length - 1] ?? null });
+  },
+  selectMany: (ids) => {
+    const valid = ids.filter((id) => get().resources.some((r) => r.id === id));
+    set({ selectedIds: valid, selectedId: valid[valid.length - 1] ?? null });
+  },
+  undo: () => {
+    const { past } = get();
+    if (!past.length) return;
+    const prev = past[past.length - 1];
+    lastHistoryKey = '';
+    set({ past: past.slice(0, -1), future: [snapshot(), ...get().future].slice(0, HISTORY_CAP) });
+    applySnapshot(prev);
+  },
+  redo: () => {
+    const { future } = get();
+    if (!future.length) return;
+    const next = future[0];
+    lastHistoryKey = '';
+    set({ future: future.slice(1), past: [...get().past, snapshot()].slice(-HISTORY_CAP) });
+    applySnapshot(next);
+  },
+  update: (id, patch) => {
+    pushHistory(`update:${id}:${Object.keys(patch).sort().join(',')}`);
+    set({ resources: get().resources.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  },
   move: (id, x, y) => get().update(id, { x, y }),
   add: (kind) => {
+    pushHistory(`add:${kind}:${Date.now()}`);
     const resources = get().resources;
     const id = nextId(kind, resources);
     const count = resources.filter((r) => r.kind === kind).length;
@@ -108,6 +187,21 @@ export const useStore = create<State>((set, get) => ({
     } else if (kind === 'vm') {
       parent = resources.find((r) => r.kind === 'subnet')?.id;
       extra = { privateIp: `10.0.1.${count + 4}`, x: 40, y: 60 + (count % 3) * 60 };
+    } else if (kind === 'routeTable') {
+      // Route table: nest in, and associate to, first subnet without one.
+      const subnet =
+        resources.find((r) => r.kind === 'subnet' && !r.routeTableId) ??
+        resources.find((r) => r.kind === 'subnet');
+      parent = subnet?.id;
+      extra = { routes: [], x: 150, y: 140 };
+      if (subnet && !subnet.routeTableId) set({ resources: get().resources.map((r) => r.id === subnet.id ? { ...r, routeTableId: id } : r) });
+    } else if (kind === 'peering') {
+      // Peering needs two different VNets; default first -> second.
+      const vnets = resources.filter((r) => r.kind === 'vnet');
+      extra = {
+        localVnetId: vnets[0]?.id, remoteVnetId: vnets[1]?.id ?? vnets[0]?.id,
+        x: 700, y: 40 + count * 120,
+      };
     } else {
       // NSG: nest in, and associate to, the first subnet without one.
       const subnet =
@@ -115,14 +209,17 @@ export const useStore = create<State>((set, get) => ({
         resources.find((r) => r.kind === 'subnet');
       parent = subnet?.id;
       extra = { rules: [], x: 150, y: 140 };
-      if (subnet && !subnet.nsgId) get().update(subnet.id, { nsgId: id });
+      if (subnet && !subnet.nsgId) set({ resources: get().resources.map((r) => r.id === subnet.id ? { ...r, nsgId: id } : r) });
     }
     const base: LabResource = { id, kind, name: id, parentId: parent, x: 60, y: 60, ...extra };
-    set({ resources: [...get().resources, base], selectedId: id });
+    set({ resources: [...get().resources, base], selectedId: id, selectedIds: [id] });
   },
-  remove: (id) => {
-    // Remove the resource, its containment descendants, and dangling NSG refs.
-    const doomed = new Set([id]);
+  remove: (id) => get().removeMany([id]),
+  removeMany: (ids) => {
+    if (!ids.length) return;
+    pushHistory(`remove:${ids.join(',')}:${Date.now()}`);
+    // Remove resources, containment descendants, and dangling NSG refs.
+    const doomed = new Set(ids);
     let grew = true;
     while (grew) {
       grew = false;
@@ -135,32 +232,46 @@ export const useStore = create<State>((set, get) => ({
     set({
       resources: get().resources
         .filter((r) => !doomed.has(r.id))
-        .map((r) => (r.nsgId && doomed.has(r.nsgId) ? { ...r, nsgId: undefined } : r)),
-      selectedId: null,
+        // A peering whose VNet is gone is dangling; remove it too.
+        .filter((r) => !(r.kind === 'peering'
+          && ((r.localVnetId && doomed.has(r.localVnetId))
+            || (r.remoteVnetId && doomed.has(r.remoteVnetId)))))
+        .map((r) => ({
+          ...r,
+          ...(r.nsgId && doomed.has(r.nsgId) ? { nsgId: undefined } : {}),
+          ...(r.routeTableId && doomed.has(r.routeTableId)
+            ? { routeTableId: undefined } : {}),
+        })),
+      selectedId: null, selectedIds: [],
     });
   },
-  restore: (resources) => set({ resources }),
+  restore: (resources) => { pushHistory(`restore:${Date.now()}`); set({ resources }); },
   replaceAll: (resources, name, meta) =>
     set({
       resources,
       ...(name ? { projectName: name } : {}),
       meta: meta ? cloneMeta(meta) : cloneMeta(defaultMeta),
       selectedId: resources.find((r) => r.kind === 'vm')?.id ?? resources[0]?.id ?? null,
+      selectedIds: [resources.find((r) => r.kind === 'vm')?.id ?? resources[0]?.id].filter(Boolean) as string[],
+      past: [], future: [],
       // A different design invalidates held run/estimate/lab evidence.
       result: null, runFingerprint: null, cost: null, latestLab: null,
       playhead: -1, playing: false, error: null, projectId: null,
     }),
   setSetup: (patch) => {
+    pushHistory('setup');
     const meta = cloneMeta(get().meta);
     meta.setup = repairSetup(meta.hierarchy, { ...meta.setup, ...patch });
     set({ meta });
   },
   setRegion: (which, id) => {
+    pushHistory(`region:${which}`);
     const meta = cloneMeta(get().meta);
     meta[which] = id;
     set({ meta });
   },
   renameHierarchy: (list, id, name) => {
+    pushHistory(`rename-hier:${list}:${id}`);
     const meta = cloneMeta(get().meta);
     const row = meta.hierarchy[list].find((r) => r.id === id);
     if (row) row.name = name.slice(0, 90);
@@ -169,6 +280,7 @@ export const useStore = create<State>((set, get) => ({
   addHierarchy: (list, name) => {
     const clean = name.trim().slice(0, 90);
     if (!clean) return;
+    pushHistory(`add-hier:${Date.now()}`);
     const meta = cloneMeta(get().meta);
     const stamp = Date.now().toString(36);
     if (list === 'management_groups') {
@@ -187,12 +299,14 @@ export const useStore = create<State>((set, get) => ({
     set({ meta });
   },
   setRgRegion: (rgId, regionId) => {
+    pushHistory(`rg-region:${rgId}`);
     const meta = cloneMeta(get().meta);
     const rg = meta.hierarchy.resource_groups.find((r) => r.id === rgId);
     if (rg) rg.region_id = regionId;
     set({ meta });
   },
   applyAlzTemplate: () => {
+    pushHistory(`alz:${Date.now()}`);
     const meta = cloneMeta(get().meta);
     meta.hierarchy = withAlzTemplate(meta.hierarchy, meta.regionA);
     meta.setup = repairSetup(meta.hierarchy, meta.setup);
@@ -215,6 +329,29 @@ export const useStore = create<State>((set, get) => ({
     if (!nsg?.rules) return;
     get().update(nsgId, { rules: nsg.rules.filter((_, i) => i !== index) });
   },
+  addRoute: (routeTableId) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt) return;
+    const routes = rt.routes ?? [];
+    get().update(routeTableId, {
+      routes: [...routes, {
+        name: `route-${routes.length + 1}`, prefix: '0.0.0.0/0',
+        next_hop_type: 'None',
+      }],
+    });
+  },
+  updateRoute: (routeTableId, index, patch) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt?.routes) return;
+    get().update(routeTableId, {
+      routes: rt.routes.map((route, i) => (i === index ? { ...route, ...patch } : route)),
+    });
+  },
+  removeRoute: (routeTableId, index) => {
+    const rt = get().resources.find((r) => r.id === routeTableId);
+    if (!rt?.routes) return;
+    get().update(routeTableId, { routes: rt.routes.filter((_, i) => i !== index) });
+  },
   setResult: (result, fingerprint = null) =>
     set({ result, runFingerprint: result ? fingerprint : null, playhead: result ? 0 : -1, playing: !!result }),
   setCost: (cost) => set({ cost }),
@@ -230,7 +367,8 @@ export const useStore = create<State>((set, get) => ({
   resetSim: () => set({ result: null, runFingerprint: null, playhead: -1, playing: false }),
   setError: (error) => set({ error }),
   setNotice: (notice) => set({ notice }),
-}));
+  };
+});
 
 /** Fingerprint a cost estimate is computed from (topology + Region A). */
 export function costFingerprint(resources: LabResource[], regionA: string): string {

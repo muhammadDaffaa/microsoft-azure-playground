@@ -31,10 +31,28 @@ from .topology import (config, gateway_transits, of_type, peering_half,
                        validate_topology, virtual_network_tag_prefixes,
                        vnet_spaces, vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.5.0"
+ENGINE_VERSION = "simcore-0.6.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
-            "invalid-configuration", "destination-unavailable", "timeout")
+            "invalid-configuration", "destination-unavailable", "timeout",
+            "unsupported-scenario")
+SUPPORTED_KINDS = ("ping", "tcp", "udp", "dns", "http")
+SIMULATION_LIMITATIONS = [
+    "Rule-based model of documented Azure behaviour, not a real Azure "
+    "environment; no packets leave the simulator.",
+    "NETWORK_ALLOWED does not guarantee application connectivity "
+    "(see application_outcome).",
+    "Catalog-only resource behaviour is MISSING and never simulated.",
+]
+# Master-prompt decision vocabulary, mapped at the result boundary;
+# engine outcome names above stay unchanged for replay compatibility.
+NETWORK_DECISIONS = {
+    "delivered": "NETWORK_ALLOWED", "denied": "NETWORK_DENIED",
+    "no-route": "NETWORK_DENIED", "dns-failure": "INDETERMINATE",
+    "invalid-configuration": "INDETERMINATE",
+    "destination-unavailable": "NETWORK_ALLOWED", "timeout": "INDETERMINATE",
+    "unsupported-scenario": "UNSUPPORTED_SCENARIO",
+}
 
 
 def snapshot_hash(topology, request):
@@ -255,9 +273,51 @@ class _Run:
         self.events.append(e)
         return e
 
+    def summary(self, outcome):
+        """Master-prompt result fields, derived from the event trace."""
+        routes, rules = [], []
+        for e in self.events:
+            ev = e.get("evaluated") or {}
+            if e["kind"] == "route-selection" and isinstance(ev, dict):
+                routes.append({"subnet_id": e.get("from_resource"),
+                               "route": ev.get("route"),
+                               "decision": e.get("decision")})
+            if e["kind"] == "nsg-evaluation" and isinstance(ev, dict):
+                for entry in ev.get("trace") or []:
+                    rules.append({"direction": ev.get("scope"), **entry})
+        deciding = next((r for r in reversed(rules)
+                         if r.get("decision") == "deny"), None)
+        packet = self.packet or {}
+        return {
+            "source": self.request.get("source"),
+            "destination": self.request.get("destination")
+                or self.request.get("destination_host"),
+            "kind": str(self.request.get("kind") or "ping").lower(),
+            # From the request, not the packet: the return walk swaps
+            # src/dst ports in the packet.
+            "protocol": packet.get("protocol") or {
+                "ping": "icmp", "udp": "udp", "dns": "udp"}.get(
+                    str(self.request.get("kind") or "ping").lower(), "tcp"),
+            "destination_port": self.request.get("destination_port"),
+            "evaluated_routes": routes,
+            "evaluated_rules": rules,
+            "deciding_rule": deciding,
+            "decision": NETWORK_DECISIONS.get(outcome,
+                                              "UNSUPPORTED_SCENARIO"),
+            "limitations": list(SIMULATION_LIMITATIONS),
+        }
+
     def finish(self, outcome, explanation, extra=None):
         self.event("outcome", outcome, explanation, state=outcome)
-        result = {"outcome": outcome, "explanation": explanation,
+        result = {"outcome": outcome,
+                  "network_decision": NETWORK_DECISIONS.get(
+                      outcome, "UNSUPPORTED_SCENARIO"),
+                  # Network-allowed never claims application connectivity.
+                  "application_outcome": outcome if outcome in (
+                      "delivered", "destination-unavailable", "timeout")
+                  else None,
+                  "explanation": explanation,
+                  "summary": self.summary(outcome),
                   "events": self.events, "engine_version": ENGINE_VERSION,
                   "snapshot_hash": snapshot_hash(self.topology, self.request),
                   "request": copy.deepcopy(self.request)}
@@ -294,6 +354,12 @@ def simulate_request(topology, request):
     request = dict(request or {})
     kind = str(request.get("kind") or "ping").lower()
     run = _Run(topology, request)
+    if kind not in SUPPORTED_KINDS:
+        return run.finish(
+            "unsupported-scenario",
+            f"request kind {kind!r} is not modelled; supported kinds: "
+            + ", ".join(SUPPORTED_KINDS)
+            + ". No Azure behaviour is invented for unsupported scenarios.")
     by_id = run.by_id
 
     findings = validate_topology(topology)

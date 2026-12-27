@@ -13,6 +13,7 @@ import type { NsgRule } from './types';
 
 export interface BicepRoute {
   name: string;
+  prefix?: string;
   addressPrefix?: string;
   address_prefix?: string;
   nextHopType?: string;
@@ -168,7 +169,7 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
     if (routes.length) {
       lines.push('    routes: [');
       for (const route of routes) {
-        const prefix = route.addressPrefix ?? route.address_prefix;
+        const prefix = route.addressPrefix ?? route.address_prefix ?? route.prefix;
         const nextHopType = route.nextHopType ?? route.next_hop_type;
         const nextHopIp = route.nextHopIpAddress ?? route.next_hop_ip_address ?? route.next_hop_ip;
         lines.push('      {', `        name: ${bicepString(route.name)}`, '        properties: {');

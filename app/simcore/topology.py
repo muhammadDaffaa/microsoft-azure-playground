@@ -234,6 +234,35 @@ def validate_topology(topology):
                     f"{nic['id']}: asg_ids entry {asg_id!r} is not an "
                     "application security group in this topology", nic["id"]))
 
+    # Phase 4 VM/NIC configuration values (workspace VM = NIC resource;
+    # azure.virtualMachine carries the same keys). Unknown values are
+    # findings, never silently accepted.
+    for res in resources:
+        if res.get("type") not in ("azure.networkInterface",
+                                   "azure.virtualMachine"):
+            continue
+        cfg = config(res)
+        checks = (
+            ("power_state", ("running", "stopped")),
+            ("private_ip_allocation", ("Static", "Dynamic")),
+            ("os", ("Linux", "Windows")),
+            ("os_disk_type", ("Premium SSD", "Standard SSD", "Standard HDD")),
+        )
+        for key, allowed in checks:
+            if key in cfg and cfg[key] not in allowed:
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: {key} {cfg[key]!r} must be one of "
+                    f"{list(allowed)}", res["id"]))
+        size_gb = cfg.get("os_disk_size_gb")
+        if size_gb is not None and (isinstance(size_gb, bool)
+                                    or not isinstance(size_gb, (int, float))
+                                    or not 1 <= size_gb <= 32767):
+            findings.append(finding(
+                "invalid-config",
+                f"{res['id']}: os_disk_size_gb {size_gb!r} must be "
+                "1-32767 GB", res["id"]))
+
     # Dual-stack NICs: IPv6 alongside IPv4 (Microsoft Learn IPv6 overview,
     # checked 23 Dec 2026: each NIC must include at least one IPv4 IP
     # configuration; IPv6-only NICs are not supported).
@@ -322,6 +351,48 @@ def validate_topology(topology):
                         f"{res['id']}: public_network_access must be "
                         "enabled|disabled", res["id"]))
 
+    # Route tables (Phase 6 canvas): route shape findings, never silent.
+    # Next-hop vocabulary mirrors routing.NEXT_HOP_TYPES (kept local to
+    # avoid a topology<->routing import cycle).
+    for table in of_type(topology, "azure.routeTable"):
+        seen_prefixes = set()
+        for route in config(table).get("routes") or []:
+            if not isinstance(route, dict):
+                findings.append(finding(
+                    "invalid-config",
+                    f"{table['id']}: route {route!r} must be an object",
+                    table["id"]))
+                continue
+            hop = route.get("next_hop_type")
+            if hop not in ("VirtualNetwork", "VirtualAppliance",
+                           "VirtualNetworkGateway", "Internet", "None"):
+                findings.append(finding(
+                    "invalid-config",
+                    f"{table['id']}: route {route.get('name')!r} "
+                    f"next_hop_type {hop!r} is not a supported next hop",
+                    table["id"]))
+            if hop == "VirtualAppliance" and not route.get("next_hop_ip"):
+                findings.append(finding(
+                    "invalid-config",
+                    f"{table['id']}: route {route.get('name')!r} "
+                    "VirtualAppliance requires next_hop_ip", table["id"]))
+            if route_service_tag(route) is None:
+                try:
+                    prefix = str(parse_network(route.get("prefix") or ""))
+                except ValueError as e:
+                    findings.append(finding(
+                        "invalid-cidr",
+                        f"{table['id']}: route {route.get('name')!r}: {e}",
+                        table["id"]))
+                    continue
+                if prefix in seen_prefixes:
+                    findings.append(finding(
+                        "invalid-config",
+                        f"{table['id']}: duplicate UDR prefix {prefix} "
+                        "(Azure allows one UDR per prefix per table)",
+                        table["id"]))
+                seen_prefixes.add(prefix)
+
     # Service-tag UDRs: unsupported tags + 25-per-table limit.
     for table in of_type(topology, "azure.routeTable"):
         tag_routes = 0
@@ -393,6 +464,12 @@ def validate_topology(topology):
 
     # Connections: endpoints exist; peering/VPN address spaces must not overlap.
     for conn in topology.get("connections", []):
+        if conn.get("type") == "azure.virtualNetworkPeering" and \
+                conn.get("from") and conn.get("from") == conn.get("to"):
+            findings.append(finding(
+                "invalid-config",
+                f"{conn.get('id')}: peering local and remote VNet are the "
+                "same; peering connects two different VNets", conn.get("id")))
         for end in ("from", "to"):
             if conn.get(end) not in by_id:
                 findings.append(finding(
