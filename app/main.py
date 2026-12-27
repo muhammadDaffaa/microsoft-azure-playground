@@ -322,11 +322,11 @@ def _get_run(request, run_id):
 def health():
     return {"status":"ok","catalog":len(CATALOG),
             "playable":sum(1 for s in CATALOG if s["depth"]=="playable"),
-            "scenarios":len(SCENARIOS),"regions":len(REGIONS),"engine":"dynamic-v2",
+            "scenarios":len(SCENARIOS),"regions":len(REGIONS),"engine":_ENGINE_VERSION,
             "config_schemas":len(CONFIG_SCHEMAS),
             "mcp":{"endpoint":"/mcp","transport":"streamable-http",
                    "tools":14,"mode":"read-simulate-only"},
-            "checked_at":"2026-12-22"}
+            "checked_at":"2026-12-27"}
 
 @app.get("/api/catalog")
 def catalog(q: str = "", depth: str = "", category: str = ""):

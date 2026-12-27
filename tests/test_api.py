@@ -3,6 +3,7 @@ os.environ["DATA_DIR"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from fastapi.testclient import TestClient
 from app.main import app
+from app.simcore import ENGINE_VERSION
 c = TestClient(app)
 def test_health_catalog():
     h = c.get("/health").json(); assert h["status"] == "ok" and h["playable"] >= 40
@@ -22,7 +23,9 @@ def test_design_roundtrip_and_validate():
     f = c.post("/api/validate", json=g).json()["findings"]
     assert any("single AZ" in x["msg"] for x in f)
 def test_scenarios_components_runs():
-    h = c.get("/health").json(); assert h["scenarios"] == 5 and h["engine"] == "dynamic-v2"
+    h = c.get("/health").json(); assert h["scenarios"] == 5
+    assert h["engine"] == ENGINE_VERSION == "simcore-0.6.0"
+    assert h["checked_at"] == "2026-12-27"
     assert len(c.get("/api/components").json()["components"]) == 12
     scn = c.get("/api/scenarios/az2-down-web").json()
     assert "correct" not in scn["decisions"][0]  # no answer leak pre-prediction
