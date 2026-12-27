@@ -8,6 +8,7 @@ import {
   type CostEstimate, type Hierarchy, type ProjectMeta, type Setup,
 } from './parity';
 import type { LatestLabResult } from './markdownExport';
+import { planGroupMove, sameSelection, type NodeMove } from './groupMove';
 
 /** Cost estimate held for display + Markdown export. `fingerprint` is the
  *  topology+Region A it was computed from, so exports can mark it STALE. */
@@ -26,6 +27,7 @@ export interface DocSnapshot {
 }
 const HISTORY_CAP = 50;
 let lastHistoryKey = '';
+let moveSeq = 0;
 let lastHistoryAt = 0;
 function cloneResources(rs: LabResource[]): LabResource[] {
   return rs.map((r) => ({
@@ -71,6 +73,8 @@ interface State {
   redo: () => void;
   update: (id: string, patch: Partial<LabResource>) => void;
   move: (id: string, x: number, y: number) => void;
+  /** Commit a (group) drag: every moved node lands in one undo step. */
+  moveMany: (moves: NodeMove[]) => void;
   add: (kind: ResourceKind) => void;
   remove: (id: string) => void;
   restore: (resources: LabResource[]) => void;
@@ -146,7 +150,13 @@ export const useStore = create<State>((set, get) => {
   setProjectId: (projectId) => set(projectId == null ? { projectId, projectUpdatedAt: null } : { projectId }),
   setProjectUpdatedAt: (projectUpdatedAt) => set({ projectUpdatedAt }),
   select: (id, additive = false) => {
-    if (!additive) { set({ selectedId: id, selectedIds: id ? [id] : [] }); return; }
+    if (!additive) {
+      // No-op when unchanged: pane clicks and the React Flow selection
+      // sync must not churn state (render loop guard).
+      if (sameSelection(get().selectedIds, id ? [id] : [])) return;
+      set({ selectedId: id, selectedIds: id ? [id] : [] });
+      return;
+    }
     if (!id) return;
     const cur = get().selectedIds;
     const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
@@ -154,6 +164,9 @@ export const useStore = create<State>((set, get) => {
   },
   selectMany: (ids) => {
     const valid = ids.filter((id) => get().resources.some((r) => r.id === id));
+    // React Flow reports selection in node order; an unchanged set is a
+    // no-op so the sync cannot loop (nodes effect -> listener -> store).
+    if (sameSelection(get().selectedIds, valid)) return;
     set({ selectedIds: valid, selectedId: valid[valid.length - 1] ?? null });
   },
   undo: () => {
@@ -176,7 +189,21 @@ export const useStore = create<State>((set, get) => {
     pushHistory(`update:${id}:${Object.keys(patch).sort().join(',')}`);
     set({ resources: get().resources.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
   },
-  move: (id, x, y) => get().update(id, { x, y }),
+  move: (id, x, y) => get().moveMany([{ id, x, y }]),
+  moveMany: (dragged) => {
+    const moves = planGroupMove(get().resources, dragged);
+    if (!moves.length) return;
+    // Unique key: each drag is its own undo step, never coalesced with
+    // the previous one; all nodes in the group share that one step.
+    pushHistory(`move-many:${++moveSeq}`);
+    const byId = new Map(moves.map((m) => [m.id, m]));
+    set({
+      resources: get().resources.map((r) => {
+        const m = byId.get(r.id);
+        return m ? { ...r, x: m.x, y: m.y } : r;
+      }),
+    });
+  },
   add: (kind) => {
     pushHistory(`add:${kind}:${Date.now()}`);
     const resources = get().resources;
