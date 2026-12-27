@@ -140,6 +140,32 @@ export async function updateProject(
   );
 }
 
+/** One earlier saved version of a project (kept on every save, cap 20). */
+export interface ProjectRevision {
+  id: number;
+  name: string;
+  created_at: number;
+  resource_count: number;
+}
+
+export async function listRevisions(projectId: number): Promise<ProjectRevision[]> {
+  const data = await json<{ revisions: ProjectRevision[] }>(
+    await fetch(`/api/projects/${projectId}/revisions`),
+  );
+  return data.revisions;
+}
+
+/** Restore an earlier version. The server first snapshots the current
+ *  version, so a restore is itself undoable from History. Returns the
+ *  new updated_at, which becomes the save-conflict token. */
+export async function restoreRevision(projectId: number, revisionId: number) {
+  return json<{ id: number; restored_revision: number; name: string; updated_at?: number }>(
+    await fetch(`/api/projects/${projectId}/revisions/${revisionId}/restore`, {
+      method: 'POST',
+    }),
+  );
+}
+
 export async function duplicateProject(id: number) {
   return json<{ id?: number; name?: string }>(
     await fetch(`/api/projects/${id}/duplicate`, { method: 'POST' }),

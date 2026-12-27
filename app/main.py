@@ -885,10 +885,23 @@ def list_revisions(pid: int, request: Request):
                          (pid, *params)).fetchone():
             raise HTTPException(404, "project not found")
         rows = c.execute(
-            "SELECT id,name,created_at FROM project_revisions "
+            "SELECT id,name,created_at,project_json FROM project_revisions "
             "WHERE project_id=? AND owner=? ORDER BY id DESC LIMIT ?",
             (pid, _owner(request), REVISION_CAP)).fetchall()
-    return {"revisions": [dict(r) for r in rows], "count": len(rows)}
+    revisions = []
+    for r in rows:
+        try:
+            doc = json.loads(r["project_json"])
+            resources = (doc.get("topology") or {}).get("resources")
+            if not isinstance(resources, list):
+                resources = doc.get("nodes") or []
+            count = len(resources) if isinstance(resources, list) else 0
+        except (ValueError, AttributeError):
+            count = 0
+        revisions.append({"id": r["id"], "name": r["name"],
+                          "created_at": r["created_at"],
+                          "resource_count": count})
+    return {"revisions": revisions, "count": len(revisions)}
 
 @app.post("/api/projects/{pid}/revisions/{rid}/restore")
 def restore_revision(pid: int, rid: int, request: Request):
@@ -900,10 +913,13 @@ def restore_revision(pid: int, rid: int, request: Request):
             (rid, pid, _owner(request))).fetchone()
         if not rev: raise HTTPException(404, "revision not found")
         _snapshot_revision(c, pid, request)  # restore is itself undoable
+        now = time.time()
         cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
-                        (rev["name"], rev["project_json"], time.time(), pid, *params))
+                        (rev["name"], rev["project_json"], now, pid, *params))
         if not cur.rowcount: raise HTTPException(404, "project not found")
-    return {"id": pid, "restored_revision": rid, "name": rev["name"]}
+    # updated_at is the client's new save-conflict token after restore.
+    return {"id": pid, "restored_revision": rid, "name": rev["name"],
+            "updated_at": now}
 
 @app.post("/api/projects/{pid}/duplicate", status_code=201)
 def duplicate_project(pid: int, request: Request):

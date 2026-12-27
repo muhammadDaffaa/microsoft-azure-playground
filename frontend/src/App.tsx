@@ -15,9 +15,11 @@ import {
   copySharedProject, createShare, deleteProject, duplicateProject,
   fetchAccount, fetchCatalog, getProject, getSharedProject,
   importAzureSnapshot, listProjects, listShares, loginAccount, logoutAccount,
-  registerAccount, revokeShare, runDiagnostic, saveProject, SaveConflictError, updateProject,
+  listRevisions, registerAccount, restoreRevision, revokeShare, runDiagnostic, saveProject,
+  SaveConflictError, updateProject,
   fetchValidationFindings,
-  type AccountState, type DiagnosticKind, type ProjectShare, type ProjectSummary,
+  type AccountState, type DiagnosticKind, type ProjectRevision, type ProjectShare,
+  type ProjectSummary,
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
@@ -33,6 +35,7 @@ import {
   hasOpenModalDialog, isDeleteKey, isEditableTarget, isInDialogTarget,
   planKeyboardDelete,
 } from './keyboardDelete';
+import { restoreConfirmText, revisionSummary } from './revisions';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -204,6 +207,13 @@ function Workspace() {
   const [passphrase, setPassphrase] = useState('');
   const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [revisions, setRevisions] = useState<ProjectRevision[] | null>(null);
+  // History belongs to the open project only: switching projects reloads it.
+  useEffect(() => {
+    if (revisionsOpen) { setRevisions(null); void refreshRevisions(s.projectId); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.projectId]);
   const [shares, setShares] = useState<ProjectShare[] | null>(null);
   const [welcome, setWelcome] = useState(() => {
     try { return !localStorage.getItem('pg-welcomed'); } catch { return false; }
@@ -477,6 +487,7 @@ function Workspace() {
         count = ` · ${list.length} project(s) in your session`;
       } catch { /* list is best-effort */ }
       s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
+      if (revisionsOpen && p.id != null) void refreshRevisions(p.id);
     } catch (e) {
       if (e instanceof SaveConflictError) {
         // Never silent-overwrite: the user picks reload or save-as-copy.
@@ -532,6 +543,54 @@ function Workspace() {
       s.setNotice(`Deleted project #${id} “${name}”`);
     } catch (e) {
       s.setError(`Delete failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function refreshRevisions(projectId = s.projectId) {
+    if (projectId == null) { setRevisions([]); return; }
+    try { setRevisions(await listRevisions(projectId)); }
+    catch (e) {
+      setRevisions([]);
+      s.setError(`History failed to load — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onRestoreRevision(rev: ProjectRevision) {
+    const projectId = s.projectId;
+    if (projectId == null) return;
+    if (!window.confirm(restoreConfirmText(rev, isDirty))) return;
+    s.setError(null); s.setNotice(null);
+    try {
+      const restored = await restoreRevision(projectId, rev.id);
+      // Re-read the restored project: canvas, name and the save-conflict
+      // token all come from the server's current version, never stale.
+      const doc = await getProject(projectId);
+      if (Number(doc.schema_version ?? 1) < 3) {
+        s.setProjectId(projectId);
+        s.setProjectUpdatedAt(
+          typeof doc.updated_at === 'number' ? doc.updated_at
+            : restored.updated_at ?? null);
+        s.setError('That earlier version was restored, but it is a legacy (schema v2) project the workspace cannot open. Your previous version is in History — restore it to go back.');
+        await refreshRevisions(projectId);
+        return;
+      }
+      const { name, resources, meta } = parseProjectDocument(JSON.stringify(doc));
+      s.replaceAll(resources, name, meta);
+      pendingBaseline.current = true;
+      s.setProjectId(projectId);
+      s.setProjectUpdatedAt(
+        typeof doc.updated_at === 'number' ? doc.updated_at
+          : restored.updated_at ?? null);
+      setSaveConflict(null);
+      const vms2 = resources.filter((r) => r.kind === 'vm');
+      if (vms2[0]) setSrc(vms2[0].id);
+      if (vms2[1]) setDst(vms2[1].id);
+      await refreshRevisions(projectId);
+      s.setNotice(
+        `Restored “${name}” (${resources.length} resources). ` +
+        'The version you had before is now at the top of History, so you can undo this restore.');
+    } catch (e) {
+      s.setError(`Restore failed — ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -777,6 +836,16 @@ function Workspace() {
                 }}>
                 Manage shares
               </button>
+              <button aria-expanded={revisionsOpen} disabled={s.projectId == null}
+                title={s.projectId == null
+                  ? 'Save and open a project to see its earlier versions'
+                  : 'Earlier saved versions of this project — restore any of them'}
+                onClick={() => {
+                  setRevisionsOpen(!revisionsOpen);
+                  if (!revisionsOpen) { setRevisions(null); void refreshRevisions(); }
+                }}>
+                History…
+              </button>
             </div>
           </details>
           <details className="menu">
@@ -908,6 +977,39 @@ function Workspace() {
                 })}
               </ul>
             )}
+        </section>
+      )}
+
+      {revisionsOpen && (
+        <section className="projects" aria-label="Project history">
+          <strong>Earlier versions of this project</strong>
+          <span className="muted">
+            {s.projectId == null
+              ? 'Save and open a project first — its earlier versions will appear here.'
+              : 'Every save keeps the version before it (the latest 20). ' +
+                'Restoring brings that version back, and the version you have ' +
+                'now is kept too, so a restore can be undone.'}
+          </span>
+          <button disabled={s.projectId == null}
+            onClick={() => { setRevisions(null); void refreshRevisions(); }}>
+            Refresh history
+          </button>
+          {s.projectId != null && (revisions === null
+            ? <p className="muted">Loading…</p>
+            : revisions.length === 0
+              ? <p className="muted">No earlier versions yet — save a change and the version before it will appear here.</p>
+              : (
+                <ul>
+                  {revisions.map((rev) => (
+                    <li key={rev.id}>
+                      <span>{revisionSummary(rev)}</span>
+                      <button onClick={() => void onRestoreRevision(rev)}>
+                        Restore
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ))}
         </section>
       )}
 
