@@ -30,6 +30,7 @@ import {
   planKeyboardDelete,
 } from './keyboardDelete';
 import { restoreConfirmText, revisionSummary } from './revisions';
+import { NSG_AUGMENTED_HINT, nsgRuleErrors } from './nsgRule';
 
 // Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
 // labs + run history) and the setup/regions/cost panel load as separate
@@ -1500,6 +1501,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
       {r.kind === 'nsg' && (
         <div className="rules">
           <h4>Custom security rules</h4>
+          <p className="muted">{NSG_AUGMENTED_HINT}</p>
           {(r.rules ?? []).map((rule, i) => (
             <fieldset key={i} className="rule">
               <legend>{rule.name} · {rule.direction} · {rule.access} · priority {rule.priority}</legend>
@@ -1520,6 +1522,9 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               {ruleField(i, 'Destination', 'destination')}
               {ruleField(i, 'Source port', 'source_port')}
               {ruleField(i, 'Destination port', 'destination_port')}
+              {nsgRuleErrors(rule).map((err) => (
+                <p key={err} className="err" role="alert">{err}</p>
+              ))}
               <button onClick={() => s.removeRule(r.id, i)}>Delete rule {rule.name}</button>
             </fieldset>
           ))}

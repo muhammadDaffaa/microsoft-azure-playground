@@ -61,19 +61,32 @@ def _rule(raw):
             if value not in (None, ""):
                 return value
         return default
-    protocol = str(pick("protocol", default="*")).lower()
+    protocol = str(pick("protocol", default="*")).strip().lower()
+    if protocol == "any":  # augmented-rule spelling of "*"
+        protocol = "*"
     if protocol not in ("tcp", "udp", "icmp", "*"):
         protocol = "*"
+
+    def field(plural, singular, snake):
+        # Augmented rules carry plural ARM arrays; join to the stored
+        # comma-list string. Singular values pass through unchanged.
+        value = pick(plural, singular, snake, default="*")
+        if isinstance(value, list):
+            return ",".join(str(v).strip() for v in value) or "*"
+        return str(value)
+
     return {
         "name": str(raw.get("name") or "rule")[:80],
         "priority": int(pick("priority", default=1000)),
         "direction": str(pick("direction", default="Inbound")).lower(),
         "access": str(pick("access", default="Allow")).title(),
         "protocol": protocol,
-        "source": str(pick("sourceAddressPrefix", "source", default="*")),
-        "destination": str(pick("destinationAddressPrefix", "destination", default="*")),
-        "source_port": str(pick("sourcePortRange", "source_port", default="*")),
-        "destination_port": str(pick("destinationPortRange", "destination_port", default="*")),
+        "source": field("sourceAddressPrefixes", "sourceAddressPrefix", "source"),
+        "destination": field("destinationAddressPrefixes",
+                             "destinationAddressPrefix", "destination"),
+        "source_port": field("sourcePortRanges", "sourcePortRange", "source_port"),
+        "destination_port": field("destinationPortRanges",
+                                  "destinationPortRange", "destination_port"),
     }
 
 

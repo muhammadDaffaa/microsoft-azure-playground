@@ -16,10 +16,12 @@ export interface NsgRule {
   priority: number;
   direction: 'inbound' | 'outbound';
   access: 'Allow' | 'Deny';
-  protocol: string; // tcp | udp | icmp | *
-  source: string; // IP, CIDR, *, or service tag
+  protocol: string; // tcp | udp | icmp | * | Any (= *)
+  // Augmented rules: comma-separated lists; a service tag must be the
+  // only entry in its field (see nsgRule.ts / simcore nsg.py).
+  source: string; // IP/CIDR list, *, or one service tag
   destination: string;
-  source_port: string;
+  source_port: string; // port/range list or *
   destination_port: string;
 }
 

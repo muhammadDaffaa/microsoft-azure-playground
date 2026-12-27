@@ -4,6 +4,7 @@
 // public azurerm provider names (azurerm_virtual_network, _subnet,
 // _network_security_group, _route_table, _virtual_network_peering).
 import type { BicepResource } from './bicepExport';
+import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export function terraformFilename(name: string): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'azure-playground';
@@ -64,16 +65,26 @@ export function designToTerraform(name: string, resources: BicepResource[]): str
         '  resource_group_name = var.resource_group_name',
         '  location            = var.location');
       for (const rule of r.rules ?? []) {
+        // Augmented field: one value keeps the singular argument; a
+        // comma list uses the plural array argument. "*" collapses.
+        const field = (singular: string, plural: string, value: string) => {
+          const parts = splitNsgList(value).filter(Boolean);
+          if (parts.length <= 1 || parts.includes('*')) {
+            return `    ${singular.padEnd(29)}= ${q(parts.includes('*') ? '*' : (parts[0] ?? '*'))}`;
+          }
+          return `    ${plural.padEnd(29)}= [${parts.map(q).join(', ')}]`;
+        };
+        const proto = normalizeNsgProtocol(rule.protocol);
         out.push('  security_rule {',
           `    name                       = ${q(rule.name)}`,
           `    priority                   = ${rule.priority}`,
           `    direction                  = ${q(rule.direction === 'inbound' ? 'Inbound' : 'Outbound')}`,
           `    access                     = ${q(rule.access)}`,
-          `    protocol                   = ${q(rule.protocol === '*' ? '*' : rule.protocol[0].toUpperCase() + rule.protocol.slice(1))}`,
-          `    source_port_range          = ${q(rule.source_port)}`,
-          `    destination_port_range     = ${q(rule.destination_port)}`,
-          `    source_address_prefix      = ${q(rule.source)}`,
-          `    destination_address_prefix = ${q(rule.destination)}`,
+          `    protocol                   = ${q(proto === '*' ? '*' : proto[0].toUpperCase() + proto.slice(1))}`,
+          field('source_port_range', 'source_port_ranges', rule.source_port),
+          field('destination_port_range', 'destination_port_ranges', rule.destination_port),
+          field('source_address_prefix', 'source_address_prefixes', rule.source),
+          field('destination_address_prefix', 'destination_address_prefixes', rule.destination),
           '  }');
       }
       out.push('}', '');

@@ -16,4 +16,28 @@ describe('terraform export', () => {
     expect(tf).toContain('# TODO: VM "vm-a"');
     expect(terraformFilename('My Design!')).toBe('my-design.tf');
   });
+  it('augmented rule lists use plural azurerm arguments; Any -> *', () => {
+    const tf = designToTerraform('Aug', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowWeb', priority: 200, direction: 'inbound' as const,
+        access: 'Allow' as const, protocol: 'Any',
+        source: '10.0.1.0/24,10.0.3.0/24',
+        destination: '10.0.2.0/24,10.0.4.0/24',
+        source_port: '1024,2048', destination_port: '80,443,8080-8090',
+      }],
+    }]);
+    expect(tf).toContain('protocol');
+    expect(tf).toContain('"*"');
+    expect(tf).toContain(
+      'source_address_prefixes');
+    expect(tf).toContain('["10.0.1.0/24", "10.0.3.0/24"]');
+    expect(tf).toContain('destination_address_prefixes');
+    expect(tf).toContain('["10.0.2.0/24", "10.0.4.0/24"]');
+    expect(tf).toContain('source_port_ranges');
+    expect(tf).toContain('destination_port_ranges');
+    expect(tf).toContain('["80", "443", "8080-8090"]');
+    expect(tf).not.toContain('source_address_prefix ');
+  });
+
 });

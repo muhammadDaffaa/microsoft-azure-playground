@@ -99,4 +99,30 @@ describe('bicep export', () => {
     expect(bicepFilename('Basic VNet lab')).toBe('basic-vnet-lab.bicep');
     expect(bicepFilename('  ')).toBe('azure-playground-design.bicep');
   });
+  it('augmented rule lists use plural ARM arrays; Any and * collapse', () => {
+    const bicep = designToBicep('Aug', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowWeb', priority: 200, direction: 'inbound' as const,
+        access: 'Allow' as const, protocol: 'Any',
+        source: '10.0.1.0/24,10.0.3.0/24', destination: 'VirtualNetwork',
+        source_port: '*', destination_port: '80,443,8080-8090',
+      }, {
+        name: 'StarWins', priority: 210, direction: 'inbound' as const,
+        access: 'Deny' as const, protocol: 'tcp',
+        source: '10.0.1.0/24,*', destination: '*',
+        source_port: '*', destination_port: '443,*',
+      }],
+    }]);
+    expect(bicep).toContain("protocol: '*'");
+    expect(bicep).toContain(
+      "sourceAddressPrefixes: ['10.0.1.0/24', '10.0.3.0/24']");
+    expect(bicep).toContain("destinationAddressPrefix: 'VirtualNetwork'");
+    expect(bicep).toContain(
+      "destinationPortRanges: ['80', '443', '8080-8090']");
+    expect(bicep).toContain("sourceAddressPrefix: '*'");
+    expect(bicep).toContain("destinationPortRange: '*'");
+    expect(bicep).not.toContain('sourceAddressPrefixes: [\'10.0.1.0/24\', \'*\']');
+  });
+
 });

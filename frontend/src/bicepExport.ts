@@ -10,6 +10,7 @@
 // routeTables @2023-11-01. Subnet routeTable association uses the same
 // { id } sub-resource shape as the verified networkSecurityGroup one.
 import type { NsgRule } from './types';
+import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export interface BicepRoute {
   name: string;
@@ -82,8 +83,19 @@ const PROTOCOLS: Record<string, string> = {
   tcp: 'Tcp', udp: 'Udp', icmp: 'Icmp', ah: 'Ah', esp: 'Esp', '*': '*',
 };
 
+// Augmented field: one value keeps the singular ARM property; a comma
+// list uses the plural array property. "*" anywhere collapses to "*".
+function ruleFieldLines(indent: string, singular: string, plural: string,
+                        value: string): string[] {
+  const parts = splitNsgList(value).filter(Boolean);
+  if (parts.length <= 1 || parts.includes('*')) {
+    return [`${indent}    ${singular}: ${bicepString(parts.includes('*') ? '*' : (parts[0] ?? '*'))}`];
+  }
+  return [`${indent}    ${plural}: [${parts.map(bicepString).join(', ')}]`];
+}
+
 function ruleLines(rule: NsgRule, indent: string): string[] {
-  const protocol = PROTOCOLS[rule.protocol.toLowerCase()] ?? rule.protocol;
+  const protocol = PROTOCOLS[normalizeNsgProtocol(rule.protocol)] ?? rule.protocol;
   const direction = rule.direction === 'outbound' ? 'Outbound' : 'Inbound';
   return [
     `${indent}{`,
@@ -93,10 +105,10 @@ function ruleLines(rule: NsgRule, indent: string): string[] {
     `${indent}    direction: ${bicepString(direction)}`,
     `${indent}    access: ${bicepString(rule.access)}`,
     `${indent}    protocol: ${bicepString(protocol)}`,
-    `${indent}    sourceAddressPrefix: ${bicepString(rule.source)}`,
-    `${indent}    sourcePortRange: ${bicepString(rule.source_port)}`,
-    `${indent}    destinationAddressPrefix: ${bicepString(rule.destination)}`,
-    `${indent}    destinationPortRange: ${bicepString(rule.destination_port)}`,
+    ...ruleFieldLines(indent, 'sourceAddressPrefix', 'sourceAddressPrefixes', rule.source),
+    ...ruleFieldLines(indent, 'sourcePortRange', 'sourcePortRanges', rule.source_port),
+    ...ruleFieldLines(indent, 'destinationAddressPrefix', 'destinationAddressPrefixes', rule.destination),
+    ...ruleFieldLines(indent, 'destinationPortRange', 'destinationPortRanges', rule.destination_port),
     `${indent}  }`,
     `${indent}}`,
   ];
