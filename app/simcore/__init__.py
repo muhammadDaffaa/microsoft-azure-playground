@@ -18,13 +18,14 @@ from .ipam import (allocate_ip, is_reserved, overlap_pairs, overlaps, parse_ip,
                    parse_network, reserved_addresses)
 from .nsg import DEFAULT_RULES, evaluate_flow, evaluate_nsg, validate_rules
 from .routing import effective_routes, select_route
-from .topology import validate_topology, virtual_network_tag_prefixes
+from .topology import (collect_issues, validate_topology,
+                       virtual_network_tag_prefixes)
 from .traffic import ENGINE_VERSION, OUTCOMES, simulate_request, snapshot_hash
 
 __all__ = ["allocate_ip", "is_reserved", "overlap_pairs", "overlaps",
            "parse_ip", "parse_network", "reserved_addresses",
            "DEFAULT_RULES", "evaluate_flow", "evaluate_nsg", "validate_rules",
-           "effective_routes", "select_route", "validate_topology",
+           "effective_routes", "select_route", "validate_topology", "collect_issues",
            "virtual_network_tag_prefixes",
            "simulate_request", "snapshot_hash", "resolve_dns",
            "evaluate_firewall_rules", "validate_firewall_rules",

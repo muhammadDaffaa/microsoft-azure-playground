@@ -16,6 +16,7 @@ import {
   fetchAccount, fetchCatalog, getProject, getSharedProject,
   importAzureSnapshot, listProjects, listShares, loginAccount, logoutAccount,
   registerAccount, revokeShare, runDiagnostic, saveProject, SaveConflictError, updateProject,
+  fetchValidationFindings,
   type AccountState, type DiagnosticKind, type ProjectShare, type ProjectSummary,
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
@@ -25,6 +26,9 @@ import { buildEdges, EDGE_LEGEND } from './edges';
 import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
 import { LabsPanel } from './LabsPanel';
 import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
+import {
+  collectCanvasIssues, mergeIssues, type ServerFinding,
+} from './validation';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -215,6 +219,43 @@ function Workspace() {
     }
   }
   const flowRef = useRef<ReactFlowInstance<Node<NodeData>, Edge> | null>(null);
+  // M2 validation summary: canvas-only issues are computed locally, the
+  // rest come from simcore (debounced). Read-only; never repairs silently.
+  const [serverFindings, setServerFindings] = useState<ServerFinding[] | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [validationRetry, setValidationRetry] = useState(0);
+  const validationSeq = useRef(0);
+  const validationKey = topologyFingerprint(s.resources);
+  useEffect(() => {
+    const seq = ++validationSeq.current;
+    const timer = setTimeout(() => {
+      fetchValidationFindings(s.resources)
+        .then((findings) => {
+          if (validationSeq.current !== seq) return;
+          setServerFindings(findings); setValidationError(null);
+        })
+        .catch((e) => {
+          if (validationSeq.current !== seq) return;
+          setValidationError(e instanceof Error ? e.message : String(e));
+        });
+    }, 400);
+    return () => clearTimeout(timer);
+    // validationKey fingerprints the semantic topology; layout moves skip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validationKey, validationRetry]);
+  const issues = useMemo(
+    () => mergeIssues(
+      collectCanvasIssues(s.resources), serverFindings ?? [], s.resources),
+    [s.resources, serverFindings],
+  );
+  function focusIssue(resourceId: string | null) {
+    if (!resourceId || !s.resources.some((r) => r.id === resourceId)) return;
+    s.select(resourceId);
+    setRightOpen(true);
+    flowRef.current?.fitView({
+      nodes: [{ id: resourceId }], padding: 0.4, duration: 300, maxZoom: 1.2,
+    });
+  }
   useEffect(() => {
     if (!welcome) flowRef.current?.fitView({ padding: 0.12 });
   }, [welcome, s.mode]);
@@ -977,6 +1018,41 @@ function Workspace() {
         ) : <p className="muted">Select a resource on the canvas. Shift-click selects several.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
         {s.error && <p className="err" role="alert">{s.error}</p>}
+        {rightOpen && (
+          <section className="validation" aria-label="Validation summary">
+            <h4>Validation{issues.length ? ` (${issues.length} issue${issues.length === 1 ? '' : 's'})` : ''}</h4>
+            {validationError ? (
+              <p className="err" role="alert">
+                Validation could not run — {validationError}. The design was
+                not changed.{' '}
+                <button onClick={() => setValidationRetry((n) => n + 1)}>
+                  Retry validation
+                </button>
+              </p>
+            ) : serverFindings === null && issues.length === 0 ? (
+              <p className="muted" role="status">Checking the design…</p>
+            ) : issues.length === 0 ? (
+              <p className="ok" role="status">No issues found</p>
+            ) : (
+              <ul>
+                {issues.map((issue, i) => (
+                  <li key={`${issue.code}-${issue.resourceId ?? ''}-${i}`}>
+                    <button className="issue"
+                      disabled={!issue.resourceId
+                        || !s.resources.some((r) => r.id === issue.resourceId)}
+                      title="Select and focus this resource"
+                      onClick={() => focusIssue(issue.resourceId)}>
+                      <span className={`sev sev-${issue.severity}`}>
+                        {issue.severity}
+                      </span>
+                      <span>{issue.message}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </aside>
 
       {s.mode === 'Test' && (

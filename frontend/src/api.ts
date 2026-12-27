@@ -1,5 +1,6 @@
 import type { CatalogService, LabResource, SimResult } from './types';
 import { toProjectDocument, toSimcoreTopology } from './topology';
+import type { ServerFinding } from './validation';
 import type {
   CostEstimate, ProjectMeta, Region, RegionAvailability, RegionCommunication,
 } from './parity';
@@ -89,6 +90,21 @@ export async function saveProject(name: string, resources: LabResource[], meta?:
       body: JSON.stringify(toProjectDocument(name, resources, meta)),
     }),
   );
+}
+
+/** Canvas-wide validation summary: server (simcore) findings for the whole
+ *  design. Read-only; an invalid design returns findings, not an error. */
+export async function fetchValidationFindings(
+  resources: LabResource[],
+): Promise<ServerFinding[]> {
+  const data = await json<{ valid: boolean; issues: ServerFinding[] }>(
+    await fetch('/api/validate-topology', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topology: toSimcoreTopology(resources) }),
+    }),
+  );
+  return data.issues;
 }
 
 export interface ProjectSummary { id: number; name: string; updated_at?: number }
