@@ -339,7 +339,7 @@ def evaluate_nsg(rules, direction, packet, context=None):
                 "explanation": (
                     f"{direction} rule {rule['name']} (priority {rule['priority']}"
                     f"{', Azure default' if rule.get('default') else ''}) "
-                    f"{access.lower()}s {flow}{asg_note}; first match wins"
+                    f"{'denies' if access == 'Deny' else 'allows'} {flow}{asg_note}; first match wins"
                     f"{note}")}
     # Unreachable while defaults exist; kept explicit rather than assumed.
     return {"decision": "deny", "rule": None,

@@ -219,7 +219,8 @@ def evaluate_firewall_rules(rules, packet, context=None):
                 "indeterminate_rules": indeterminate,
                 "explanation": (
                     f"Azure Firewall network rule {rule.get('name')} "
-                    f"(priority {rule.get('priority')}) {decision}s "
+                    f"(priority {rule.get('priority')}) " 
+                    f"{'denies' if decision == 'deny' else 'allows'} "
                     f"{flow}; rules are terminating, processing stops on "
                     "this match")}
     trace.append({"rule": None, "priority": None, "action": "Deny",
