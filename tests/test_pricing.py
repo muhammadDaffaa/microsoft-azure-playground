@@ -6,8 +6,10 @@ BY_ID = {"virtual-machines": {"name": "Azure Virtual Machines"},
          "key-vault": {"name": "Azure Key Vault"},
          "front-door": {"name": "Azure Front Door"}}
 
-def fake(service, region, currency):
+def fake(service, region, currency, sku=None):
     assert currency == "USD"
+    # Fetch must be narrowed to the baseline SKU (broad fetch 429s).
+    assert sku in ("Standard_D2s_v5", "Standard")
     if service == "Virtual Machines":
         return [
             {"productName": "Virtual Machines Dsv5 Series Windows", "skuName": "Standard_D2s_v5",

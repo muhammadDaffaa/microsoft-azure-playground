@@ -79,9 +79,14 @@ def _monthly(item):
         return price
     return None
 
-def _fetch(service_name, arm_region, currency):
+def _fetch(service_name, arm_region, currency, sku=None):
+    # Narrow by baseline skuName: fetching every meter of a service in a
+    # region paginates for tens of seconds and hits Retail Prices 429s
+    # (found by Playwright rerun 27 Dec 2026, cold cache).
     flt = (f"armRegionName eq '{arm_region}' and priceType eq 'Consumption' "
            f"and serviceName eq '{service_name}'")
+    if sku:
+        flt += f" and skuName eq '{sku.replace(chr(39), chr(39) * 2)}'"
     url = f"{API}?currencyCode={urllib.parse.quote(currency)}&$filter={urllib.parse.quote(flt)}"
     items = []
     while url:
@@ -96,15 +101,15 @@ def _cache_db(db_path):
     c.execute("CREATE TABLE IF NOT EXISTS price_cache(k TEXT PRIMARY KEY, fetched_at REAL, items_json TEXT)")
     return c
 
-def _items(service_name, arm_region, currency, db_path, fetcher):
-    key = hashlib.sha256(f"{service_name}|{arm_region}|{currency}".encode()).hexdigest()
+def _items(service_name, arm_region, currency, db_path, fetcher, sku=None):
+    key = hashlib.sha256(f"{service_name}|{arm_region}|{currency}|{sku}".encode()).hexdigest()
     now = time.time()
     with _cache_db(db_path) as c:
         row = c.execute("SELECT fetched_at, items_json FROM price_cache WHERE k=?", (key,)).fetchone()
     if row and now - row[0] < CACHE_TTL:
         return json.loads(row[1]), row[0], False
     try:
-        items = fetcher(service_name, arm_region, currency)
+        items = fetcher(service_name, arm_region, currency, sku)
     except Exception:
         if row:  # stale cache beats invented numbers; labelled in output
             return json.loads(row[1]), row[0], True
@@ -140,7 +145,7 @@ def estimate(nodes, by_id, region="indonesiacentral", currency="USD",
         retail, mode, product, sku, meter, assumption = BASELINES[sid]
         arm_region = region if mode == "region" else mode
         try:
-            items, at, was_stale = _items(retail, arm_region, currency, db_path, fetcher)
+            items, at, was_stale = _items(retail, arm_region, currency, db_path, fetcher, sku)
         except Exception as e:
             lines.append({**base, "status": "missing", "monthly": None,
                           "note": f"MISSING — Retail Prices API unreachable ({type(e).__name__}); excluded"})
