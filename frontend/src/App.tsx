@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position,
+  ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position, SelectionMode,
   useNodesState,
   type Node, type Edge, type Connection, type ReactFlowInstance,
 } from '@xyflow/react';
@@ -102,6 +102,44 @@ function GroupNode({ data }: { data: NodeData }) {
   );
 }
 const nodeTypes = { resource: ResourceNode, group: GroupNode };
+
+/** Store resources -> React Flow nodes (containment via parentId/extent,
+ *  selection mirrored from the store). Used for the initial nodes too,
+ *  so React Flow's first selection report already matches the store. */
+function buildFlowNodes(
+  resources: LabResource[], selectedIds: string[], activeIds: Set<unknown>,
+): Node<NodeData>[] {
+  return [...resources]
+    .sort((a, b) => RANK[a.kind] - RANK[b.kind])
+    .map((r) => ({
+      id: r.id,
+      type: r.kind === 'vnet' || r.kind === 'subnet' ? 'group' : 'resource',
+      position: { x: r.x, y: r.y },
+      ...(r.parentId ? { parentId: r.parentId, extent: 'parent' as const } : {}),
+      style:
+        r.kind === 'vnet' ? { width: 640, height: 330 }
+        : r.kind === 'subnet' ? { width: 270, height: 230 }
+        : undefined,
+      data: {
+        label: r.name,
+        sub:
+          r.kind === 'nsg'
+            ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
+            : r.kind === 'routeTable'
+              ? `${r.routes?.length ?? 0} user-defined route(s)`
+              : r.kind === 'peering'
+                ? `${resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
+                : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
+                  ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
+                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+        kind: r.kind,
+        productName: kindIcon(r.kind).productName,
+        iconUrl: kindIcon(r.kind).url,
+        active: activeIds.has(r.id),
+      },
+      selected: selectedIds.includes(r.id),
+    }));
+}
 
 function EvaluatedView({ event }: { event: SimEvent }) {
   const ev = event.evaluated;
@@ -339,40 +377,24 @@ function Workspace() {
   const current = s.result && s.playhead >= 0 ? s.result.events[s.playhead] : null;
   const activeIds = new Set([current?.from_resource, current?.to_resource].filter(Boolean));
 
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<NodeData>>([]);
+  const [initialNodes] = useState(() =>
+    buildFlowNodes(s.resources, s.selectedIds, new Set()));
+  const [nodes, setNodes, onNodesChange] =
+    useNodesState<Node<NodeData>>(initialNodes);
+  // Group move + box selection (M2): React Flow owns transient selection
+  // (shift-click, Shift-drag box); the store mirrors it for the
+  // inspector/delete. The sync handler MUST keep a stable identity and
+  // the store ignores unchanged sets — an inline handler re-fires the
+  // selection listener on every render and loops to a blank page.
+  const lastDragStopAtRef = useRef(0);
+  const onSelectionChange = useCallback(
+    ({ nodes: selected }: { nodes: Node<NodeData>[] }) => {
+      useStore.getState().selectMany(selected.map((n) => n.id));
+    },
+    [],
+  );
   useEffect(() => {
-    setNodes(
-      [...s.resources]
-        .sort((a, b) => RANK[a.kind] - RANK[b.kind])
-        .map((r) => ({
-          id: r.id,
-          type: r.kind === 'vnet' || r.kind === 'subnet' ? 'group' : 'resource',
-          position: { x: r.x, y: r.y },
-          ...(r.parentId ? { parentId: r.parentId, extent: 'parent' as const } : {}),
-          style:
-            r.kind === 'vnet' ? { width: 640, height: 330 }
-            : r.kind === 'subnet' ? { width: 270, height: 230 }
-            : undefined,
-          data: {
-            label: r.name,
-            sub:
-              r.kind === 'nsg'
-                ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
-                : r.kind === 'routeTable'
-                  ? `${r.routes?.length ?? 0} user-defined route(s)`
-                  : r.kind === 'peering'
-                    ? `${s.resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${s.resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
-                    : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
-                      ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${s.resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${s.resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
-                      : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
-            kind: r.kind,
-            productName: kindIcon(r.kind).productName,
-            iconUrl: kindIcon(r.kind).url,
-            active: activeIds.has(r.id),
-          },
-          selected: s.selectedIds.includes(r.id),
-        })),
-    );
+    setNodes(buildFlowNodes(s.resources, s.selectedIds, activeIds));
     // activeIds derives from playhead/result; listed explicitly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.resources, s.selectedIds, s.playhead, s.result]);
@@ -928,7 +950,7 @@ function Workspace() {
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
-                <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources. Delete key removes the selection (Undo restores).</p>
+                <p className="muted">Add to the canvas (click or drag). Shift-click or Shift-drag on empty canvas selects several resources; dragging moves the whole selection together. Delete key removes the selection (Undo restores).</p>
                 {catalogError && (
                   <p className="err" role="alert">
                     Service catalog failed to load — {catalogError}. The canvas
@@ -998,12 +1020,29 @@ function Workspace() {
           onNodesChange={onNodesChange}
           deleteKeyCode={null}
           multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+          selectionKeyCode="Shift"
+          selectionMode={SelectionMode.Full}
+          onSelectionChange={onSelectionChange}
           onNodeClick={(e, n) => {
-            s.select(n.id, e.shiftKey || e.metaKey || e.ctrlKey);
+            // Modifier clicks toggle in React Flow and sync via
+            // onSelectionChange; a plain click collapses to one node,
+            // except the click that trails a group drag.
+            if (!e.shiftKey && !e.metaKey && !e.ctrlKey
+              && Date.now() - lastDragStopAtRef.current > 300) {
+              s.select(n.id);
+            }
             if (window.innerWidth <= 760) setRightOpen(true);
           }}
           onPaneClick={() => s.select(null)}
-          onNodeDragStop={(_, n) => s.move(n.id, n.position.x, n.position.y)}
+          onNodeDragStop={(_, n, dragged) => {
+            lastDragStopAtRef.current = Date.now();
+            // `dragged` holds every node the drag moved (the whole
+            // selection, offsets intact; children of a dragged parent
+            // ride along and are excluded). One commit, one undo step.
+            s.moveMany((dragged?.length ? dragged : [n]).map((d) => ({
+              id: d.id, x: d.position.x, y: d.position.y,
+            })));
+          }}
           onConnect={onConnect}
           isValidConnection={validConnection}
         >
@@ -1036,7 +1075,7 @@ function Workspace() {
           </div>
         ) : selected ? (
           <Inspector key={selected.id} resource={selected} />
-        ) : <p className="muted">Select a resource on the canvas. Shift-click selects several; Delete key removes the selection.</p>)}
+        ) : <p className="muted">Select a resource on the canvas. Shift-click or Shift-drag on empty canvas selects several; dragging moves them together. Delete key removes the selection.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
         {s.error && <p className="err" role="alert">{s.error}</p>}
         {rightOpen && (
