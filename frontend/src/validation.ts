@@ -32,6 +32,7 @@ const KIND_LABEL: Record<LabResource['kind'], string> = {
   vnet: 'virtual network',
   subnet: 'subnet',
   vm: 'virtual machine',
+  managedDisk: 'managed disk',
   nsg: 'network security group',
   routeTable: 'route table',
   peering: 'VNet peering',
@@ -164,6 +165,22 @@ export function collectCanvasIssues(resources: LabResource[]): ValidationIssue[]
   }
 
   // An NSG / route table nothing references has no effect on traffic.
+  // A managed disk attached to no VM is valid in Azure but does nothing
+  // (and still exists as a resource): warn, plainly. Attachment errors
+  // (disk on two VMs, duplicate LUN, size bounds) are server findings
+  // from simcore, merged below — not duplicated here.
+  const attachedDisks = new Set(
+    resources.flatMap((r) => (r.dataDisks ?? []).map((d) => d.diskId)));
+  for (const r of resources) {
+    if (r.kind === 'managedDisk' && !attachedDisks.has(r.id)) {
+      issues.push({
+        code: 'managed-disk-unattached', severity: 'warning',
+        resourceId: r.id,
+        message: `${r.name}: this managed disk is not attached to any ` +
+          'virtual machine, so no VM can use it yet.',
+      });
+    }
+  }
   const usedNsg = new Set(resources.map((r) => r.nsgId).filter(Boolean));
   const usedRt = new Set(resources.map((r) => r.routeTableId).filter(Boolean));
   for (const r of resources) {

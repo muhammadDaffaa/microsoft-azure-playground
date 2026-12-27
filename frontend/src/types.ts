@@ -1,6 +1,6 @@
 // Shared types. Networking rules live in the backend simcore only; the
 // frontend sends topology and renders server-computed events.
-export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'nsg' | 'routeTable' | 'peering';
+export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'managedDisk' | 'nsg' | 'routeTable' | 'peering';
 
 /** One user-defined route, in the simcore config shape. */
 export interface RouteEntry {
@@ -25,6 +25,15 @@ export interface NsgRule {
   destination_port: string;
 }
 
+/** One data-disk attachment on a VM (simcore config data_disks[] shape).
+ *  The disk itself is a separate managedDisk resource; a disk attaches
+ *  to at most one VM, LUNs are unique per VM (server-validated). */
+export interface DataDiskAttachment {
+  diskId: string;
+  lun: number;
+  hostCaching: string; // None | ReadOnly | ReadWrite
+}
+
 export interface LabResource {
   id: string;
   kind: ResourceKind;
@@ -41,6 +50,9 @@ export interface LabResource {
   powerState?: string; // running | stopped (simcore honours stopped)
   osDiskType?: string; // Premium SSD | Standard SSD | Standard HDD
   osDiskSizeGb?: number;
+  dataDisks?: DataDiskAttachment[]; // vm: attached managed data disks
+  diskType?: string; // managedDisk: Premium SSD | Standard SSD | Standard HDD
+  sizeGb?: number; // managedDisk: 1-32767
   privateIpAllocation?: string; // Static | Dynamic
   nsgId?: string; // subnet (or vm NIC) -> associated NSG resource id
   rules?: NsgRule[]; // nsg custom rules

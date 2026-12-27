@@ -17,13 +17,14 @@ const KIND_COPY_TYPE: Record<ResourceKind, string> = {
   vnet: 'azure.virtualNetwork',
   subnet: 'azure.subnet',
   vm: 'azure.virtualMachine',
+  managedDisk: 'azure.managedDisk',
   nsg: 'azure.networkSecurityGroup',
   routeTable: 'azure.routeTable',
   peering: 'azure.virtualNetworkPeering',
 };
 
 const PALETTE_KINDS: ResourceKind[] = [
-  'vnet', 'subnet', 'vm', 'nsg', 'routeTable', 'peering',
+  'vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering',
 ];
 
 export interface PaletteItem {
@@ -70,11 +71,18 @@ export function configField(typeId: string, key: string): RegistryConfigField {
 const KIND_COST_SERVICE: Partial<Record<ResourceKind, string>> = {
   vm: 'virtual-machines',
   vnet: 'virtual-network',
+  // Registry pricing for azure.managedDisk maps to catalog disk-storage
+  // with no baseline meter (status MISSING): sent so the estimate shows
+  // an explicit MISSING line, never a guessed disk price.
+  managedDisk: 'disk-storage',
 };
 
 export function costServiceForKind(kind: ResourceKind): string | null {
   const service = KIND_COST_SERVICE[kind];
   if (!service) return null;
   const status = PRICING_STATUS[service];
-  return status === 'baseline' || status === 'usage-only' ? service : null;
+  if (status === 'baseline' || status === 'usage-only') return service;
+  // Managed disk: no baseline in the registry pricing mapping; the
+  // backend reports it MISSING (see KIND_COST_SERVICE note).
+  return kind === 'managedDisk' ? service : null;
 }

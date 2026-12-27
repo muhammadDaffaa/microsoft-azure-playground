@@ -65,13 +65,15 @@ def test_registry_pricing_mapping_honest_status():
         pricing = TYPES[f"azure.catalog.{sid}"]["pricing"]
         assert pricing == {"status": "usage-only", "catalog_service": sid,
                            "reason": reason}
-    # Everything else MISSING; arm_type still only where verified in-repo.
+    # Everything else MISSING; arm_type only where verified (NSG in-repo,
+    # managedDisk Microsoft.Compute/disks checked on Microsoft Learn
+    # 27 Dec 2026).
     for t in REGISTRY["types"]:
         if t["catalog_id"] in BASELINES or t["catalog_id"] in USAGE_ONLY:
             continue
         assert t["pricing"]["status"] == "MISSING", t["type"]
-    assert [t["type"] for t in REGISTRY["types"] if t["arm_type"]] == \
-        ["azure.networkSecurityGroup"]
+    assert sorted(t["type"] for t in REGISTRY["types"] if t["arm_type"]) == \
+        ["azure.managedDisk", "azure.networkSecurityGroup"]
 
 
 def test_registry_mvp_config_fields_defaults():

@@ -1,4 +1,4 @@
-import type { LabResource, NsgRule, ResourceKind, RouteEntry } from './types';
+import type { DataDiskAttachment, LabResource, NsgRule, ResourceKind, RouteEntry } from './types';
 import { defaultMeta, metaFromDocument, type ProjectMeta } from './parity';
 
 // Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
@@ -19,6 +19,7 @@ const TYPE: Record<ResourceKind, string> = {
   vnet: 'azure.virtualNetwork',
   subnet: 'azure.subnet',
   vm: 'azure.networkInterface',
+  managedDisk: 'azure.managedDisk',
   nsg: 'azure.networkSecurityGroup',
   routeTable: 'azure.routeTable',
   // Peering is a simcore connection, not a resource (see below).
@@ -28,6 +29,7 @@ const KIND: Record<string, ResourceKind> = {
   'azure.virtualNetwork': 'vnet',
   'azure.subnet': 'subnet',
   'azure.networkInterface': 'vm',
+  'azure.managedDisk': 'managedDisk',
   'azure.networkSecurityGroup': 'nsg',
   'azure.routeTable': 'routeTable',
 };
@@ -49,6 +51,9 @@ export function toSimcoreTopology(resources: LabResource[]) {
           : r.kind === 'subnet'
             ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
                 ...(r.routeTableId ? { route_table_id: r.routeTableId } : {}) }
+            : r.kind === 'managedDisk'
+              ? { ...(r.diskType ? { disk_type: r.diskType } : {}),
+                  ...(r.sizeGb != null ? { size_gb: r.sizeGb } : {}) }
             : r.kind === 'nsg'
               ? { rules: (r.rules ?? []).map((rule) => ({ ...rule })) }
               : r.kind === 'routeTable'
@@ -60,9 +65,14 @@ export function toSimcoreTopology(resources: LabResource[]) {
                   ...(r.size ? { size: r.size } : {}),
                   ...(r.powerState ? { power_state: r.powerState } : {}),
                   ...(r.osDiskType ? { os_disk_type: r.osDiskType } : {}),
-                  ...(r.osDiskSizeGb ? { os_disk_size_gb: r.osDiskSizeGb } : {}),
+                  ...(r.osDiskSizeGb != null ? { os_disk_size_gb: r.osDiskSizeGb } : {}),
                   ...(r.privateIpAllocation
-                    ? { private_ip_allocation: r.privateIpAllocation } : {}) },
+                    ? { private_ip_allocation: r.privateIpAllocation } : {}),
+                  ...(r.dataDisks?.length
+                    ? { data_disks: r.dataDisks.map((d) => ({
+                        disk_id: d.diskId, lun: d.lun,
+                        host_caching: d.hostCaching })) }
+                    : {}) },
     })),
     // Peering canvas nodes become simcore connections. Access/forwarded
     // flags are flat (both halves); gateway transit is the local half,
@@ -159,7 +169,20 @@ export function toProjectDocument(
   };
 }
 
-const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'nsg', 'routeTable', 'peering'];
+const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering'];
+function cleanDataDisks(raw: unknown[]): DataDiskAttachment[] {
+  return raw.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return [];
+    const d = entry as Record<string, unknown>;
+    if (typeof d.diskId !== 'string') return [];
+    return [{
+      diskId: d.diskId,
+      lun: typeof d.lun === 'number' ? d.lun : 0,
+      hostCaching: typeof d.hostCaching === 'string' ? d.hostCaching : 'None',
+    }];
+  });
+}
+
 function cleanResource(raw: unknown): LabResource | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -179,6 +202,10 @@ function cleanResource(raw: unknown): LabResource | null {
     ...(typeof r.osDiskSizeGb === 'number' ? { osDiskSizeGb: r.osDiskSizeGb } : {}),
     ...(typeof r.privateIpAllocation === 'string'
       ? { privateIpAllocation: r.privateIpAllocation } : {}),
+    ...(Array.isArray(r.dataDisks)
+      ? { dataDisks: cleanDataDisks(r.dataDisks) } : {}),
+    ...(typeof r.diskType === 'string' ? { diskType: r.diskType } : {}),
+    ...(typeof r.sizeGb === 'number' ? { sizeGb: r.sizeGb } : {}),
     ...(typeof r.nsgId === 'string' ? { nsgId: r.nsgId } : {}),
     ...(Array.isArray(r.rules) ? { rules: r.rules as NsgRule[] } : {}),
     ...(typeof r.routeTableId === 'string' ? { routeTableId: r.routeTableId } : {}),
@@ -232,6 +259,20 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
         ? { osDiskSizeGb: cfg.os_disk_size_gb } : {}),
       ...(kind === 'vm' && typeof cfg.private_ip_allocation === 'string'
         ? { privateIpAllocation: cfg.private_ip_allocation } : {}),
+      ...(kind === 'vm' && Array.isArray(cfg.data_disks)
+        ? { dataDisks: (cfg.data_disks as Record<string, unknown>[])
+            .filter((d) => typeof d?.disk_id === 'string')
+            .map((d) => ({
+              diskId: d.disk_id as string,
+              lun: typeof d.lun === 'number' ? d.lun : 0,
+              hostCaching: typeof d.host_caching === 'string'
+                ? d.host_caching : 'None',
+            })) }
+        : {}),
+      ...(kind === 'managedDisk' && typeof cfg.disk_type === 'string'
+        ? { diskType: cfg.disk_type } : {}),
+      ...(kind === 'managedDisk' && typeof cfg.size_gb === 'number'
+        ? { sizeGb: cfg.size_gb } : {}),
       ...(typeof cfg.nsg_id === 'string' ? { nsgId: cfg.nsg_id } : {}),
       ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
       ...(kind === 'subnet' && typeof cfg.route_table_id === 'string'

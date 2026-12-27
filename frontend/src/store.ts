@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
+import type { DataDiskAttachment, LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
 import {
   defaultDenyRule, defaultLab, isResultStale, nextId, topologyFingerprint,
 } from './topology';
@@ -33,6 +33,7 @@ function cloneResources(rs: LabResource[]): LabResource[] {
   return rs.map((r) => ({
     ...r, rules: r.rules?.map((x) => ({ ...x })),
     routes: r.routes?.map((x) => ({ ...x })),
+    dataDisks: r.dataDisks?.map((x) => ({ ...x })),
   }));
 }
 
@@ -89,6 +90,12 @@ interface State {
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
   addRoute: (routeTableId: string) => void;
+  /** Attach a managed disk to a VM (detaches it from any other VM first;
+   *  LUN = lowest free on that VM, host caching None). One undo step. */
+  attachDataDisk: (vmId: string, diskId: string) => void;
+  detachDataDisk: (vmId: string, diskId: string) => void;
+  updateDataDisk: (vmId: string, diskId: string,
+    patch: Partial<DataDiskAttachment>) => void;
   updateRoute: (routeTableId: string, index: number, patch: Partial<RouteEntry>) => void;
   removeRoute: (routeTableId: string, index: number) => void;
   setResult: (r: SimResult | null, fingerprint?: string | null) => void;
@@ -219,6 +226,11 @@ export const useStore = create<State>((set, get) => {
     } else if (kind === 'vm') {
       parent = resources.find((r) => r.kind === 'subnet')?.id;
       extra = { privateIp: `10.0.1.${count + 4}`, x: 40, y: 60 + (count % 3) * 60 };
+    } else if (kind === 'managedDisk') {
+      // Top-level resource (no containment); attach from its inspector
+      // or the VM inspector. Defaults match the registry fields.
+      extra = { diskType: 'Premium SSD', sizeGb: 128,
+                x: 720, y: 60 + (count % 4) * 110 };
     } else if (kind === 'routeTable') {
       // Route table: nest in, and associate to, first subnet without one.
       const subnet =
@@ -273,6 +285,11 @@ export const useStore = create<State>((set, get) => {
           ...(r.nsgId && doomed.has(r.nsgId) ? { nsgId: undefined } : {}),
           ...(r.routeTableId && doomed.has(r.routeTableId)
             ? { routeTableId: undefined } : {}),
+          // Deleting a disk detaches it everywhere; deleting a VM
+          // leaves its disks behind unattached (they are top-level).
+          ...(r.dataDisks?.some((d) => doomed.has(d.diskId))
+            ? { dataDisks: r.dataDisks.filter((d) => !doomed.has(d.diskId)) }
+            : {}),
         })),
       selectedId: null, selectedIds: [],
     });
@@ -383,6 +400,49 @@ export const useStore = create<State>((set, get) => {
     const rt = get().resources.find((r) => r.id === routeTableId);
     if (!rt?.routes) return;
     get().update(routeTableId, { routes: rt.routes.filter((_, i) => i !== index) });
+  },
+  attachDataDisk: (vmId, diskId) => {
+    const resources = get().resources;
+    const vm = resources.find((r) => r.id === vmId && r.kind === 'vm');
+    const disk = resources.find((r) => r.id === diskId && r.kind === 'managedDisk');
+    if (!vm || !disk) return;
+    if (vm.dataDisks?.some((d) => d.diskId === diskId)) return;
+    pushHistory(`attach-disk:${diskId}:${Date.now()}`);
+    const usedLuns = new Set((vm.dataDisks ?? []).map((d) => d.lun));
+    let lun = 0;
+    while (usedLuns.has(lun)) lun += 1;
+    set({
+      resources: resources.map((r) => {
+        if (r.id === vmId) {
+          return { ...r, dataDisks: [...(r.dataDisks ?? []),
+            { diskId, lun, hostCaching: 'None' }] };
+        }
+        // One VM per disk: attaching here detaches it from any other VM.
+        if (r.dataDisks?.some((d) => d.diskId === diskId)) {
+          return { ...r,
+            dataDisks: r.dataDisks.filter((d) => d.diskId !== diskId) };
+        }
+        return r;
+      }),
+    });
+  },
+  detachDataDisk: (vmId, diskId) => {
+    const vm = get().resources.find((r) => r.id === vmId);
+    if (!vm?.dataDisks?.some((d) => d.diskId === diskId)) return;
+    pushHistory(`detach-disk:${diskId}:${Date.now()}`);
+    set({
+      resources: get().resources.map((r) => (r.id === vmId
+        ? { ...r, dataDisks: (r.dataDisks ?? []).filter((d) => d.diskId !== diskId) }
+        : r)),
+    });
+  },
+  updateDataDisk: (vmId, diskId, patch) => {
+    const vm = get().resources.find((r) => r.id === vmId);
+    if (!vm?.dataDisks) return;
+    get().update(vmId, {
+      dataDisks: vm.dataDisks.map((d) =>
+        (d.diskId === diskId ? { ...d, ...patch } : d)),
+    });
   },
   setResult: (result, fingerprint = null) =>
     set({ result, runFingerprint: result ? fingerprint : null, playhead: result ? 0 : -1, playing: !!result }),

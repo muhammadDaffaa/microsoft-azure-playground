@@ -2,8 +2,9 @@
 // only properties the design carries; missing values are TODO comments,
 // unmapped kinds are listed, never invented. Resource type names are the
 // public azurerm provider names (azurerm_virtual_network, _subnet,
-// _network_security_group, _route_table, _virtual_network_peering).
-import type { BicepResource } from './bicepExport';
+// _network_security_group, _route_table, _virtual_network_peering,
+// _managed_disk, _virtual_machine_data_disk_attachment).
+import { DISK_SKU, type BicepResource } from './bicepExport';
 import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export function terraformFilename(name: string): string {
@@ -123,10 +124,39 @@ export function designToTerraform(name: string, resources: BicepResource[]): str
           ? [`  use_remote_gateways       = ${r.useRemoteGateways}`] : []),
         '  # NOTE: Azure peering needs the reverse peering too; add it explicitly.',
         '}', '');
+    } else if (r.kind === 'managedDisk') {
+      const sku = r.diskType ? DISK_SKU[r.diskType] : undefined;
+      out.push(`resource "azurerm_managed_disk" "${l}" {`,
+        `  name                 = ${q(r.name)}`,
+        '  resource_group_name  = var.resource_group_name',
+        '  location             = var.location',
+        ...(sku ? [`  storage_account_type = ${q(sku)}`]
+          : ['  # TODO: storage_account_type — disk type MISSING/unmapped in the design (Premium_LRS | StandardSSD_LRS | Standard_LRS)']),
+        '  create_option        = "Empty"',
+        ...(typeof r.sizeGb === 'number' ? [`  disk_size_gb         = ${Math.trunc(r.sizeGb)}`]
+          : ['  # TODO: disk_size_gb MISSING in the design (required for Empty)']),
+        '}', '');
     } else if (r.kind === 'vm') {
       out.push(`# TODO: VM "${comment(r.name)}" — size/image/admin credentials are not`,
         '# specified in the design; add azurerm_linux_virtual_machine or',
-        '# azurerm_windows_virtual_machine with your verified values.', '');
+        '# azurerm_windows_virtual_machine with your verified values.');
+      // Attachment needs that VM's id, so it rides as an exact TODO
+      // snippet (real disk reference, LUN, caching from the design).
+      for (const d of r.dataDisks ?? []) {
+        const disk = byId.get(d.diskId);
+        if (disk?.kind === 'managedDisk') {
+          out.push(`# TODO: attach "${comment(disk.name)}" to that VM:`,
+            `# resource "azurerm_virtual_machine_data_disk_attachment" "${label(d.diskId)}_attach" {`,
+            `#   managed_disk_id    = azurerm_managed_disk.${label(d.diskId)}.id`,
+            '#   virtual_machine_id = <the VM resource above>.id # TODO',
+            `#   lun                = ${Math.trunc(d.lun)}`,
+            `#   caching            = ${q(d.hostCaching)}`,
+            '# }');
+        } else {
+          out.push(`# TODO: data disk "${comment(d.diskId)}" (LUN ${Math.trunc(d.lun)}) is not in the design — attachment omitted.`);
+        }
+      }
+      out.push('');
     } else {
       out.push(`# Unmapped kind "${comment(r.kind)}" (${comment(r.name)}): not exported.`, '');
     }

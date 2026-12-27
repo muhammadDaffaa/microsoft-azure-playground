@@ -47,7 +47,7 @@ const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 // (backend app/registry.py is the single source; see registry.ts).
 const MVP = paletteItems();
 const RANK: Record<ResourceKind, number> = {
-  vnet: 0, subnet: 1, vm: 2, nsg: 2, routeTable: 2, peering: 2,
+  vnet: 0, subnet: 1, vm: 2, managedDisk: 2, nsg: 2, routeTable: 2, peering: 2,
 };
 
 interface NodeData extends Record<string, unknown> {
@@ -71,6 +71,7 @@ function ResourceNode({ data }: { data: NodeData }) {
   return (
     <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
+      {data.kind === 'managedDisk' && <Handle type="target" id="data-disk-in" position={Position.Left} />}
       {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
       {data.kind === 'peering' && <Handle type="target" id="peering-in" position={Position.Left} />}
       <span className="node-head">
@@ -80,6 +81,7 @@ function ResourceNode({ data }: { data: NodeData }) {
       <span className="product-name">{data.productName}</span>
       <span>{data.sub}</span>
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
+      {data.kind === 'vm' && <Handle type="source" id="data-disk-out" position={Position.Bottom} />}
       {data.kind === 'peering' && <Handle type="source" id="peering-out" position={Position.Right} />}
     </div>
   );
@@ -130,11 +132,15 @@ function buildFlowNodes(
             ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
             : r.kind === 'routeTable'
               ? `${r.routes?.length ?? 0} user-defined route(s)`
+              : r.kind === 'managedDisk'
+                ? `${r.diskType ?? 'Managed Disk'} · ${r.sizeGb ?? '?'} GB${resources.some((x) => x.dataDisks?.some((d) => d.diskId === r.id)) ? '' : ' · unattached'}`
               : r.kind === 'peering'
                 ? `${resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
                 : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
                   ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
-                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                  : r.kind === 'vm'
+                    ? `${r.privateIp ?? ''}${r.dataDisks?.length ? ` · ${r.dataDisks.length} data disk(s)` : ''}`
+                    : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
         kind: r.kind,
         productName: kindIcon(r.kind).productName,
         iconUrl: kindIcon(r.kind).url,
@@ -434,6 +440,7 @@ function Workspace() {
     const b = s.resources.find((r) => r.id === c.target);
     if (!a || !b || a.id === b.id) return false;
     return (a.kind === 'subnet' && (b.kind === 'nsg' || b.kind === 'routeTable'))
+      || (a.kind === 'vm' && b.kind === 'managedDisk')
       || (a.kind === 'vm' && b.kind === 'vm');
   }
   function onConnect(c: Connection) {
@@ -448,6 +455,9 @@ function Workspace() {
       s.update(a.id, { routeTableId: b.id });
       s.update(b.id, { parentId: a.id });
       s.setNotice(`${b.name} associated to subnet ${a.name}`);
+    } else if (a.kind === 'vm' && b.kind === 'managedDisk') {
+      s.attachDataDisk(a.id, b.id);
+      s.setNotice(`${b.name} attached to ${a.name} as a data disk`);
     } else if (a.kind === 'vm' && b.kind === 'vm') {
       setSrc(a.id); setDst(b.id);
     }
@@ -1384,6 +1394,14 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   const powerField = configField('azure.virtualMachine', 'power_state');
   const diskTypeField = configField('azure.virtualMachine', 'os_disk_type');
   const diskSizeField = configField('azure.virtualMachine', 'os_disk_size_gb');
+  const mdTypeField = configField('azure.managedDisk', 'disk_type');
+  const mdSizeField = configField('azure.managedDisk', 'size_gb');
+  const mdCachingField = configField('azure.managedDisk', 'host_caching');
+  const managedDisks = s.resources.filter((x) => x.kind === 'managedDisk');
+  const vms = s.resources.filter((x) => x.kind === 'vm');
+  const diskOwner = (diskId: string) =>
+    vms.find((x) => x.dataDisks?.some((d) => d.diskId === diskId));
+  const unattachedDisks = managedDisks.filter((d) => !diskOwner(d.id));
   const propagateField = configField('azure.routeTable', 'propagate_gateway_routes');
   const peeringFields = {
     access: configField('azure.virtualNetworkPeering', 'allow_virtual_network_access'),
@@ -1503,10 +1521,110 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               value={r.osDiskSizeGb ?? Number(diskSizeField.default)}
               onChange={(e) => s.update(r.id, { osDiskSizeGb: Number(e.target.value) })} />
           </label>
+          <div className="rules">
+            <h4>Data disks</h4>
+            {(r.dataDisks ?? []).length === 0 && (
+              <p className="muted">No data disks attached. Add a Managed
+                Disk from the palette, then attach it here or in the
+                disk inspector.</p>
+            )}
+            {(r.dataDisks ?? []).map((d) => {
+              const disk = managedDisks.find((x) => x.id === d.diskId);
+              return (
+                <fieldset key={d.diskId} className="rule">
+                  <legend>{disk?.name ?? d.diskId}
+                    {disk ? ` · ${disk.diskType ?? ''} · ${disk.sizeGb ?? '?'} GB` : ' · MISSING from the design'}</legend>
+                  <label>LUN
+                    <input type="number" min={0} aria-label={`LUN for ${disk?.name ?? d.diskId}`}
+                      value={d.lun}
+                      onChange={(e) => s.updateDataDisk(r.id, d.diskId,
+                        { lun: Number(e.target.value) })} />
+                  </label>
+                  <label>{mdCachingField.label}
+                    <select value={d.hostCaching}
+                      aria-label={`Host caching for ${disk?.name ?? d.diskId}`}
+                      onChange={(e) => s.updateDataDisk(r.id, d.diskId,
+                        { hostCaching: e.target.value })}>
+                      {(mdCachingField.options ?? []).map((v) =>
+                        <option key={v} value={v}>{v}</option>)}
+                    </select></label>
+                  <button onClick={() => s.detachDataDisk(r.id, d.diskId)}>
+                    Detach {disk?.name ?? d.diskId}</button>
+                </fieldset>
+              );
+            })}
+            {unattachedDisks.length > 0 && (
+              <label>Attach data disk
+                <select value="" aria-label="Attach data disk"
+                  onChange={(e) => {
+                    if (e.target.value) s.attachDataDisk(r.id, e.target.value);
+                  }}>
+                  <option value="">(choose an unattached disk)</option>
+                  {unattachedDisks.map((d) =>
+                    <option key={d.id} value={d.id}>
+                      {d.name} · {d.diskType ?? ''} · {d.sizeGb ?? '?'} GB
+                    </option>)}
+                </select></label>
+            )}
+          </div>
           <p className="muted">Region follows the project Region A selector.
             Stopped VMs fail connectivity tests, like Azure.</p>
         </>
       )}
+      {r.kind === 'managedDisk' && (() => {
+        const owner = diskOwner(r.id);
+        const att = owner?.dataDisks?.find((d) => d.diskId === r.id);
+        return (
+          <>
+            <label>{mdTypeField.label}
+              <select value={r.diskType ?? String(mdTypeField.default)}
+                aria-label="Disk type"
+                onChange={(e) => s.update(r.id, { diskType: e.target.value })}>
+                {(mdTypeField.options ?? []).map((v) =>
+                  <option key={v} value={v}>{v}</option>)}
+              </select></label>
+            <label>{mdSizeField.label}
+              <input type="number" min={mdSizeField.min} max={mdSizeField.max}
+                aria-label="Disk size GB"
+                value={r.sizeGb ?? Number(mdSizeField.default)}
+                onChange={(e) => s.update(r.id,
+                  { sizeGb: Number(e.target.value) })} />
+            </label>
+            <label>Attached to VM
+              <select value={owner?.id ?? ''} aria-label="Attached to VM"
+                onChange={(e) => {
+                  if (e.target.value) s.attachDataDisk(e.target.value, r.id);
+                  else if (owner) s.detachDataDisk(owner.id, r.id);
+                }}>
+                <option value="">(not attached)</option>
+                {vms.map((v) =>
+                  <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {owner && att && (
+              <>
+                <label>LUN
+                  <input type="number" min={0} aria-label="LUN" value={att.lun}
+                    onChange={(e) => s.updateDataDisk(owner.id, r.id,
+                      { lun: Number(e.target.value) })} />
+                </label>
+                <label>{mdCachingField.label}
+                  <select value={att.hostCaching} aria-label="Host caching"
+                    onChange={(e) => s.updateDataDisk(owner.id, r.id,
+                      { hostCaching: e.target.value })}>
+                    {(mdCachingField.options ?? []).map((v) =>
+                      <option key={v} value={v}>{v}</option>)}
+                  </select></label>
+                <button onClick={() => s.detachDataDisk(owner.id, r.id)}>
+                  Detach from {owner.name}</button>
+              </>
+            )}
+            <p className="muted">A managed disk attaches to one VM at a
+              time. The OS disk stays on the VM itself; this is a data
+              disk. Cost: no baseline meter is mapped for managed
+              disks, so the estimate reports MISSING.</p>
+          </>
+        );
+      })()}
       {r.kind === 'nsg' && (
         <div className="rules">
           <h4>Custom security rules</h4>

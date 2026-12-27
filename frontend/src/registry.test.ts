@@ -30,15 +30,17 @@ describe('generated registry module', () => {
     expect(catalogCopy('not-a-service')).toBeUndefined();
   });
 
-  it('palette items carry generated label + analogy for the 6 canvas kinds', () => {
+  it('palette items carry generated label + analogy for the 7 canvas kinds', () => {
     const items = paletteItems();
     expect(items.map((i) => i.kind))
-      .toEqual(['vnet', 'subnet', 'vm', 'nsg', 'routeTable', 'peering']);
+      .toEqual(['vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering']);
     expect(items.find((i) => i.kind === 'vm')?.label)
       .toBe('Virtual Machine (NIC)');
     for (const i of items) expect(i.analogy.length).toBeGreaterThan(10);
     expect(kindAnalogy('subnet')).toBe('one street inside that neighbourhood');
-    expect(Object.keys(MVP_COPY)).toHaveLength(6);
+    expect(Object.keys(MVP_COPY)).toHaveLength(7);
+    expect(items.find((i) => i.kind === 'managedDisk')?.label)
+      .toBe('Managed Disk');
   });
 
   it('inspector config fields carry options + defaults', () => {
@@ -58,8 +60,14 @@ describe('generated registry module', () => {
     expect(configField('azure.virtualNetworkPeering',
       'allow_forwarded_traffic').default).toBe(false);
     expect(() => configField('azure.virtualMachine', 'nope')).toThrow();
+    expect(configField('azure.managedDisk', 'disk_type').options)
+      .toEqual(['Premium SSD', 'Standard SSD', 'Standard HDD']);
+    expect(configField('azure.managedDisk', 'size_gb'))
+      .toMatchObject({ default: 128, min: 1, max: 32767 });
+    expect(configField('azure.managedDisk', 'host_caching').options)
+      .toEqual(['None', 'ReadOnly', 'ReadWrite']);
     expect(Object.keys(CONFIG_FIELDS).sort()).toEqual([
-      'azure.networkInterface', 'azure.routeTable',
+      'azure.managedDisk', 'azure.networkInterface', 'azure.routeTable',
       'azure.virtualMachine', 'azure.virtualNetworkPeering',
     ]);
   });
@@ -90,5 +98,8 @@ describe('generated registry module', () => {
     expect(costServiceForKind('nsg')).toBeNull();
     expect(costServiceForKind('routeTable')).toBeNull();
     expect(costServiceForKind('peering')).toBeNull();
+    // No baseline meter mapped: sent as disk-storage so the backend
+    // estimate reports an explicit MISSING line, never a guessed price.
+    expect(costServiceForKind('managedDisk')).toBe('disk-storage');
   });
 });

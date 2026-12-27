@@ -7,9 +7,11 @@
 // Resource shapes/API versions verified against Microsoft Learn Bicep
 // references (checked 23 Dec 2026): virtualNetworks + virtualNetworkPeerings
 // @2024-05-01, networkSecurityGroups + networkInterfaces @2022-07-01,
-// routeTables @2023-11-01. Subnet routeTable association uses the same
+// routeTables @2023-11-01, Microsoft.Compute/disks @2022-03-02
+// (sku Premium_LRS|StandardSSD_LRS|Standard_LRS, creationData
+// createOption Empty, diskSizeGB; checked 27 Dec 2026). Subnet routeTable association uses the same
 // { id } sub-resource shape as the verified networkSecurityGroup one.
-import type { NsgRule } from './types';
+import type { DataDiskAttachment, NsgRule } from './types';
 import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export interface BicepRoute {
@@ -45,11 +47,21 @@ export interface BicepResource {
   allowGatewayTransit?: boolean;
   useRemoteGateways?: boolean;
   disableBgpRoutePropagation?: boolean;
+  diskType?: string; // managedDisk plain type (Premium SSD, ...)
+  sizeGb?: number; // managedDisk
+  dataDisks?: DataDiskAttachment[]; // vm attachments
 }
+
+/** Plain disk type -> ARM sku name (Microsoft Learn disks reference). */
+export const DISK_SKU: Record<string, string> = {
+  'Premium SSD': 'Premium_LRS',
+  'Standard SSD': 'StandardSSD_LRS',
+  'Standard HDD': 'Standard_LRS',
+};
 
 const KIND_RANK: Record<string, number> = {
   nsg: 0, 'route-table': 1, routeTable: 1, vnet: 2, peering: 3,
-  vnetPeering: 3, vm: 4,
+  vnetPeering: 3, managedDisk: 4, vm: 5,
 };
 
 /** Bicep single-quoted string literal (escapes \, ', ${, newlines). */
@@ -272,6 +284,23 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
     lines.push('  }', '}', '');
   }
 
+  // Managed disks: full resource (type + size are in the design).
+  for (const r of sorted.filter((x) => x.kind === 'managedDisk')) {
+    const sku = r.diskType ? DISK_SKU[r.diskType] : undefined;
+    lines.push(
+      `resource ${sym(r.id)} 'Microsoft.Compute/disks@2022-03-02' = {`,
+      `  name: ${bicepString(r.name)}`,
+      '  location: location',
+    );
+    if (sku) lines.push('  sku: {', `    name: ${bicepString(sku)}`, '  }');
+    else lines.push(`  // TODO: disk type ${r.diskType ? `'${commentText(r.diskType)}' is not a mapped plain type` : 'MISSING in the design'} — set sku.name (Premium_LRS | StandardSSD_LRS | Standard_LRS)`);
+    lines.push('  properties: {', '    creationData: {',
+      "      createOption: 'Empty'", '    }');
+    if (typeof r.sizeGb === 'number') lines.push(`    diskSizeGB: ${Math.trunc(r.sizeGb)}`);
+    else lines.push('    // TODO: diskSizeGB MISSING in the design (required for Empty)');
+    lines.push('  }', '}', '');
+  }
+
   // VM (NIC) resources: the design models the NIC + private IP only, so a
   // NIC is emitted and the VM itself is an honest TODO (size, image and
   // admin credentials are MISSING — never invented).
@@ -282,6 +311,23 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
       `// '${commentText(r.name)}': design carries the NIC only. TODO: add a`,
       '// Microsoft.Compute/virtualMachines resource (size, image, admin',
       `// credentials MISSING in the design) referencing ${sym(r.id)}.id.`,
+    );
+    // Data disks: the VM resource itself is a TODO above, so the exact
+    // storageProfile.dataDisks entries ride as a TODO snippet with the
+    // real disk reference, LUN and host caching from the design.
+    for (const d of r.dataDisks ?? []) {
+      const disk = byId.get(d.diskId);
+      if (disk?.kind === 'managedDisk') {
+        lines.push(
+          `// TODO: in that VM's storageProfile.dataDisks add: { lun: ${Math.trunc(d.lun)}, createOption: 'Attach', caching: ${bicepString(d.hostCaching)}, managedDisk: { id: ${sym(d.diskId)}.id } } // '${commentText(disk.name)}'`,
+        );
+      } else {
+        lines.push(
+          `// TODO: data disk '${commentText(d.diskId)}' (LUN ${Math.trunc(d.lun)}) is not in the design — attachment omitted`,
+        );
+      }
+    }
+    lines.push(
       `resource ${sym(r.id)} 'Microsoft.Network/networkInterfaces@2022-07-01' = {`,
       `  name: ${bicepString(`${r.name}-nic`)}`,
       '  location: location',
@@ -326,7 +372,7 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
   // Everything else present in the design but not mapped above.
   const mapped = new Set([
     'nsg', 'route-table', 'routeTable', 'vnet', 'subnet',
-    'peering', 'vnetPeering', 'vm',
+    'peering', 'vnetPeering', 'vm', 'managedDisk',
   ]);
   for (const r of sorted.filter((x) => !mapped.has(x.kind))) {
     unmapped.push(

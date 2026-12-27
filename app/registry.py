@@ -45,10 +45,22 @@ _MVP = {
     "azure.virtualMachine": ("Virtual Machine", "Compute",
                             ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                             [{"id": "nic", "kind": "connectivity",
-                              "accepts": ["azure.networkInterface"]}],
+                              "accepts": ["azure.networkInterface"]},
+                             {"id": "data-disk", "kind": "association",
+                              "accepts": ["azure.managedDisk"]}],
                             [], ["os", "size", "power_state", "nic_id",
                                  "os_disk_type", "os_disk_size_gb",
-                                 "listening_ports"]),
+                                 "data_disks", "listening_ports"]),
+    # Managed Disk (M3): canvas resource, attachable to one VM as a data
+    # disk (association lives on the VM config data_disks[] with LUN +
+    # host caching; simcore topology validation enforces one VM per disk,
+    # unique LUNs, type/size bounds). No traffic behaviour is modelled,
+    # so not SIMULATABLE. OS disk stays the VM os_disk_* fields above.
+    "azure.managedDisk": ("Managed Disk", "Compute",
+                          ["VISUAL", "CONFIGURABLE", "CONNECTABLE"],
+                          [{"id": "attach-vm", "kind": "association",
+                            "accepts": ["azure.virtualMachine"]}],
+                          [], ["disk_type", "size_gb", "host_caching"]),
     "azure.networkInterface": ("Network Interface", "Networking",
                                ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                                [{"id": "associate-nsg", "kind": "association",
@@ -195,6 +207,7 @@ _MVP_ANALOGIES = {
     "azure.networkSecurityGroup": "a firewall rule list for a subnet or VM",
     "azure.routeTable": "a signpost list that can override where traffic goes",
     "azure.virtualNetworkPeering": "a private bridge between two VNets (not transitive)",
+    "azure.managedDisk": "a separate hard disk you attach to a VM for data",
 }
 
 # Palette label only where it differs from display_name (canvas VM is a
@@ -226,6 +239,23 @@ _MVP_CONFIG_FIELDS = {
         "os_disk_size_gb": {"key": "os_disk_size_gb",
                             "label": "OS disk size (GB)", "type": "number",
                             "default": 30, "min": 1, "max": 32767},
+    },
+    "azure.managedDisk": {
+        "disk_type": {"key": "disk_type", "label": "Disk type",
+                      "type": "select",
+                      "options": ["Premium SSD", "Standard SSD",
+                                  "Standard HDD"],
+                      "default": "Premium SSD"},
+        "size_gb": {"key": "size_gb", "label": "Disk size (GB)",
+                    "type": "number", "default": 128,
+                    "min": 1, "max": 32767},
+        # Attachment setting (stored per VM data_disks[] entry, not on
+        # the disk): Microsoft Learn DataDisk caching values
+        # None|ReadOnly|ReadWrite (checked 27 Dec 2026).
+        "host_caching": {"key": "host_caching", "label": "Host caching",
+                         "type": "select",
+                         "options": ["None", "ReadOnly", "ReadWrite"],
+                         "default": "None"},
     },
     "azure.networkInterface": {
         "private_ip_allocation": {
@@ -292,7 +322,11 @@ _SIMCORE_SCOPE = "docs/architecture/NETWORK_BEHAVIOR.md"
 # ARM type only where verified in-repo (Phase 1 remap example); rest stay
 # null/MISSING until docs-validated per type — never guessed.
 _ARM_TYPES = {"azure.networkSecurityGroup":
-              "Microsoft.Network/networkSecurityGroups"}
+              "Microsoft.Network/networkSecurityGroups",
+              # Microsoft Learn Microsoft.Compute/disks Bicep reference
+              # (checked 27 Dec 2026): sku Premium_LRS|StandardSSD_LRS|
+              # Standard_LRS, creationData.createOption Empty, diskSizeGB.
+              "azure.managedDisk": "Microsoft.Compute/disks"}
 _PARENT_SCOPE = {"azure.subnet": "resource", "azure.networkInterface": "resource",
                  "core.internet": "tenant", "hybrid.host": "resource",
                  "hybrid.router": "resource", "hybrid.onPremisesNetwork": "tenant"}
@@ -362,7 +396,14 @@ def build_registry(catalog, config_schemas):
             "ports": ports,
             **_v2_fields(type_id, caps, ports, contains,
                          analogy=_MVP_ANALOGIES.get(type_id),
-                         palette_label=_PALETTE_LABELS.get(type_id, display)),
+                         palette_label=_PALETTE_LABELS.get(type_id, display),
+                         # Managed Disk prices via the catalog
+                         # disk-storage service: no baseline meter is
+                         # mapped, so pricing stays MISSING (never
+                         # guessed from size/type).
+                         pricing=(_pricing_for_catalog("disk-storage")
+                                  if type_id == "azure.managedDisk"
+                                  else None)),
             "docs": [{"url": None, "checked_at": "2026-12-23",
                       "scope": _SIMCORE_SCOPE}],
         })

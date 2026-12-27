@@ -9,6 +9,8 @@ address_spaces[]), azure.subnet (parent=VNet, config prefix, optional
 nsg_id / route_table_id), azure.networkInterface (parent=subnet, config
 private_ip, optional nsg_id), azure.networkSecurityGroup (config rules[]),
 azure.routeTable (config routes[], propagate_gateway_routes),
+azure.managedDisk (config disk_type, size_gb; attached via VM/NIC
+config data_disks[] {disk_id, lun, host_caching}),
 azure.localNetworkGateway (config address_prefixes[]),
 azure.applicationSecurityGroup (no config; NICs join via config
 asg_ids[], NSG rules reference via source_asg_ids/destination_asg_ids),
@@ -264,6 +266,93 @@ def validate_topology(topology):
                 "invalid-config",
                 f"{res['id']}: os_disk_size_gb {size_gb!r} must be "
                 "1-32767 GB", res["id"]))
+
+    # Managed disks + VM data-disk attachments (M3). The disk is its own
+    # resource (config disk_type/size_gb); the attachment lives on the VM
+    # (workspace VM = NIC resource, azure.virtualMachine likewise) as
+    # config.data_disks[] = [{disk_id, lun, host_caching}]. A managed
+    # disk attaches to at most one VM (shared disks are not modelled),
+    # LUNs are unique per VM (Microsoft Learn DataDisk: lun "must be
+    # unique for each data disk attached to a VM"; caching values
+    # None|ReadOnly|ReadWrite — checked 27 Dec 2026). Size bounds match
+    # the registry inspector field (1-32767 GB, as for the OS disk).
+    for disk in of_type(topology, "azure.managedDisk"):
+        cfg = config(disk)
+        if "disk_type" in cfg and cfg["disk_type"] not in (
+                "Premium SSD", "Standard SSD", "Standard HDD"):
+            findings.append(finding(
+                "invalid-config",
+                f"{disk['id']}: disk_type {cfg['disk_type']!r} must be "
+                "one of ['Premium SSD', 'Standard SSD', 'Standard HDD']",
+                disk["id"]))
+        size_gb = cfg.get("size_gb")
+        if size_gb is not None and (isinstance(size_gb, bool)
+                                    or not isinstance(size_gb, (int, float))
+                                    or not 1 <= size_gb <= 32767):
+            findings.append(finding(
+                "invalid-config",
+                f"{disk['id']}: size_gb {size_gb!r} must be 1-32767 GB",
+                disk["id"]))
+    attached_to = {}
+    for res in resources:
+        if res.get("type") not in ("azure.networkInterface",
+                                   "azure.virtualMachine"):
+            continue
+        entries = config(res).get("data_disks")
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            findings.append(finding(
+                "invalid-config",
+                f"{res['id']}: data_disks must be a list of "
+                "{disk_id, lun, host_caching}", res["id"]))
+            continue
+        seen_luns = set()
+        for entry in entries:
+            if not isinstance(entry, dict) or not entry.get("disk_id"):
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: data_disks entry {entry!r} needs a "
+                    "disk_id", res["id"]))
+                continue
+            disk_id = entry["disk_id"]
+            disk = by_id.get(disk_id)
+            if disk is None or disk.get("type") != "azure.managedDisk":
+                findings.append(finding(
+                    "association-missing",
+                    f"{res['id']}: data_disks disk_id {disk_id!r} is not "
+                    "a managed disk in this topology", res["id"]))
+            elif disk_id in attached_to:
+                findings.append(finding(
+                    "disk-multiple-vms",
+                    f"{disk_id}: attached to both "
+                    f"{attached_to[disk_id]} and {res['id']}; a managed "
+                    "disk can attach to only one VM (detach it first)",
+                    disk_id))
+            else:
+                attached_to[disk_id] = res["id"]
+            lun = entry.get("lun")
+            if isinstance(lun, bool) or not isinstance(lun, int) or lun < 0:
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: data disk {disk_id} lun {lun!r} must "
+                    "be an integer >= 0", res["id"]))
+            elif lun in seen_luns:
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: data disk {disk_id} lun {lun} is "
+                    "already used by another data disk on this VM; LUNs "
+                    "must be unique per VM", res["id"]))
+            else:
+                seen_luns.add(lun)
+            caching = entry.get("host_caching")
+            if caching is not None and caching not in (
+                    "None", "ReadOnly", "ReadWrite"):
+                findings.append(finding(
+                    "invalid-config",
+                    f"{res['id']}: data disk {disk_id} host_caching "
+                    f"{caching!r} must be one of "
+                    "['None', 'ReadOnly', 'ReadWrite']", res["id"]))
 
     # Dual-stack NICs: IPv6 alongside IPv4 (Microsoft Learn IPv6 overview,
     # checked 23 Dec 2026: each NIC must include at least one IPv4 IP

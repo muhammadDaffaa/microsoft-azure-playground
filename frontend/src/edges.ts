@@ -18,7 +18,7 @@ export interface TypedEdge {
 }
 
 export const EDGE_LEGEND: { relationship: RelationshipKind; label: string }[] = [
-  { relationship: 'association', label: 'Dashed line = NSG / route table association (a real setting)' },
+  { relationship: 'association', label: 'Dashed line = NSG / route table / data disk association (a real setting)' },
   { relationship: 'connectivity', label: 'Solid line = VNet peering (traffic can flow between the VNets)' },
   { relationship: 'connectivity-overlay', label: 'Orange line = connection test path only (not a cable)' },
 ];
@@ -44,6 +44,17 @@ export function buildEdges(
         style: { strokeDasharray: '5 4' },
         data: { relationship: 'association' },
       });
+    }
+    if (r.kind === 'vm') {
+      for (const d of r.dataDisks ?? []) {
+        if (!resources.some((x) => x.id === d.diskId && x.kind === 'managedDisk')) continue;
+        out.push({
+          id: `assoc-disk-${r.id}-${d.diskId}`, source: r.id, target: d.diskId,
+          sourceHandle: 'data-disk-out', targetHandle: 'data-disk-in',
+          label: `Data disk LUN ${d.lun}`, style: { strokeDasharray: '5 4' },
+          data: { relationship: 'association' as const },
+        });
+      }
     }
     if (r.kind === 'peering' && r.localVnetId && r.remoteVnetId
       && r.localVnetId !== r.remoteVnetId) {

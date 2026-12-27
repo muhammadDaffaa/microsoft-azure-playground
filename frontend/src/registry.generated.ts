@@ -258,8 +258,13 @@ export const CATALOG_COPY: Record<string, RegistryCopy> = {
  }
 };
 
-/** Registry type id -> copy for the six canvas (MVP palette) types. */
+/** Registry type id -> copy for the seven canvas (MVP palette) types. */
 export const MVP_COPY: Record<string, RegistryCopy> = {
+ "azure.managedDisk": {
+  "analogy": "a separate hard disk you attach to a VM for data",
+  "palette_label": "Managed Disk",
+  "purpose": null
+ },
  "azure.networkSecurityGroup": {
   "analogy": "a firewall rule list for a subnet or VM",
   "palette_label": "Network Security Group",
@@ -307,6 +312,38 @@ export interface RegistryConfigField {
 /** Registry type id -> inspector-rendered config fields (options +
  *  defaults). Key-only registry fields are not projected. */
 export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
+ "azure.managedDisk": [
+  {
+   "default": "Premium SSD",
+   "key": "disk_type",
+   "label": "Disk type",
+   "options": [
+    "Premium SSD",
+    "Standard SSD",
+    "Standard HDD"
+   ],
+   "type": "select"
+  },
+  {
+   "default": 128,
+   "key": "size_gb",
+   "label": "Disk size (GB)",
+   "max": 32767,
+   "min": 1,
+   "type": "number"
+  },
+  {
+   "default": "None",
+   "key": "host_caching",
+   "label": "Host caching",
+   "options": [
+    "None",
+    "ReadOnly",
+    "ReadWrite"
+   ],
+   "type": "select"
+  }
+ ],
  "azure.networkInterface": [
   {
    "default": "Static",

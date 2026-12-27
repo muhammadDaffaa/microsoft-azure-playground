@@ -88,7 +88,7 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await expect(page.getByText(/Availability model in Southeast Asia/)).toBeVisible();
   await page.getByRole('button', { name: /Estimate cost in Southeast Asia/ }).click();
   await expect(page.locator('.cost')).toContainText(/ESTIMATE \$[\d.]+\/month/, { timeout: 60_000 });
-  await expect(page.locator('.cost')).toContainText('subnet/NSG unpriced');
+  await expect(page.locator('.cost')).toContainText('unpriced (no baseline)');
   // Parity state persists through save + reopen.
   await page.getByText('File ▾').click();
   await page.getByRole('button', { name: /^Save #\d+$/ }).click();

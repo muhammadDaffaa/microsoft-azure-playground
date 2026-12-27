@@ -9,7 +9,7 @@ full generation.
 
 - **Backend single source** (`app/registry.py`): palette copy
   (`copy.purpose` from `catalog.json`, `copy.analogy` for the 47 playable
-  services + 6 canvas types, `copy.palette_label`), pricing baseline
+  services + 7 canvas types (incl. Managed Disk, M3), `copy.palette_label`), pricing baseline
   mapping (`pricing` from `app/pricing.py`: 32 `baseline`, 15
   `usage-only` with reason, everything else `MISSING`), and
   inspector-rendered MVP config fields (`config_schema` label/type/
@@ -19,7 +19,7 @@ full generation.
 - **Generator** (`scripts/generate_frontend_registry.py`, `--check` for
   CI/manual): renders the checked-in `frontend/src/registry.generated.ts`
   from `build_registry()`. Consumer projection only — playable copy,
-  six canvas types' copy, config fields/defaults, pricing mapping.
+  seven canvas types' copy, config fields/defaults, pricing mapping.
   Capabilities/ports/containment/`arm_type` and catalog-only copy stay
   backend/API-served (no frontend consumer; projecting them would only
   bloat the entry bundle).

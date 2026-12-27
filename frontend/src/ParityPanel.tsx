@@ -204,7 +204,7 @@ export function ParityPanel() {
             <strong>{cost.estimate.label} ${cost.estimate.monthly_total.toFixed(2)}/month</strong>
             {' '}({cost.estimate.currency}, {regionName(cost.estimate.region)},{' '}
             {cost.estimate.priced_nodes}/{cost.estimate.total_nodes} priced
-            {cost.unpriced ? `, ${cost.unpriced} subnet/NSG unpriced` : ''})
+            {cost.unpriced ? `, ${cost.unpriced} unpriced (no baseline)` : ''})
           </p>
           <ul>
             {cost.estimate.lines.map((l) => (

@@ -31,6 +31,7 @@ const KIND_LABEL: Record<ResourceKind, string> = {
   vnet: 'Virtual Network',
   subnet: 'Subnet',
   vm: 'Virtual Machine (NIC)',
+  managedDisk: 'Managed Disk',
   nsg: 'Network Security Group',
   routeTable: 'Route Table',
   peering: 'Virtual Network Peering',
@@ -96,8 +97,26 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
         : 'no route table associated';
       return `prefix ${orMissing(r.prefix)}; ${nsgText}; ${rtText}`;
     }
-    case 'vm':
-      return `private IP ${orMissing(r.privateIp)}; ${nsgText}`;
+    case 'vm': {
+      const disks = (r.dataDisks ?? []).map((d) => {
+        const disk = byId.get(d.diskId);
+        return `${cell(disk?.name ?? d.diskId)} (${code(d.diskId)}, ` +
+          `LUN ${d.lun}, host caching ${cell(d.hostCaching)})`;
+      });
+      return `private IP ${orMissing(r.privateIp)}; ${nsgText}; ` +
+        `OS disk ${orMissing(r.osDiskType)} ${r.osDiskSizeGb ?? 'MISSING'} GB; ` +
+        `data disks: ${disks.length ? disks.join('; ') : 'none attached'}`;
+    }
+    case 'managedDisk': {
+      const owner = [...byId.values()].find((x) =>
+        x.dataDisks?.some((d) => d.diskId === r.id));
+      const att = owner?.dataDisks?.find((d) => d.diskId === r.id);
+      return `type ${orMissing(r.diskType)}; size ${r.sizeGb ?? 'MISSING'} GB; ` +
+        (owner && att
+          ? `attached to ${cell(owner.name)} (${code(owner.id)}), ` +
+            `LUN ${att.lun}, host caching ${cell(att.hostCaching)}`
+          : 'not attached to any VM');
+    }
     case 'nsg': {
       const rules = r.rules ?? [];
       if (!rules.length) return '0 custom rule(s)';

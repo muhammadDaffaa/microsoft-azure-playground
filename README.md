@@ -156,6 +156,23 @@ Prevention blocks SQLi in simulation, Detection logs only. Toolbar chip is
 server-validated chain, broken chain = 422; `controls.waf` follows AWAF
 Prevention). Presets/labs keep their own hierarchy and are not gated.
 
+## Managed Disk + data disks (M3, 27 Dec 2026)
+**Managed Disk** is a canvas resource (palette, registry type
+`azure.managedDisk`): inspector disk type (Premium SSD / Standard SSD /
+Standard HDD) + size GB (1–32767). Attach/detach to a VM from either
+inspector (or drag VM → disk); the attachment carries LUN + host caching
+(None/ReadOnly/ReadWrite) and the VM inspector lists its attached data
+disks. Validation (simcore + canvas summary): a disk attached to more
+than one VM is an error, LUNs must be unique per VM, size/type/caching
+bounds are checked, an unattached disk warns. Save/import round-trips
+disk + attachment in schema v3 topology; the VM OS-disk fields remain
+separate. Bicep exports `Microsoft.Compute/disks` plus the exact
+`storageProfile.dataDisks` TODO entry (the VM resource itself is still a
+TODO); Terraform exports `azurerm_managed_disk` plus the
+`azurerm_virtual_machine_data_disk_attachment` TODO snippet. Cost: no
+baseline meter is mapped for managed disks, so the estimate reports
+MISSING for `disk-storage` — never guessed from size/type.
+
 ## Dynamic connection web (22 Dec 2026)
 Links are curved SVG paths whose DOM is preserved across renders: new links
 draw progressively source -> target (staggered on preset/project/lab load),

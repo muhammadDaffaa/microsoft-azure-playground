@@ -57,6 +57,7 @@ export const KIND_ICONS: Record<string, KindIcon> = {
   vnet: { slug: 'virtual-network', productName: 'Virtual Network' },
   subnet: { slug: null, productName: 'Subnet' },
   vm: { slug: 'virtual-machines', productName: 'Virtual Machine' },
+  managedDisk: { slug: 'disk-storage', productName: 'Managed Disk' },
   nsg: { slug: null, productName: 'Network Security Group' },
   'route-table': { slug: null, productName: 'Route Table' },
   routeTable: { slug: null, productName: 'Route Table' },
