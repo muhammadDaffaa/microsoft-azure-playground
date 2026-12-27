@@ -131,3 +131,20 @@ describe('M2-1 save conflict client', () => {
       .rejects.toMatchObject({ currentName: 'v2', currentUpdatedAt: 200.5 });
   });
 });
+
+describe('M2 revisions client', () => {
+  it('lists revisions and restores one, returning the new save token', async () => {
+    const { listRevisions, restoreRevision } = await import('./api');
+    let fn = mockFetch({ revisions: [
+      { id: 5, name: 'v1', created_at: 100, resource_count: 3 }], count: 1 });
+    const revs = await listRevisions(9);
+    expect(revs[0]).toMatchObject({ id: 5, name: 'v1', resource_count: 3 });
+    expect(fn.mock.calls[0][0]).toBe('/api/projects/9/revisions');
+
+    fn = mockFetch({ id: 9, restored_revision: 5, name: 'v1', updated_at: 200.5 });
+    const restored = await restoreRevision(9, 5);
+    expect(restored.updated_at).toBe(200.5);
+    expect(fn.mock.calls[0][0]).toBe('/api/projects/9/revisions/5/restore');
+    expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST');
+  });
+});
