@@ -26,7 +26,8 @@ from app.simcore import (ENGINE_VERSION as _ENGINE_VERSION,
                          http_test as _http_test, nsg_trace as _nsg_trace,
                          ping as _ping, snapshot_hash as _snapshot_hash,
                          tcp_test as _tcp_test,
-                         traceroute as _traceroute, validate_topology as _validate_topology)
+                         traceroute as _traceroute, validate_topology as _validate_topology,
+                         collect_issues as _collect_issues)
 from app.resource_config import (SCHEMAS as CONFIG_SCHEMAS, clean_config,
                                  config_findings, schemas_payload)
 from app.connected import import_azure_snapshot
@@ -159,7 +160,7 @@ def _rate_limit(request: Request):
     path, method = request.url.path, request.method
     if not path.startswith("/api/"):
         return None
-    if path in ("/api/simulate", "/api/cost") or path.startswith("/api/diagnostics/") or path.endswith("/run") \
+    if path in ("/api/simulate", "/api/cost", "/api/validate-topology") or path.startswith("/api/diagnostics/") or path.endswith("/run") \
             or (path.startswith("/api/mvp-labs/") and path.endswith("/validate")) \
             or (path.startswith("/api/simulation-runs/") and path.endswith("/replay")):
         return "simulate", int(os.environ.get("RATE_LIMIT_SIMULATE_PER_MIN", "120"))
@@ -1236,6 +1237,24 @@ def _checked_topology(topology) -> dict:
     if findings:
         raise HTTPException(422, {"findings": findings})
     return topo
+
+@app.post("/api/validate-topology")
+def validate_topology_endpoint(r: DiagnosticRequest):
+    """Canvas-wide validation summary (M2): all design issues at once.
+
+    Read-only view over simcore collect_issues (validate_topology + NSG
+    rule validation); invalid designs return 200 with issues, only a
+    malformed/oversized topology is a 422. Nothing is saved or repaired.
+    """
+    topo = r.topology or {}
+    resources = topo.get("resources") or []
+    connections = topo.get("connections") or []
+    if not isinstance(resources, list) or len(resources) > 200:
+        raise HTTPException(422, "topology.resources must be a list of <=200")
+    if not isinstance(connections, list) or len(connections) > 400:
+        raise HTTPException(422, "topology.connections must be a list of <=400")
+    issues = _collect_issues(topo)
+    return {"valid": not issues, "issues": issues}
 
 def _execute_diagnostic(kind, topology, f):
     """Run one diagnostic over simcore. Shared by the endpoints and by

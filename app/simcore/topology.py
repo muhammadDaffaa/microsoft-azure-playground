@@ -34,6 +34,7 @@ allow_forwarded_traffic, allow_gateway_transit, use_remote_gateways).
 from __future__ import annotations
 
 from .ipam import finding, is_reserved, overlaps, parse_ip, parse_network
+from .nsg import validate_rules
 
 
 def resources_by_id(topology):
@@ -376,6 +377,14 @@ def validate_topology(topology):
                     "invalid-config",
                     f"{table['id']}: route {route.get('name')!r} "
                     "VirtualAppliance requires next_hop_ip", table["id"]))
+            elif route.get("next_hop_ip"):
+                try:
+                    parse_ip(route["next_hop_ip"])
+                except ValueError as e:
+                    findings.append(finding(
+                        "invalid-ip",
+                        f"{table['id']}: route {route.get('name')!r} "
+                        f"next hop {e}", table["id"]))
             if route_service_tag(route) is None:
                 try:
                     prefix = str(parse_network(route.get("prefix") or ""))
@@ -486,6 +495,30 @@ def validate_topology(topology):
                             f"{conn.get('id')}: address spaces {a} and {b} overlap; "
                             "peering/VPN requires non-overlapping spaces",
                             conn.get("id")))
+    return findings
+
+
+def collect_issues(topology):
+    """Canvas-wide validation summary: every issue in the design at once.
+
+    Reuses validate_topology (addressing, overlaps, duplicate IPs/ids,
+    missing parents/associations/connections, peering same-VNet, route
+    shape, config values) and adds NSG rule findings from
+    nsg.validate_rules, which validate_topology alone does not cover.
+    Read-only: reports, never repairs. Empty list = no issues found.
+    """
+    findings = validate_topology(topology)
+    # A peering to itself also overlaps itself; report the root cause once.
+    same_vnet = {c.get("id") for c in topology.get("connections", [])
+                 if c.get("type") == "azure.virtualNetworkPeering"
+                 and c.get("from") and c.get("from") == c.get("to")}
+    findings = [f for f in findings
+                if not (f["code"] == "connection-overlap"
+                        and f["resource_id"] in same_vnet)]
+    for nsg in of_type(topology, "azure.networkSecurityGroup"):
+        for message in validate_rules(config(nsg).get("rules") or []):
+            findings.append(finding(
+                "nsg-rule-invalid", f"{nsg['id']}: {message}", nsg["id"]))
     return findings
 
 
