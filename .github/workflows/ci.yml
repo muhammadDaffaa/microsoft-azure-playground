@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python deps
+        run: pip install -r requirements.txt pytest
+      - name: Backend gate (pytest + JSON)
+        run: bash scripts/ci.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Frontend tests + build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
