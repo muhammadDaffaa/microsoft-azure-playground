@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, Controls, Handle, Position, SelectionMode,
   useNodesState,
@@ -6,10 +6,6 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { selectCostStale, selectStale, useStore, type Mode } from './store';
-import { designToMarkdown, markdownFilename } from './markdownExport';
-import { bicepFilename, designToBicep } from './bicepExport';
-import { designToTerraform, terraformFilename } from './terraformExport';
-import { pngFilename, renderPngBlob } from './pngExport';
 import { ICON_ATTRIBUTION, catalogIconUrl, kindIcon } from './icons';
 import {
   copySharedProject, createShare, deleteProject, duplicateProject,
@@ -23,10 +19,8 @@ import {
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
-import { ParityPanel } from './ParityPanel';
 import { buildEdges, EDGE_LEGEND } from './edges';
 import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
-import { LabsPanel } from './LabsPanel';
 import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 import {
   collectCanvasIssues, mergeIssues, type ServerFinding,
@@ -36,6 +30,14 @@ import {
   planKeyboardDelete,
 } from './keyboardDelete';
 import { restoreConfirmText, revisionSummary } from './revisions';
+
+// Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
+// labs + run history) and the setup/regions/cost panel load as separate
+// chunks; export generators load on click via dynamic import below.
+const LabsPanel = lazy(() =>
+  import('./LabsPanel').then((m) => ({ default: m.LabsPanel })));
+const ParityPanel = lazy(() =>
+  import('./ParityPanel').then((m) => ({ default: m.ParityPanel })));
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -613,38 +615,54 @@ function Workspace() {
     s.setNotice('Exported project JSON (schema v3)');
   }
 
-  function onExportMarkdown() {
+  async function onExportMarkdown() {
     const generatedAt = new Date();
     const name = s.projectName.trim() || 'Basic VNet lab';
-    const markdown = designToMarkdown({
-      projectName: name,
-      projectId: s.projectId,
-      resources: s.resources,
-      meta: s.meta,
-      generatedAt,
-      cost: s.cost ? { ...s.cost, stale: selectCostStale(s) } : null,
-      simulation: s.result ? { result: s.result, stale } : null,
-      lab: s.latestLab,
-    });
-    download(markdownFilename(name, generatedAt), markdown, 'text/markdown');
-    s.setNotice('Exported design summary (Markdown)');
+    try {
+      const { designToMarkdown, markdownFilename } = await import('./markdownExport');
+      const markdown = designToMarkdown({
+        projectName: name,
+        projectId: s.projectId,
+        resources: s.resources,
+        meta: s.meta,
+        generatedAt,
+        cost: s.cost ? { ...s.cost, stale: selectCostStale(s) } : null,
+        simulation: s.result ? { result: s.result, stale } : null,
+        lab: s.latestLab,
+      });
+      download(markdownFilename(name, generatedAt), markdown, 'text/markdown');
+      s.setNotice('Exported design summary (Markdown)');
+    } catch (e) {
+      s.setError(`Markdown export failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
-  function onExportBicep() {
+  async function onExportBicep() {
     const name = s.projectName.trim() || 'Basic VNet lab';
-    download(bicepFilename(name), designToBicep(name, s.resources), 'text/plain');
-    s.setNotice('Exported Bicep (design topology; TODO comments where the design is silent)');
+    try {
+      const { bicepFilename, designToBicep } = await import('./bicepExport');
+      download(bicepFilename(name), designToBicep(name, s.resources), 'text/plain');
+      s.setNotice('Exported Bicep (design topology; TODO comments where the design is silent)');
+    } catch (e) {
+      s.setError(`Bicep export failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
-  function onExportTerraform() {
+  async function onExportTerraform() {
     const name = s.projectName || 'azure-playground';
-    download(terraformFilename(name), designToTerraform(name, s.resources), 'text/plain');
-    s.setNotice('Exported Terraform (design topology; TODO comments where the design is silent)');
+    try {
+      const { designToTerraform, terraformFilename } = await import('./terraformExport');
+      download(terraformFilename(name), designToTerraform(name, s.resources), 'text/plain');
+      s.setNotice('Exported Terraform (design topology; TODO comments where the design is silent)');
+    } catch (e) {
+      s.setError(`Terraform export failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   async function onExportPng() {
     s.setError(null);
     const name = s.projectName.trim() || 'Basic VNet lab';
     try {
+      const { pngFilename, renderPngBlob } = await import('./pngExport');
       download(pngFilename(name), await renderPngBlob(name, s.resources));
       s.setNotice('Exported canvas diagram (PNG)');
     } catch (e) {
@@ -852,9 +870,9 @@ function Workspace() {
             <summary>Export ▾</summary>
             <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
               <button onClick={onExport}>Export JSON</button>
-              <button onClick={onExportMarkdown}>Export Markdown</button>
-              <button onClick={onExportBicep}>Export Bicep</button>
-              <button onClick={onExportTerraform}>Export Terraform</button>
+              <button onClick={() => void onExportMarkdown()}>Export Markdown</button>
+              <button onClick={() => void onExportBicep()}>Export Bicep</button>
+              <button onClick={() => void onExportTerraform()}>Export Terraform</button>
               <button onClick={() => void onExportPng()}>Export PNG</button>
             </div>
           </details>
@@ -1048,7 +1066,11 @@ function Workspace() {
         </h3>
         {leftOpen && (
           <>
-            {s.mode === 'Learn' ? <LabsPanel /> : s.mode === 'Test' ? (
+            {s.mode === 'Learn' ? (
+              <Suspense fallback={<p className="muted">Loading labs…</p>}>
+                <LabsPanel />
+              </Suspense>
+            ) : s.mode === 'Test' ? (
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
@@ -1104,7 +1126,11 @@ function Workspace() {
                 </ul>
               </>
             )}
-            {s.mode === 'Build' && <ParityPanel />}
+            {s.mode === 'Build' && (
+              <Suspense fallback={<p className="muted">Loading setup &amp; cost panel…</p>}>
+                <ParityPanel />
+              </Suspense>
+            )}
           </>
         )}
       </aside>
