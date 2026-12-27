@@ -3,6 +3,7 @@
 // fetched, computed as an Azure fact, or invented here. Absent data is
 // labelled MISSING; money is labelled ESTIMATE (never a commitment).
 import type { LabResource, ResourceKind, SimResult } from './types';
+import { peeringFlags } from './topology';
 import type { CostEstimate, ProjectMeta } from './parity';
 import type { MvpValidateResult, ScenarioRunResult } from './labs';
 
@@ -35,6 +36,10 @@ const KIND_LABEL: Record<ResourceKind, string> = {
   nsg: 'Network Security Group',
   routeTable: 'Route Table',
   peering: 'Virtual Network Peering',
+  vpnGateway: 'VPN Gateway',
+  localNetworkGateway: 'Local Network Gateway',
+  vpnConnection: 'VPN Connection',
+  nva: 'Network Virtual Appliance (NVA)',
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -139,13 +144,43 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
     case 'peering': {
       const local = r.localVnetId ? byId.get(r.localVnetId) : undefined;
       const remote = r.remoteVnetId ? byId.get(r.remoteVnetId) : undefined;
+      const flags = peeringFlags(r);
+      const half = (f: typeof flags.local) =>
+        `access ${f.allowVirtualNetworkAccess ? 'on' : 'off'}, ` +
+        `forwarded ${f.allowForwardedTraffic ? 'on' : 'off'}, ` +
+        `gateway transit ${f.allowGatewayTransit ? 'on' : 'off'}, ` +
+        `use remote gateways ${f.useRemoteGateways ? 'on' : 'off'}`;
       return `${cell(local?.name ?? r.localVnetId ?? 'MISSING')} ⇄ ` +
         `${cell(remote?.name ?? r.remoteVnetId ?? 'MISSING')}; ` +
-        `access ${r.allowVirtualNetworkAccess === false ? 'off' : 'on'}, ` +
-        `forwarded ${r.allowForwardedTraffic ? 'on' : 'off'}, ` +
-        `gateway transit ${r.allowGatewayTransit ? 'on' : 'off'}, ` +
-        `use remote gateways ${r.useRemoteGateways ? 'on' : 'off'}`;
+        `local→remote: ${half(flags.local)}; ` +
+        `remote→local: ${half(flags.remote)}`;
     }
+    case 'vpnGateway': {
+      const vnet = r.parentId ? byId.get(r.parentId) : undefined;
+      const hasGatewaySubnet = [...byId.values()].some((x) =>
+        x.kind === 'subnet' && x.parentId === r.parentId
+        && x.name === 'GatewaySubnet');
+      return `SKU ${orMissing(r.sku)}; VNet ` +
+        `${cell(vnet?.name ?? r.parentId ?? 'MISSING')}; GatewaySubnet ` +
+        `${hasGatewaySubnet ? 'present' : 'MISSING (Azure requires a subnet named exactly GatewaySubnet, /27 or larger recommended)'}`;
+    }
+    case 'localNetworkGateway':
+      return `gateway IP ${orMissing(r.gatewayIp)}; on-premises ` +
+        `prefixes ${(r.addressPrefixes ?? []).length
+          ? (r.addressPrefixes ?? []).map(cell).join(', ') : 'MISSING'}; ` +
+        `test host ${orMissing(r.testHostIp)}`;
+    case 'vpnConnection': {
+      const gw = r.vpnGatewayId ? byId.get(r.vpnGatewayId) : undefined;
+      const lng = r.localNetworkGatewayId
+        ? byId.get(r.localNetworkGatewayId) : undefined;
+      return `${cell(gw?.name ?? r.vpnGatewayId ?? 'MISSING')} ⇄ ` +
+        `${cell(lng?.name ?? r.localNetworkGatewayId ?? 'MISSING')}; ` +
+        `tunnel ${orMissing(r.tunnelState ?? 'connected')}; ` +
+        `BGP ${r.bgp ? 'on' : 'off'}`;
+    }
+    case 'nva':
+      return `private IP ${orMissing(r.privateIp)}; IP forwarding ` +
+        `${r.forwardingEnabled === false ? 'off' : 'on'}`;
   }
 }
 
@@ -240,7 +275,7 @@ function connectionsSection(resources: LabResource[]): string[] {
       : ['MISSING — no containment or NSG-association connections in the current design.']),
     '',
     'Note: the workspace records no other explicit connection objects ' +
-    '(e.g. peerings or VPN connections are not part of this design state).',
+    '(values the design does not carry are labelled MISSING, never invented).',
   ];
 }
 

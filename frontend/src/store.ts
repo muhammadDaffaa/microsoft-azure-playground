@@ -34,6 +34,9 @@ function cloneResources(rs: LabResource[]): LabResource[] {
     ...r, rules: r.rules?.map((x) => ({ ...x })),
     routes: r.routes?.map((x) => ({ ...x })),
     dataDisks: r.dataDisks?.map((x) => ({ ...x })),
+    addressPrefixes: r.addressPrefixes ? [...r.addressPrefixes] : undefined,
+    peeringLocal: r.peeringLocal ? { ...r.peeringLocal } : undefined,
+    peeringRemote: r.peeringRemote ? { ...r.peeringRemote } : undefined,
   }));
 }
 
@@ -246,6 +249,34 @@ export const useStore = create<State>((set, get) => {
         localVnetId: vnets[0]?.id, remoteVnetId: vnets[1]?.id ?? vnets[0]?.id,
         x: 700, y: 40 + count * 120,
       };
+    } else if (kind === 'vpnGateway') {
+      // Lives in a VNet (its GatewaySubnet); validation warns plainly
+      // until a subnet named exactly GatewaySubnet exists there.
+      parent = resources.find((r) => r.kind === 'vnet')?.id;
+      extra = { sku: 'VpnGw1AZ', x: 40, y: 250 };
+    } else if (kind === 'localNetworkGateway') {
+      // On-premises side: example documentation-range device IP +
+      // private prefix + modelled test host, all editable.
+      extra = {
+        gatewayIp: '203.0.113.1',
+        addressPrefixes: ['192.168.10.0/24'],
+        testHostIp: '192.168.10.5',
+        x: 720, y: 200 + count * 120,
+      };
+    } else if (kind === 'vpnConnection') {
+      extra = {
+        vpnGatewayId: resources.find((r) => r.kind === 'vpnGateway')?.id,
+        localNetworkGatewayId:
+          resources.find((r) => r.kind === 'localNetworkGateway')?.id,
+        tunnelState: 'connected',
+        x: 720, y: 340 + count * 120,
+      };
+    } else if (kind === 'nva') {
+      parent = resources.find((r) => r.kind === 'subnet')?.id;
+      extra = {
+        privateIp: `10.0.1.${count + 10}`, forwardingEnabled: true,
+        x: 150, y: 60 + (count % 3) * 60,
+      };
     } else {
       // NSG: nest in, and associate to, the first subnet without one.
       const subnet =
@@ -276,10 +307,14 @@ export const useStore = create<State>((set, get) => {
     set({
       resources: get().resources
         .filter((r) => !doomed.has(r.id))
-        // A peering whose VNet is gone is dangling; remove it too.
+        // A peering/VPN connection whose endpoint is gone is dangling.
         .filter((r) => !(r.kind === 'peering'
           && ((r.localVnetId && doomed.has(r.localVnetId))
             || (r.remoteVnetId && doomed.has(r.remoteVnetId)))))
+        .filter((r) => !(r.kind === 'vpnConnection'
+          && ((r.vpnGatewayId && doomed.has(r.vpnGatewayId))
+            || (r.localNetworkGatewayId
+              && doomed.has(r.localNetworkGatewayId)))))
         .map((r) => ({
           ...r,
           ...(r.nsgId && doomed.has(r.nsgId) ? { nsgId: undefined } : {}),

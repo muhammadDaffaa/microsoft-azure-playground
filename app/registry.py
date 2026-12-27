@@ -101,7 +101,7 @@ _MVP = {
                          [], ["sku", "active_active", "bgp"]),
     "azure.localNetworkGateway": ("Local Network Gateway", "Networking",
                                   ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
-                                  [], [], ["gateway_ip", "address_prefixes"]),
+                                  [], [], ["gateway_ip", "address_prefixes", "test_host_ip"]),
     "azure.vpnConnection": ("VPN Connection", "Networking",
                             ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                             [], [], ["state", "bgp"]),
@@ -208,6 +208,10 @@ _MVP_ANALOGIES = {
     "azure.routeTable": "a signpost list that can override where traffic goes",
     "azure.virtualNetworkPeering": "a private bridge between two VNets (not transitive)",
     "azure.managedDisk": "a separate hard disk you attach to a VM for data",
+    "azure.vpnGateway": "the Azure end of the private tunnel to your office",
+    "azure.localNetworkGateway": "Azure's address book entry for your office VPN device",
+    "azure.vpnConnection": "the tunnel itself between Azure and your office",
+    "azure.virtualAppliance": "a traffic inspector/router VM that forwards packets",
 }
 
 # Palette label only where it differs from display_name (canvas VM is a
@@ -272,7 +276,7 @@ _MVP_CONFIG_FIELDS = {
     "azure.virtualNetworkPeering": {
         "allow_virtual_network_access": {
             "key": "allow_virtual_network_access",
-            "label": "Allow virtual network access (both directions)",
+            "label": "Allow virtual network access",
             "type": "bool", "default": True},
         "allow_forwarded_traffic": {
             "key": "allow_forwarded_traffic",
@@ -280,12 +284,46 @@ _MVP_CONFIG_FIELDS = {
             "type": "bool", "default": False},
         "allow_gateway_transit": {
             "key": "allow_gateway_transit",
-            "label": "Allow gateway transit (local VNet shares its gateway)",
+            "label": "Allow gateway transit (this VNet shares its gateway)",
             "type": "bool", "default": False},
         "use_remote_gateways": {
             "key": "use_remote_gateways",
-            "label": "Use remote gateways (remote VNet uses the local gateway)",
+            "label": "Use remote gateways (this VNet uses the peer gateway)",
             "type": "bool", "default": False},
+    },
+    # Hybrid + NVA (M3 canvas). SKU options mirror
+    # app/resource_config.py "vpn-gateway"; tunnel state is the modelled
+    # connection state simcore routing/traffic honour.
+    "azure.vpnGateway": {
+        "sku": {"key": "sku", "label": "SKU", "type": "select",
+                "options": ["VpnGw1AZ", "VpnGw2AZ", "VpnGw1", "VpnGw2"],
+                "default": "VpnGw1AZ"},
+    },
+    "azure.localNetworkGateway": {
+        "gateway_ip": {"key": "gateway_ip",
+                       "label": "Gateway IP (on-premises VPN device)",
+                       "type": "text", "default": ""},
+        "address_prefixes": {"key": "address_prefixes",
+                             "label": "On-premises address prefixes",
+                             "type": "text", "default": ""},
+        "test_host_ip": {"key": "test_host_ip",
+                         "label": "On-premises test host IP",
+                         "type": "text", "default": ""},
+    },
+    "azure.vpnConnection": {
+        "state": {"key": "state", "label": "Tunnel state",
+                  "type": "select",
+                  "options": ["connected", "disconnected"],
+                  "default": "connected"},
+        "bgp": {"key": "bgp", "label": "BGP (learn routes dynamically)",
+                "type": "bool", "default": False},
+    },
+    "azure.virtualAppliance": {
+        "forwarding": {"key": "forwarding",
+                       "label": "IP forwarding enabled",
+                       "type": "bool", "default": True},
+        "private_ip": {"key": "private_ip", "label": "Private IP",
+                       "type": "text", "default": ""},
     },
 }
 
@@ -326,7 +364,17 @@ _ARM_TYPES = {"azure.networkSecurityGroup":
               # Microsoft Learn Microsoft.Compute/disks Bicep reference
               # (checked 27 Dec 2026): sku Premium_LRS|StandardSSD_LRS|
               # Standard_LRS, creationData.createOption Empty, diskSizeGB.
-              "azure.managedDisk": "Microsoft.Compute/disks"}
+              "azure.managedDisk": "Microsoft.Compute/disks",
+              # Microsoft Learn Bicep references (checked 27 Dec 2026):
+              # virtualNetworkGateways/localNetworkGateways/connections
+              # @2023-11-01 (sku/gatewayType Vpn/vpnType RouteBased,
+              # gatewayIpAddress + localNetworkAddressSpace,
+              # connectionType IPsec + virtualNetworkGateway1 /
+              # localNetworkGateway2 / sharedKey).
+              "azure.vpnGateway": "Microsoft.Network/virtualNetworkGateways",
+              "azure.localNetworkGateway":
+                  "Microsoft.Network/localNetworkGateways",
+              "azure.vpnConnection": "Microsoft.Network/connections"}
 _PARENT_SCOPE = {"azure.subnet": "resource", "azure.networkInterface": "resource",
                  "core.internet": "tenant", "hybrid.host": "resource",
                  "hybrid.router": "resource", "hybrid.onPremisesNetwork": "tenant"}
@@ -403,6 +451,8 @@ def build_registry(catalog, config_schemas):
                          # guessed from size/type).
                          pricing=(_pricing_for_catalog("disk-storage")
                                   if type_id == "azure.managedDisk"
+                                  else _pricing_for_catalog("vpn-gateway")
+                                  if type_id == "azure.vpnGateway"
                                   else None)),
             "docs": [{"url": None, "checked_at": "2026-12-23",
                       "scope": _SIMCORE_SCOPE}],

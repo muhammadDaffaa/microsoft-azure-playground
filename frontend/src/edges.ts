@@ -19,7 +19,7 @@ export interface TypedEdge {
 
 export const EDGE_LEGEND: { relationship: RelationshipKind; label: string }[] = [
   { relationship: 'association', label: 'Dashed line = NSG / route table / data disk association (a real setting)' },
-  { relationship: 'connectivity', label: 'Solid line = VNet peering (traffic can flow between the VNets)' },
+  { relationship: 'connectivity', label: 'Solid line = VNet peering / VPN tunnel (traffic can flow when connected)' },
   { relationship: 'connectivity-overlay', label: 'Orange line = connection test path only (not a cable)' },
 ];
 
@@ -55,6 +55,23 @@ export function buildEdges(
           data: { relationship: 'association' as const },
         });
       }
+    }
+    if (r.kind === 'vpnConnection' && r.vpnGatewayId
+      && r.localNetworkGatewayId) {
+      const connected = (r.tunnelState ?? 'connected') === 'connected';
+      out.push({
+        id: `vpn-in-${r.id}`, source: r.vpnGatewayId, target: r.id,
+        sourceHandle: 'vpn-out', targetHandle: 'vpn-in',
+        label: connected ? 'VPN tunnel (connected)' : 'VPN tunnel (disconnected)',
+        style: connected ? { strokeWidth: 2 } : { strokeWidth: 2, strokeDasharray: '2 4' },
+        data: { relationship: 'connectivity' },
+      }, {
+        id: `vpn-out-${r.id}`, source: r.id, target: r.localNetworkGatewayId,
+        sourceHandle: 'vpn-out', targetHandle: 'vpn-in',
+        label: connected ? 'VPN tunnel (connected)' : 'VPN tunnel (disconnected)',
+        style: connected ? { strokeWidth: 2 } : { strokeWidth: 2, strokeDasharray: '2 4' },
+        data: { relationship: 'connectivity' },
+      });
     }
     if (r.kind === 'peering' && r.localVnetId && r.remoteVnetId
       && r.localVnetId !== r.remoteVnetId) {

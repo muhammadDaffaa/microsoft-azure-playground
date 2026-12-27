@@ -1,4 +1,4 @@
-import type { DataDiskAttachment, LabResource, NsgRule, ResourceKind, RouteEntry } from './types';
+import type { DataDiskAttachment, LabResource, NsgRule, PeeringFlags, ResourceKind, RouteEntry } from './types';
 import { defaultMeta, metaFromDocument, type ProjectMeta } from './parity';
 
 // Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
@@ -22,8 +22,12 @@ const TYPE: Record<ResourceKind, string> = {
   managedDisk: 'azure.managedDisk',
   nsg: 'azure.networkSecurityGroup',
   routeTable: 'azure.routeTable',
-  // Peering is a simcore connection, not a resource (see below).
+  // Peering + VPN connection are simcore connections, not resources.
   peering: 'azure.virtualNetworkPeering',
+  vpnGateway: 'azure.vpnGateway',
+  localNetworkGateway: 'azure.localNetworkGateway',
+  vpnConnection: 'azure.vpnConnection',
+  nva: 'azure.virtualAppliance',
 };
 const KIND: Record<string, ResourceKind> = {
   'azure.virtualNetwork': 'vnet',
@@ -32,69 +36,151 @@ const KIND: Record<string, ResourceKind> = {
   'azure.managedDisk': 'managedDisk',
   'azure.networkSecurityGroup': 'nsg',
   'azure.routeTable': 'routeTable',
+  'azure.vpnGateway': 'vpnGateway',
+  'azure.localNetworkGateway': 'localNetworkGateway',
+  'azure.virtualAppliance': 'nva',
 };
+
+/** Default directional peering flags (Azure defaults). */
+export const defaultPeeringFlags = (): PeeringFlags => ({
+  allowVirtualNetworkAccess: true,
+  allowForwardedTraffic: false,
+  allowGatewayTransit: false,
+  useRemoteGateways: false,
+});
+
+/** Resolve a peering node's two directional halves, migrating legacy
+ *  flat flags (access/forwarded applied to both halves, gateway
+ *  transit was the local half, use-remote-gateways the remote half). */
+export function peeringFlags(r: LabResource): {
+  local: PeeringFlags; remote: PeeringFlags;
+} {
+  const local = { ...defaultPeeringFlags(), ...(r.peeringLocal ?? {}) };
+  const remote = { ...defaultPeeringFlags(), ...(r.peeringRemote ?? {}) };
+  if (!r.peeringLocal && !r.peeringRemote) {
+    if (r.allowVirtualNetworkAccess !== undefined) {
+      local.allowVirtualNetworkAccess = r.allowVirtualNetworkAccess;
+      remote.allowVirtualNetworkAccess = r.allowVirtualNetworkAccess;
+    }
+    if (r.allowForwardedTraffic !== undefined) {
+      local.allowForwardedTraffic = r.allowForwardedTraffic;
+      remote.allowForwardedTraffic = r.allowForwardedTraffic;
+    }
+    if (r.allowGatewayTransit !== undefined) {
+      local.allowGatewayTransit = r.allowGatewayTransit;
+    }
+    if (r.useRemoteGateways !== undefined) {
+      remote.useRemoteGateways = r.useRemoteGateways;
+    }
+  }
+  return { local, remote };
+}
+
+function peeringHalfConfig(flags: PeeringFlags) {
+  return {
+    allow_virtual_network_access: flags.allowVirtualNetworkAccess,
+    allow_forwarded_traffic: flags.allowForwardedTraffic,
+    allow_gateway_transit: flags.allowGatewayTransit,
+    use_remote_gateways: flags.useRemoteGateways,
+  };
+}
 
 /** Convert workspace resources to the simcore topology contract.
  *  NSG association travels as subnet/NIC config `nsg_id`; the NSG itself is
- *  a top-level resource carrying `config.rules` (no parent_id). */
+ *  a top-level resource carrying `config.rules` (no parent_id). Peering
+ *  and VPN-connection canvas nodes become simcore connections with
+ *  directional config; a subnet's name is semantic (GatewaySubnet). */
 export function toSimcoreTopology(resources: LabResource[]) {
+  const configFor = (r: LabResource): Record<string, unknown> => {
+    switch (r.kind) {
+      case 'vnet': return { address_spaces: [r.addressSpace ?? ''] };
+      case 'subnet': return {
+        prefix: r.prefix ?? '',
+        ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
+        ...(r.routeTableId ? { route_table_id: r.routeTableId } : {}),
+      };
+      case 'managedDisk': return {
+        ...(r.diskType ? { disk_type: r.diskType } : {}),
+        ...(r.sizeGb != null ? { size_gb: r.sizeGb } : {}),
+      };
+      case 'nsg': return { rules: (r.rules ?? []).map((rule) => ({ ...rule })) };
+      case 'routeTable': return {
+        routes: (r.routes ?? []).map((route) => ({ ...route })),
+        ...(r.propagateGatewayRoutes === false
+          ? { propagate_gateway_routes: false } : {}),
+      };
+      case 'vpnGateway': return { ...(r.sku ? { sku: r.sku } : {}) };
+      case 'localNetworkGateway': return {
+        ...(r.gatewayIp ? { gateway_ip: r.gatewayIp } : {}),
+        address_prefixes: [...(r.addressPrefixes ?? [])],
+        ...(r.testHostIp ? { test_host_ip: r.testHostIp } : {}),
+      };
+      case 'nva': return {
+        private_ip: r.privateIp ?? '',
+        forwarding: r.forwardingEnabled ?? true,
+        ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
+      };
+      default: return { // vm (NIC)
+        private_ip: r.privateIp ?? '',
+        ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
+        ...(r.os ? { os: r.os } : {}),
+        ...(r.size ? { size: r.size } : {}),
+        ...(r.powerState ? { power_state: r.powerState } : {}),
+        ...(r.osDiskType ? { os_disk_type: r.osDiskType } : {}),
+        ...(r.osDiskSizeGb != null ? { os_disk_size_gb: r.osDiskSizeGb } : {}),
+        ...(r.privateIpAllocation
+          ? { private_ip_allocation: r.privateIpAllocation } : {}),
+        ...(r.dataDisks?.length
+          ? { data_disks: r.dataDisks.map((d) => ({
+              disk_id: d.diskId, lun: d.lun, host_caching: d.hostCaching })) }
+          : {}),
+      };
+    }
+  };
   return {
-    resources: resources.filter((r) => r.kind !== 'peering').map((r) => ({
-      id: r.id,
-      type: TYPE[r.kind],
-      ...(r.parentId && (r.kind === 'subnet' || r.kind === 'vm')
-        ? { parent_id: r.parentId }
-        : {}),
-      config:
-        r.kind === 'vnet'
-          ? { address_spaces: [r.addressSpace ?? ''] }
-          : r.kind === 'subnet'
-            ? { prefix: r.prefix ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
-                ...(r.routeTableId ? { route_table_id: r.routeTableId } : {}) }
-            : r.kind === 'managedDisk'
-              ? { ...(r.diskType ? { disk_type: r.diskType } : {}),
-                  ...(r.sizeGb != null ? { size_gb: r.sizeGb } : {}) }
-            : r.kind === 'nsg'
-              ? { rules: (r.rules ?? []).map((rule) => ({ ...rule })) }
-              : r.kind === 'routeTable'
-                ? { routes: (r.routes ?? []).map((route) => ({ ...route })),
-                    ...(r.propagateGatewayRoutes === false
-                      ? { propagate_gateway_routes: false } : {}) }
-              : { private_ip: r.privateIp ?? '', ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
-                  ...(r.os ? { os: r.os } : {}),
-                  ...(r.size ? { size: r.size } : {}),
-                  ...(r.powerState ? { power_state: r.powerState } : {}),
-                  ...(r.osDiskType ? { os_disk_type: r.osDiskType } : {}),
-                  ...(r.osDiskSizeGb != null ? { os_disk_size_gb: r.osDiskSizeGb } : {}),
-                  ...(r.privateIpAllocation
-                    ? { private_ip_allocation: r.privateIpAllocation } : {}),
-                  ...(r.dataDisks?.length
-                    ? { data_disks: r.dataDisks.map((d) => ({
-                        disk_id: d.diskId, lun: d.lun,
-                        host_caching: d.hostCaching })) }
-                    : {}) },
-    })),
-    // Peering canvas nodes become simcore connections. Access/forwarded
-    // flags are flat (both halves); gateway transit is the local half,
-    // use-remote-gateways the remote half (directional Azure flags).
-    connections: resources
-      .filter((r) => r.kind === 'peering' && r.localVnetId && r.remoteVnetId)
+    resources: resources
+      .filter((r) => r.kind !== 'peering' && r.kind !== 'vpnConnection')
       .map((r) => ({
         id: r.id,
-        type: 'azure.virtualNetworkPeering',
-        from: r.localVnetId as string,
-        to: r.remoteVnetId as string,
-        config: {
-          ...(r.allowVirtualNetworkAccess === false
-            ? { allow_virtual_network_access: false } : {}),
-          ...(r.allowForwardedTraffic
-            ? { allow_forwarded_traffic: true } : {}),
-          ...(r.allowGatewayTransit
-            ? { from: { allow_gateway_transit: true } } : {}),
-          ...(r.useRemoteGateways
-            ? { to: { use_remote_gateways: true } } : {}),
-        },
-      })) as unknown[],
+        type: TYPE[r.kind],
+        // Subnet name is semantic: Azure requires exactly
+        // "GatewaySubnet" for a VPN gateway (simcore warns otherwise).
+        ...(r.kind === 'subnet' ? { name: r.name } : {}),
+        ...(r.parentId && (r.kind === 'subnet' || r.kind === 'vm'
+          || r.kind === 'vpnGateway' || r.kind === 'nva')
+          ? { parent_id: r.parentId } : {}),
+        config: configFor(r),
+      })),
+    connections: [
+      ...resources
+        .filter((r) => r.kind === 'peering' && r.localVnetId && r.remoteVnetId)
+        .map((r) => {
+          const flags = peeringFlags(r);
+          return {
+            id: r.id,
+            type: 'azure.virtualNetworkPeering',
+            from: r.localVnetId as string,
+            to: r.remoteVnetId as string,
+            config: {
+              from: peeringHalfConfig(flags.local),
+              to: peeringHalfConfig(flags.remote),
+            },
+          };
+        }),
+      ...resources
+        .filter((r) => r.kind === 'vpnConnection'
+          && r.vpnGatewayId && r.localNetworkGatewayId)
+        .map((r) => ({
+          id: r.id,
+          type: 'azure.vpnConnection',
+          from: r.vpnGatewayId as string,
+          to: r.localNetworkGatewayId as string,
+          config: {
+            state: r.tunnelState ?? 'connected',
+            ...(r.bgp ? { bgp: true } : {}),
+          },
+        })),
+    ] as unknown[],
   };
 }
 
@@ -169,7 +255,20 @@ export function toProjectDocument(
   };
 }
 
-const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering'];
+const KINDS: ResourceKind[] = ['vnet', 'subnet', 'vm', 'managedDisk', 'nsg',
+  'routeTable', 'peering', 'vpnGateway', 'localNetworkGateway',
+  'vpnConnection', 'nva'];
+
+function cleanPeeringFlags(raw: unknown): PeeringFlags | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const f = raw as Record<string, unknown>;
+  const out = defaultPeeringFlags();
+  let seen = false;
+  for (const key of Object.keys(out) as (keyof PeeringFlags)[]) {
+    if (typeof f[key] === 'boolean') { out[key] = f[key] as boolean; seen = true; }
+  }
+  return seen ? out : undefined;
+}
 function cleanDataDisks(raw: unknown[]): DataDiskAttachment[] {
   return raw.flatMap((entry) => {
     if (!entry || typeof entry !== 'object') return [];
@@ -214,14 +313,40 @@ function cleanResource(raw: unknown): LabResource | null {
       ? { propagateGatewayRoutes: r.propagateGatewayRoutes } : {}),
     ...(typeof r.localVnetId === 'string' ? { localVnetId: r.localVnetId } : {}),
     ...(typeof r.remoteVnetId === 'string' ? { remoteVnetId: r.remoteVnetId } : {}),
-    ...(typeof r.allowVirtualNetworkAccess === 'boolean'
-      ? { allowVirtualNetworkAccess: r.allowVirtualNetworkAccess } : {}),
-    ...(typeof r.allowForwardedTraffic === 'boolean'
-      ? { allowForwardedTraffic: r.allowForwardedTraffic } : {}),
-    ...(typeof r.allowGatewayTransit === 'boolean'
-      ? { allowGatewayTransit: r.allowGatewayTransit } : {}),
-    ...(typeof r.useRemoteGateways === 'boolean'
-      ? { useRemoteGateways: r.useRemoteGateways } : {}),
+    // Directional peering halves; legacy flat flags migrate into them
+    // here so a loaded design never carries the old shape again.
+    ...(() => {
+      const local = cleanPeeringFlags(r.peeringLocal);
+      const remote = cleanPeeringFlags(r.peeringRemote);
+      if (local || remote) {
+        return { ...(local ? { peeringLocal: local } : {}),
+                 ...(remote ? { peeringRemote: remote } : {}) };
+      }
+      const legacy = {
+        allowVirtualNetworkAccess: r.allowVirtualNetworkAccess,
+        allowForwardedTraffic: r.allowForwardedTraffic,
+        allowGatewayTransit: r.allowGatewayTransit,
+        useRemoteGateways: r.useRemoteGateways,
+      };
+      if (!Object.values(legacy).some((v) => typeof v === 'boolean')) return {};
+      const flags = peeringFlags(legacy as LabResource);
+      return { peeringLocal: flags.local, peeringRemote: flags.remote };
+    })(),
+    ...(typeof r.sku === 'string' ? { sku: r.sku } : {}),
+    ...(typeof r.gatewayIp === 'string' ? { gatewayIp: r.gatewayIp } : {}),
+    ...(Array.isArray(r.addressPrefixes)
+      ? { addressPrefixes: r.addressPrefixes.filter(
+          (x): x is string => typeof x === 'string') } : {}),
+    ...(typeof r.testHostIp === 'string' ? { testHostIp: r.testHostIp } : {}),
+    ...(typeof r.vpnGatewayId === 'string'
+      ? { vpnGatewayId: r.vpnGatewayId } : {}),
+    ...(typeof r.localNetworkGatewayId === 'string'
+      ? { localNetworkGatewayId: r.localNetworkGatewayId } : {}),
+    ...(typeof r.tunnelState === 'string'
+      ? { tunnelState: r.tunnelState } : {}),
+    ...(typeof r.bgp === 'boolean' ? { bgp: r.bgp } : {}),
+    ...(typeof r.forwardingEnabled === 'boolean'
+      ? { forwardingEnabled: r.forwardingEnabled } : {}),
     x: typeof r.x === 'number' ? r.x : 40,
     y: typeof r.y === 'number' ? r.y : 40,
   };
@@ -242,7 +367,7 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
     out.push({
       id: r.id,
       kind,
-      name: r.id,
+      name: typeof r.name === 'string' && r.name ? r.name : r.id,
       ...(typeof r.parent_id === 'string' ? { parentId: r.parent_id } : {}),
       ...(kind === 'vnet'
         ? { addressSpace: String((cfg.address_spaces as string[])?.[0] ?? '') }
@@ -282,6 +407,20 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
             ...(cfg.propagate_gateway_routes === false
               ? { propagateGatewayRoutes: false } : {}) }
         : {}),
+      ...(kind === 'vpnGateway' && typeof cfg.sku === 'string'
+        ? { sku: cfg.sku } : {}),
+      ...(kind === 'localNetworkGateway'
+        ? { ...(typeof cfg.gateway_ip === 'string'
+              ? { gatewayIp: cfg.gateway_ip } : {}),
+            addressPrefixes: Array.isArray(cfg.address_prefixes)
+              ? (cfg.address_prefixes as string[]) : [],
+            ...(typeof cfg.test_host_ip === 'string'
+              ? { testHostIp: cfg.test_host_ip } : {}) }
+        : {}),
+      ...(kind === 'nva'
+        ? { privateIp: String(cfg.private_ip ?? ''),
+            forwardingEnabled: cfg.forwarding !== false }
+        : {}),
       x: 40 + (i % 3) * 300,
       y: 40 + Math.floor(i / 3) * 240,
     });
@@ -297,33 +436,57 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
       if (owner) { r.parentId = owner.id; r.x = 150; r.y = 140; }
     }
   }
-  // Peering connections become canvas nodes (flags read back from halves).
+  // Peering + VPN connections become canvas nodes. Peering flags are
+  // read per directional half; legacy flat keys migrate (access/
+  // forwarded both halves, transit local, use-remote remote).
   const connections = (topology as { connections?: unknown[] })?.connections ?? [];
   let pi = 0;
+  const halfFrom = (cfg: Record<string, unknown>,
+                    half: Record<string, unknown>,
+                    legacy: Partial<PeeringFlags>): PeeringFlags => ({
+    allowVirtualNetworkAccess:
+      (half.allow_virtual_network_access as boolean)
+      ?? (cfg.allow_virtual_network_access as boolean)
+      ?? legacy.allowVirtualNetworkAccess ?? true,
+    allowForwardedTraffic:
+      (half.allow_forwarded_traffic as boolean)
+      ?? (cfg.allow_forwarded_traffic as boolean)
+      ?? legacy.allowForwardedTraffic ?? false,
+    allowGatewayTransit:
+      (half.allow_gateway_transit as boolean)
+      ?? legacy.allowGatewayTransit ?? false,
+    useRemoteGateways:
+      (half.use_remote_gateways as boolean)
+      ?? legacy.useRemoteGateways ?? false,
+  });
   for (const raw of connections) {
     const c = raw as Record<string, unknown>;
-    if (c.type !== 'azure.virtualNetworkPeering' || typeof c.id !== 'string') continue;
+    if (typeof c.id !== 'string') continue;
     const cfg = (c.config ?? {}) as Record<string, unknown>;
-    const fromHalf = (cfg.from ?? {}) as Record<string, unknown>;
-    const toHalf = (cfg.to ?? {}) as Record<string, unknown>;
-    out.push({
-      id: c.id, kind: 'peering', name: c.id,
-      ...(typeof c.from === 'string' ? { localVnetId: c.from } : {}),
-      ...(typeof c.to === 'string' ? { remoteVnetId: c.to } : {}),
-      ...(cfg.allow_virtual_network_access === false
-        || fromHalf.allow_virtual_network_access === false
-        || toHalf.allow_virtual_network_access === false
-        ? { allowVirtualNetworkAccess: false } : {}),
-      ...(cfg.allow_forwarded_traffic || fromHalf.allow_forwarded_traffic
-        || toHalf.allow_forwarded_traffic
-        ? { allowForwardedTraffic: true } : {}),
-      ...(cfg.allow_gateway_transit || fromHalf.allow_gateway_transit
-        ? { allowGatewayTransit: true } : {}),
-      ...(cfg.use_remote_gateways || toHalf.use_remote_gateways
-        ? { useRemoteGateways: true } : {}),
-      x: 700, y: 40 + pi * 120,
-    });
-    pi += 1;
+    if (c.type === 'azure.virtualNetworkPeering') {
+      out.push({
+        id: c.id, kind: 'peering', name: c.id,
+        ...(typeof c.from === 'string' ? { localVnetId: c.from } : {}),
+        ...(typeof c.to === 'string' ? { remoteVnetId: c.to } : {}),
+        peeringLocal: halfFrom(cfg, (cfg.from ?? {}) as Record<string, unknown>,
+          { allowGatewayTransit: cfg.allow_gateway_transit as boolean }),
+        peeringRemote: halfFrom(cfg, (cfg.to ?? {}) as Record<string, unknown>,
+          { useRemoteGateways: cfg.use_remote_gateways as boolean }),
+        x: 700, y: 40 + pi * 120,
+      });
+      pi += 1;
+    } else if (c.type === 'azure.vpnConnection') {
+      out.push({
+        id: c.id, kind: 'vpnConnection', name: c.id,
+        ...(typeof c.from === 'string' ? { vpnGatewayId: c.from } : {}),
+        ...(typeof c.to === 'string'
+          ? { localNetworkGatewayId: c.to } : {}),
+        tunnelState: typeof cfg.state === 'string' ? cfg.state : 'connected',
+        ...(cfg.bgp ? { bgp: true } : {}),
+        x: 700, y: 40 + pi * 120,
+      });
+      pi += 1;
+    }
   }
   return out;
 }

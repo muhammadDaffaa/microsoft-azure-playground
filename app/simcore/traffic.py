@@ -31,7 +31,7 @@ from .topology import (config, gateway_transits, of_type, peering_half,
                        validate_topology, virtual_network_tag_prefixes,
                        vnet_spaces, vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.7.0"
+ENGINE_VERSION = "simcore-0.8.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout",
@@ -175,6 +175,13 @@ def _endpoint_of_resource(topology, by_id, res):
                         if rtype == "azure.applicationGateway"
                         else "load-balancer",
                 "resource": res, "public_ip": _public_ip_of(by_id, res)}
+    if rtype == "azure.localNetworkGateway" and cfg.get("test_host_ip"):
+        # Modelled on-premises test host behind the LNG prefixes: the
+        # hybrid path endpoint the canvas can ping through the tunnel.
+        return {"resource_id": res["id"], "ip": cfg.get("test_host_ip"),
+                "subnet_id": None, "vnet_id": None,
+                "onprem_id": res["id"], "nic_id": None,
+                "kind": "onprem-host", "resource": res}
     if rtype == "hybrid.host":
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
                 "subnet_id": None, "vnet_id": None,
@@ -193,9 +200,11 @@ def _endpoint_by_ip(topology, by_id, ip):
     for res in topology.get("resources", []):
         if res.get("type") in (
                 "azure.networkInterface", "azure.virtualAppliance",
-                "azure.azureFirewall", "azure.privateEndpoint", "hybrid.host") \
+                "azure.azureFirewall", "azure.privateEndpoint", "hybrid.host",
+                "azure.localNetworkGateway") \
                 and ip in (config(res).get("private_ip"),
-                           config(res).get("private_ip_v6")):
+                           config(res).get("private_ip_v6"),
+                           config(res).get("test_host_ip")):
             ep = _endpoint_of_resource(topology, by_id, res)
             if ep is not None and parse_ip(ip).version == 6:
                 ep = {**ep, "ip": ip}

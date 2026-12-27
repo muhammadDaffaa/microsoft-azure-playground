@@ -19,6 +19,8 @@ describe('toSimcoreTopology', () => {
     });
     expect(t.resources.find((r) => r.id === 'sn-app')).toEqual({
       id: 'sn-app', type: 'azure.subnet', parent_id: 'vnet-a',
+      // Subnet name is semantic (GatewaySubnet requirement).
+      name: 'sn-app',
       config: { prefix: '10.0.2.0/24', nsg_id: 'nsg-app' },
     });
     // NSG is top-level (canvas nesting must not leak as parent_id), rules carried.
@@ -184,8 +186,14 @@ describe('simulation store', () => {
     const peer = useStore.getState().resources.at(-1)!;
     expect(peer.kind).toBe('peering');
     s.update(peer.id, {
-      allowForwardedTraffic: true, allowGatewayTransit: true,
-      useRemoteGateways: true,
+      peeringLocal: {
+        allowVirtualNetworkAccess: true, allowForwardedTraffic: true,
+        allowGatewayTransit: true, useRemoteGateways: false,
+      },
+      peeringRemote: {
+        allowVirtualNetworkAccess: true, allowForwardedTraffic: true,
+        allowGatewayTransit: false, useRemoteGateways: true,
+      },
     });
     const resources = useStore.getState().resources;
     const t = toSimcoreTopology(resources);
@@ -195,9 +203,18 @@ describe('simulation store', () => {
       id: peer.id, type: 'azure.virtualNetworkPeering',
       from: 'vnet-a', to: peer.remoteVnetId,
       config: {
-        allow_forwarded_traffic: true,
-        from: { allow_gateway_transit: true },
-        to: { use_remote_gateways: true },
+        from: {
+          allow_virtual_network_access: true,
+          allow_forwarded_traffic: true,
+          allow_gateway_transit: true,
+          use_remote_gateways: false,
+        },
+        to: {
+          allow_virtual_network_access: true,
+          allow_forwarded_traffic: true,
+          allow_gateway_transit: false,
+          use_remote_gateways: true,
+        },
       },
     }]);
     expect(t.resources.find((r) => r.id === rt.id)?.config).toEqual({
@@ -215,9 +232,14 @@ describe('simulation store', () => {
     expect(back.find((r) => r.id === 'sn-web')?.routeTableId).toBe(rt.id);
     const peerBack = back.find((r) => r.id === peer.id);
     expect(peerBack?.kind).toBe('peering');
-    expect(peerBack?.allowForwardedTraffic).toBe(true);
-    expect(peerBack?.allowGatewayTransit).toBe(true);
-    expect(peerBack?.useRemoteGateways).toBe(true);
+    expect(peerBack?.peeringLocal).toEqual({
+      allowVirtualNetworkAccess: true, allowForwardedTraffic: true,
+      allowGatewayTransit: true, useRemoteGateways: false,
+    });
+    expect(peerBack?.peeringRemote).toEqual({
+      allowVirtualNetworkAccess: true, allowForwardedTraffic: true,
+      allowGatewayTransit: false, useRemoteGateways: true,
+    });
     // Deleting the remote VNet removes the dangling peering.
     s.remove(peer.remoteVnetId!);
     expect(useStore.getState().resources.some((r) => r.id === peer.id)).toBe(false);

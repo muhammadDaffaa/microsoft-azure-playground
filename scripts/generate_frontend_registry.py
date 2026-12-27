@@ -44,14 +44,16 @@ def render_frontend_registry() -> str:
 
     # Consumer projection: playable catalog copy (diagram-only purpose is
     # API-served from the same catalog.json, so it cannot drift) and the
-    # seven canvas types the palette/inspector render.
+    # canvas types the palette/inspector render.
     playable_ids = {s["id"] for s in catalog if s["depth"] == "playable"}
     catalog_copy = {t["catalog_id"]: t["copy"] for t in catalog_types
                     if t["catalog_id"] in playable_ids}
     canvas_types = ("azure.virtualNetwork", "azure.subnet",
                     "azure.virtualMachine", "azure.networkSecurityGroup",
                     "azure.routeTable", "azure.virtualNetworkPeering",
-                    "azure.managedDisk")
+                    "azure.managedDisk", "azure.vpnGateway",
+                    "azure.localNetworkGateway", "azure.vpnConnection",
+                    "azure.virtualAppliance")
     mvp_copy = {t["type"]: t["copy"] for t in mvp_types
                 if t["type"] in canvas_types}
     # Inspector-rendered MVP config fields (label/type/default present);
@@ -97,7 +99,7 @@ export interface RegistryCopy {{
  *  from the same catalog.json and their analogy is null/MISSING. */
 export const CATALOG_COPY: Record<string, RegistryCopy> = {_ts(catalog_copy)};
 
-/** Registry type id -> copy for the seven canvas (MVP palette) types. */
+/** Registry type id -> copy for the canvas (MVP palette) types. */
 export const MVP_COPY: Record<string, RegistryCopy> = {_ts(mvp_copy)};
 
 export interface RegistryConfigField {{

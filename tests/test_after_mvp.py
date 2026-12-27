@@ -438,7 +438,7 @@ def test_after_mvp_determinism():
     second = simulate_request(copy.deepcopy(topology), dict(request))
     assert first["events"] == second["events"]
     assert first["snapshot_hash"] == second["snapshot_hash"]
-    assert first["engine_version"] == "simcore-0.7.0"
+    assert first["engine_version"] == "simcore-0.8.0"
 
 
 def test_firewall_lab_initial_denied_then_rule_fix_delivers():

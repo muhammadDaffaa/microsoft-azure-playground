@@ -5,6 +5,7 @@
 // _network_security_group, _route_table, _virtual_network_peering,
 // _managed_disk, _virtual_machine_data_disk_attachment).
 import { DISK_SKU, type BicepResource } from './bicepExport';
+import { peeringFlags } from './topology';
 import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export function terraformFilename(name: string): string {
@@ -107,23 +108,30 @@ export function designToTerraform(name: string, resources: BicepResource[]): str
       }
       out.push('}', '');
     } else if (r.kind === 'peering' || r.kind === 'vnetPeering') {
+      // Azure peering is two directional resources; emit both halves
+      // with their own flags.
       const local = r.localVnetId ? byId.get(r.localVnetId) : undefined;
       const remote = r.remoteVnetId ? byId.get(r.remoteVnetId) : undefined;
-      out.push(`resource "azurerm_virtual_network_peering" "${l}" {`,
-        `  name                      = ${q(r.name)}`,
-        '  resource_group_name       = var.resource_group_name',
-        local ? `  virtual_network_name      = azurerm_virtual_network.${label(local.id)}.name`
-              : '  # TODO: local virtual network',
-        remote ? `  remote_virtual_network_id = azurerm_virtual_network.${label(remote.id)}.id`
+      const flags = peeringFlags(r as never);
+      const directions = [
+        { from: local, to: remote, flags: flags.local, label: l, name: r.name },
+        { from: remote, to: local, flags: flags.remote,
+          label: `${l}_reverse`, name: `${r.name}-reverse` },
+      ];
+      for (const d of directions) {
+        out.push(`resource "azurerm_virtual_network_peering" "${d.label}" {`,
+          `  name                      = ${q(d.name)}`,
+          '  resource_group_name       = var.resource_group_name',
+          d.from ? `  virtual_network_name      = azurerm_virtual_network.${label(d.from.id)}.name`
+                 : '  # TODO: local virtual network',
+          d.to ? `  remote_virtual_network_id = azurerm_virtual_network.${label(d.to.id)}.id`
                : '  # TODO: remote virtual network',
-        ...(r.allowForwardedTraffic !== undefined
-          ? [`  allow_forwarded_traffic   = ${r.allowForwardedTraffic}`] : []),
-        ...(r.allowGatewayTransit !== undefined
-          ? [`  allow_gateway_transit     = ${r.allowGatewayTransit}`] : []),
-        ...(r.useRemoteGateways !== undefined
-          ? [`  use_remote_gateways       = ${r.useRemoteGateways}`] : []),
-        '  # NOTE: Azure peering needs the reverse peering too; add it explicitly.',
-        '}', '');
+          `  allow_virtual_network_access = ${d.flags.allowVirtualNetworkAccess}`,
+          `  allow_forwarded_traffic   = ${d.flags.allowForwardedTraffic}`,
+          `  allow_gateway_transit     = ${d.flags.allowGatewayTransit}`,
+          `  use_remote_gateways       = ${d.flags.useRemoteGateways}`,
+          '}', '');
+      }
     } else if (r.kind === 'managedDisk') {
       const sku = r.diskType ? DISK_SKU[r.diskType] : undefined;
       out.push(`resource "azurerm_managed_disk" "${l}" {`,

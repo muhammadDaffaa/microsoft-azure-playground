@@ -21,10 +21,15 @@ const KIND_COPY_TYPE: Record<ResourceKind, string> = {
   nsg: 'azure.networkSecurityGroup',
   routeTable: 'azure.routeTable',
   peering: 'azure.virtualNetworkPeering',
+  vpnGateway: 'azure.vpnGateway',
+  localNetworkGateway: 'azure.localNetworkGateway',
+  vpnConnection: 'azure.vpnConnection',
+  nva: 'azure.virtualAppliance',
 };
 
 const PALETTE_KINDS: ResourceKind[] = [
   'vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering',
+  'vpnGateway', 'localNetworkGateway', 'vpnConnection', 'nva',
 ];
 
 export interface PaletteItem {
@@ -75,6 +80,9 @@ const KIND_COST_SERVICE: Partial<Record<ResourceKind, string>> = {
   // with no baseline meter (status MISSING): sent so the estimate shows
   // an explicit MISSING line, never a guessed disk price.
   managedDisk: 'disk-storage',
+  // Registry pricing for azure.vpnGateway maps to the catalog
+  // vpn-gateway baseline meter (VpnGw1AZ).
+  vpnGateway: 'vpn-gateway',
 };
 
 export function costServiceForKind(kind: ResourceKind): string | null {

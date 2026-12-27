@@ -8,7 +8,10 @@ engine `simcore-0.4.0` 23 Dec 2026 (tests/test_asg.py); after-MVP slices
 landed as engine `simcore-0.5.0` 23 Dec 2026 (tests/test_after_mvp.py):
 Azure Firewall network rules, Private Endpoint + privatelink DNS depth,
 Application Gateway / Load Balancer backend health, service-tag UDRs,
-dual-stack IPv6. Failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
+dual-stack IPv6; service tags landed as engine `simcore-0.7.0` and
+VPN/NVA canvas validation + LNG test-host hybrid endpoint as engine
+`simcore-0.8.0` 27 Dec 2026 (tests/test_vpn_nva_peering.py).
+Failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
 (checked 23 Dec 2026) and the model's deliberate simplifications. Behaviour
 not listed here is not simulated. Citations are to official Microsoft
 documentation; page content must be re-verified at implementation time and
@@ -130,9 +133,14 @@ the checked date updated in the registry.
   prefixes into the spoke as `VirtualNetworkGateway` routes (unless
   route-table gateway propagation is disabled); spoke→hub→tunnel and
   on-prem→hub→spoke traffic is delivered. Model simplification: forwarded-
-  traffic flags are not additionally required on the gateway-transit path,
-  and a spoke using remote gateways is not blocked from also having its
-  own gateway.
+  traffic flags are not additionally required on the gateway-transit path.
+  Gateway-transit conflicts are validated plainly (simcore-0.8.0):
+  use-remote-gateways on a VNet with its own gateway, more than one
+  remote-gateway peering per VNet, or both transit flags on one half
+  are errors; incomplete transit (peer does not allow transit) and
+  allow-transit without a gateway are warnings. Canvas peering flags
+  are directional per half; legacy flat flags migrate on load, and
+  Bicep/Terraform export both peering directions.
   Basis: hub-and-spoke design guide + gateway-transit documentation
   (Microsoft Learn), e.g. https://learn.microsoft.com/en-us/azure/networking/design-guide/hub-spoke?pivots=lift-shift
 
@@ -142,6 +150,17 @@ the checked date updated in the registry.
   (Connected/Disconnected). Static prefixes propagate as gateway routes;
   BGP toggle models route advertisement/withdrawal effects, not the BGP
   protocol. No IPsec/IKE cryptography, no SA/DPD telemetry, no throughput model.
+  Canvas (M3, simcore-0.8.0): VPN gateway SKU, LNG prefixes + modelled
+  on-premises test host (`test_host_ip`, must sit inside a prefix; the
+  hybrid ping endpoint), connection tunnel state/BGP, NVA private IP +
+  forwarding flag (off = routed traffic drops at the appliance).
+  GatewaySubnet naming/size/NSG and empty LNG prefixes are plain
+  warnings in the validation summary (Microsoft Learn VPN Gateway
+  settings, checked 27 Dec 2026: name exactly `GatewaySubnet`, /27 or
+  larger recommended, NSGs unsupported there); warnings never block a
+  simulation — tunnel/forwarding state drives traffic. Invalid SKU,
+  tunnel state, LNG prefix CIDRs, test host outside prefixes, and
+  NVA IP problems are errors.
   Basis: VPN Gateway S2S/BGP documentation (Microsoft Learn), e.g.
   https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/hybrid-networking/hybrid-vpn-connectivity
 

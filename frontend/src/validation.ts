@@ -36,6 +36,10 @@ const KIND_LABEL: Record<LabResource['kind'], string> = {
   nsg: 'network security group',
   routeTable: 'route table',
   peering: 'VNet peering',
+  vpnGateway: 'VPN gateway',
+  localNetworkGateway: 'local network gateway',
+  vpnConnection: 'VPN connection',
+  nva: 'network virtual appliance',
 };
 
 /** Issues only the canvas can see. Pure: reads resources, changes nothing. */
@@ -122,6 +126,34 @@ export function collectCanvasIssues(resources: LabResource[]): ValidationIssue[]
     if ((r.kind === 'nsg' || r.kind === 'routeTable') && r.parentId) {
       parentIssue(r, 'subnet', 'subnet');
     }
+    if (r.kind === 'vpnGateway') parentIssue(r, 'vnet', 'virtual network');
+    if (r.kind === 'nva') {
+      parentIssue(r, 'subnet', 'subnet');
+      if (!r.privateIp?.trim()) {
+        issues.push({
+          code: 'private-ip-missing', severity: 'error', resourceId: r.id,
+          message: `${r.name}: no private IP address is set; routes ` +
+            'point at the appliance by this address.',
+        });
+      }
+    }
+    if (r.kind === 'vpnConnection') {
+      for (const [end, id, wantKind] of [
+        ['VPN gateway', r.vpnGatewayId, 'vpnGateway'],
+        ['local network gateway', r.localNetworkGatewayId,
+          'localNetworkGateway'],
+      ] as const) {
+        const target = id ? byId.get(id) : undefined;
+        if (!id || !target || target.kind !== wantKind) {
+          issues.push({
+            code: 'vpn-endpoint-missing', severity: 'error',
+            resourceId: r.id,
+            message: `${r.name}: no ${end} is chosen; a VPN connection ` +
+              'joins a VPN gateway to a local network gateway.',
+          });
+        }
+      }
+    }
     // Association pointing at the wrong kind (the server only checks that
     // the referenced id exists).
     for (const [ref, wantKind, label] of [
@@ -178,6 +210,32 @@ export function collectCanvasIssues(resources: LabResource[]): ValidationIssue[]
         resourceId: r.id,
         message: `${r.name}: this managed disk is not attached to any ` +
           'virtual machine, so no VM can use it yet.',
+      });
+    }
+  }
+  // Hybrid pieces nothing references yet, and an NVA no route uses.
+  const connectedGateways = new Set(
+    resources.filter((r) => r.kind === 'vpnConnection')
+      .flatMap((r) => [r.vpnGatewayId, r.localNetworkGatewayId])
+      .filter(Boolean));
+  const routedIps = new Set(resources.flatMap((r) =>
+    (r.routes ?? []).filter((x) => x.next_hop_type === 'VirtualAppliance')
+      .map((x) => x.next_hop_ip).filter(Boolean)));
+  for (const r of resources) {
+    if ((r.kind === 'vpnGateway' || r.kind === 'localNetworkGateway')
+      && !connectedGateways.has(r.id)) {
+      issues.push({
+        code: 'vpn-unconnected', severity: 'warning', resourceId: r.id,
+        message: `${r.name}: this ${KIND_LABEL[r.kind]} has no VPN ` +
+          'connection yet, so no tunnel exists.',
+      });
+    }
+    if (r.kind === 'nva' && r.privateIp && !routedIps.has(r.privateIp)) {
+      issues.push({
+        code: 'nva-unrouted', severity: 'warning', resourceId: r.id,
+        message: `${r.name}: no route points at this appliance yet; ` +
+          'add a user-defined route with next hop VirtualAppliance ' +
+          `to ${r.privateIp}.`,
       });
     }
   }

@@ -30,15 +30,17 @@ describe('generated registry module', () => {
     expect(catalogCopy('not-a-service')).toBeUndefined();
   });
 
-  it('palette items carry generated label + analogy for the 7 canvas kinds', () => {
+  it('palette items carry generated label + analogy for the 11 canvas kinds', () => {
     const items = paletteItems();
     expect(items.map((i) => i.kind))
-      .toEqual(['vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable', 'peering']);
+      .toEqual(['vnet', 'subnet', 'vm', 'managedDisk', 'nsg', 'routeTable',
+        'peering', 'vpnGateway', 'localNetworkGateway', 'vpnConnection',
+        'nva']);
     expect(items.find((i) => i.kind === 'vm')?.label)
       .toBe('Virtual Machine (NIC)');
     for (const i of items) expect(i.analogy.length).toBeGreaterThan(10);
     expect(kindAnalogy('subnet')).toBe('one street inside that neighbourhood');
-    expect(Object.keys(MVP_COPY)).toHaveLength(7);
+    expect(Object.keys(MVP_COPY)).toHaveLength(11);
     expect(items.find((i) => i.kind === 'managedDisk')?.label)
       .toBe('Managed Disk');
   });
@@ -66,9 +68,18 @@ describe('generated registry module', () => {
       .toMatchObject({ default: 128, min: 1, max: 32767 });
     expect(configField('azure.managedDisk', 'host_caching').options)
       .toEqual(['None', 'ReadOnly', 'ReadWrite']);
+    expect(configField('azure.vpnGateway', 'sku').options)
+      .toEqual(['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw1', 'VpnGw2']);
+    expect(configField('azure.vpnConnection', 'state').options)
+      .toEqual(['connected', 'disconnected']);
+    expect(configField('azure.virtualAppliance', 'forwarding').default)
+      .toBe(true);
     expect(Object.keys(CONFIG_FIELDS).sort()).toEqual([
-      'azure.managedDisk', 'azure.networkInterface', 'azure.routeTable',
-      'azure.virtualMachine', 'azure.virtualNetworkPeering',
+      'azure.localNetworkGateway', 'azure.managedDisk',
+      'azure.networkInterface', 'azure.routeTable',
+      'azure.virtualAppliance', 'azure.virtualMachine',
+      'azure.virtualNetworkPeering', 'azure.vpnConnection',
+      'azure.vpnGateway',
     ]);
   });
 
@@ -101,5 +112,9 @@ describe('generated registry module', () => {
     // No baseline meter mapped: sent as disk-storage so the backend
     // estimate reports an explicit MISSING line, never a guessed price.
     expect(costServiceForKind('managedDisk')).toBe('disk-storage');
+    expect(costServiceForKind('vpnGateway')).toBe('vpn-gateway');
+    expect(costServiceForKind('localNetworkGateway')).toBeNull();
+    expect(costServiceForKind('vpnConnection')).toBeNull();
+    expect(costServiceForKind('nva')).toBeNull();
   });
 });

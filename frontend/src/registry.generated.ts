@@ -258,8 +258,13 @@ export const CATALOG_COPY: Record<string, RegistryCopy> = {
  }
 };
 
-/** Registry type id -> copy for the seven canvas (MVP palette) types. */
+/** Registry type id -> copy for the canvas (MVP palette) types. */
 export const MVP_COPY: Record<string, RegistryCopy> = {
+ "azure.localNetworkGateway": {
+  "analogy": "Azure's address book entry for your office VPN device",
+  "palette_label": "Local Network Gateway",
+  "purpose": null
+ },
  "azure.managedDisk": {
   "analogy": "a separate hard disk you attach to a VM for data",
   "palette_label": "Managed Disk",
@@ -280,6 +285,11 @@ export const MVP_COPY: Record<string, RegistryCopy> = {
   "palette_label": "Subnet",
   "purpose": null
  },
+ "azure.virtualAppliance": {
+  "analogy": "a traffic inspector/router VM that forwards packets",
+  "palette_label": "Virtual Appliance (NVA)",
+  "purpose": null
+ },
  "azure.virtualMachine": {
   "analogy": "a rented computer with its own network card",
   "palette_label": "Virtual Machine (NIC)",
@@ -293,6 +303,16 @@ export const MVP_COPY: Record<string, RegistryCopy> = {
  "azure.virtualNetworkPeering": {
   "analogy": "a private bridge between two VNets (not transitive)",
   "palette_label": "VNet Peering",
+  "purpose": null
+ },
+ "azure.vpnConnection": {
+  "analogy": "the tunnel itself between Azure and your office",
+  "palette_label": "VPN Connection",
+  "purpose": null
+ },
+ "azure.vpnGateway": {
+  "analogy": "the Azure end of the private tunnel to your office",
+  "palette_label": "VPN Gateway",
   "purpose": null
  }
 };
@@ -312,6 +332,26 @@ export interface RegistryConfigField {
 /** Registry type id -> inspector-rendered config fields (options +
  *  defaults). Key-only registry fields are not projected. */
 export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
+ "azure.localNetworkGateway": [
+  {
+   "default": "",
+   "key": "gateway_ip",
+   "label": "Gateway IP (on-premises VPN device)",
+   "type": "text"
+  },
+  {
+   "default": "",
+   "key": "address_prefixes",
+   "label": "On-premises address prefixes",
+   "type": "text"
+  },
+  {
+   "default": "",
+   "key": "test_host_ip",
+   "label": "On-premises test host IP",
+   "type": "text"
+  }
+ ],
  "azure.managedDisk": [
   {
    "default": "Premium SSD",
@@ -362,6 +402,20 @@ export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
    "key": "propagate_gateway_routes",
    "label": "Propagate gateway routes (learn VPN gateway routes)",
    "type": "bool"
+  }
+ ],
+ "azure.virtualAppliance": [
+  {
+   "default": true,
+   "key": "forwarding",
+   "label": "IP forwarding enabled",
+   "type": "bool"
+  },
+  {
+   "default": "",
+   "key": "private_ip",
+   "label": "Private IP",
+   "type": "text"
   }
  ],
  "azure.virtualMachine": [
@@ -421,7 +475,7 @@ export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
   {
    "default": true,
    "key": "allow_virtual_network_access",
-   "label": "Allow virtual network access (both directions)",
+   "label": "Allow virtual network access",
    "type": "bool"
   },
   {
@@ -433,14 +487,46 @@ export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
   {
    "default": false,
    "key": "allow_gateway_transit",
-   "label": "Allow gateway transit (local VNet shares its gateway)",
+   "label": "Allow gateway transit (this VNet shares its gateway)",
    "type": "bool"
   },
   {
    "default": false,
    "key": "use_remote_gateways",
-   "label": "Use remote gateways (remote VNet uses the local gateway)",
+   "label": "Use remote gateways (this VNet uses the peer gateway)",
    "type": "bool"
+  }
+ ],
+ "azure.vpnConnection": [
+  {
+   "default": "connected",
+   "key": "state",
+   "label": "Tunnel state",
+   "options": [
+    "connected",
+    "disconnected"
+   ],
+   "type": "select"
+  },
+  {
+   "default": false,
+   "key": "bgp",
+   "label": "BGP (learn routes dynamically)",
+   "type": "bool"
+  }
+ ],
+ "azure.vpnGateway": [
+  {
+   "default": "VpnGw1AZ",
+   "key": "sku",
+   "label": "SKU",
+   "options": [
+    "VpnGw1AZ",
+    "VpnGw2AZ",
+    "VpnGw1",
+    "VpnGw2"
+   ],
+   "type": "select"
   }
  ]
 };

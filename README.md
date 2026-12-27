@@ -173,6 +173,31 @@ TODO); Terraform exports `azurerm_managed_disk` plus the
 baseline meter is mapped for managed disks, so the estimate reports
 MISSING for `disk-storage` — never guessed from size/type.
 
+## VPN/NVA canvas + directional peering (M3, 27 Dec 2026)
+**VPN Gateway** (`azure.vpnGateway`, SKU select), **Local Network
+Gateway** (on-premises device IP + address prefixes + modelled test
+host IP), **VPN Connection** (tunnel connected/disconnected + BGP) and
+**NVA** (`azure.virtualAppliance`, private IP + IP-forwarding toggle)
+are canvas resources. A route's VirtualAppliance next hop can pick an
+NVA by name (its IP fills the next-hop field). Test mode endpoints
+include NVAs and each LNG's on-premises test host, so the hybrid path
+is runnable: a disconnected tunnel or forwarding-off NVA fails the
+ping honestly (simcore-0.8.0). Validation is plain English: a VNet
+with a VPN gateway but no subnet named exactly `GatewaySubnet`
+(/27 or larger recommended, NSG unsupported there) warns; LNG
+prefixes must be valid CIDRs and contain the test host; peering
+gateway-transit conflicts (both flags on one half, use-remote-gateways
+with its own gateway, more than one remote-gateway peering) are
+errors, incomplete transit warns. **Peering flags are directional**
+(local→remote and remote→local halves, edited separately); legacy
+flat-flag saves migrate on load. Bicep exports both peering directions
+with their directional flags, plus `virtualNetworkGateways` /
+`localNetworkGateways` / `connections` (shared key = secure deploy-time
+parameter, gateway public IP = TODO) and the NVA NIC with
+`enableIPForwarding`; Terraform also emits both peering directions.
+Cost: VPN gateway prices via the catalog `vpn-gateway` baseline
+(VpnGw1AZ); LNG/connection/NVA stay unpriced, never guessed.
+
 ## Dynamic connection web (22 Dec 2026)
 Links are curved SVG paths whose DOM is preserved across renders: new links
 draw progressively source -> target (staggered on preset/project/lab load),

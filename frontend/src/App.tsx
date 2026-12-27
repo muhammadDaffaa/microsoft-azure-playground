@@ -17,8 +17,8 @@ import {
   type AccountState, type DiagnosticKind, type ProjectRevision, type ProjectShare,
   type ProjectSummary,
 } from './api';
-import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
-import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
+import { defaultLab, parseProjectDocument, peeringFlags, toProjectDocument, topologyFingerprint } from './topology';
+import type { CatalogService, LabResource, NsgRule, PeeringFlags, ResourceKind, SimEvent } from './types';
 import { buildEdges, EDGE_LEGEND } from './edges';
 import { catalogCopy, configField, kindAnalogy, paletteItems } from './registry';
 import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
@@ -47,7 +47,9 @@ const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 // (backend app/registry.py is the single source; see registry.ts).
 const MVP = paletteItems();
 const RANK: Record<ResourceKind, number> = {
-  vnet: 0, subnet: 1, vm: 2, managedDisk: 2, nsg: 2, routeTable: 2, peering: 2,
+  vnet: 0, subnet: 1, vm: 2, managedDisk: 2, nsg: 2, routeTable: 2,
+  peering: 2, vpnGateway: 2, localNetworkGateway: 2, vpnConnection: 2,
+  nva: 2,
 };
 
 interface NodeData extends Record<string, unknown> {
@@ -60,6 +62,7 @@ interface NodeData extends Record<string, unknown> {
  *  icon for the service/kind. Decorative: the name text carries meaning. */
 const KIND_GLYPH: Record<string, string> = {
   subnet: '▦', nsg: '⛨', routeTable: '➤', peering: '⇄',
+  localNetworkGateway: '⌂', vpnConnection: '⛓', nva: '⛉',
 };
 function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
@@ -74,6 +77,8 @@ function ResourceNode({ data }: { data: NodeData }) {
       {data.kind === 'managedDisk' && <Handle type="target" id="data-disk-in" position={Position.Left} />}
       {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
       {data.kind === 'peering' && <Handle type="target" id="peering-in" position={Position.Left} />}
+      {(data.kind === 'vpnConnection' || data.kind === 'localNetworkGateway') && <Handle type="target" id="vpn-in" position={Position.Left} />}
+      {data.kind === 'nva' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       <span className="node-head">
         <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
@@ -83,6 +88,8 @@ function ResourceNode({ data }: { data: NodeData }) {
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
       {data.kind === 'vm' && <Handle type="source" id="data-disk-out" position={Position.Bottom} />}
       {data.kind === 'peering' && <Handle type="source" id="peering-out" position={Position.Right} />}
+      {(data.kind === 'vpnConnection' || data.kind === 'vpnGateway') && <Handle type="source" id="vpn-out" position={Position.Right} />}
+      {data.kind === 'nva' && <Handle type="source" id="traffic-out" position={Position.Right} />}
     </div>
   );
 }
@@ -136,6 +143,14 @@ function buildFlowNodes(
                 ? `${r.diskType ?? 'Managed Disk'} · ${r.sizeGb ?? '?'} GB${resources.some((x) => x.dataDisks?.some((d) => d.diskId === r.id)) ? '' : ' · unattached'}`
               : r.kind === 'peering'
                 ? `${resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
+                : r.kind === 'vpnGateway'
+                  ? `${r.sku ?? 'SKU MISSING'}${resources.some((x) => x.kind === 'subnet' && x.parentId === r.parentId && x.name === 'GatewaySubnet') ? '' : ' · ⚠ no GatewaySubnet'}`
+                  : r.kind === 'localNetworkGateway'
+                    ? `${(r.addressPrefixes ?? []).join(', ') || 'no on-premises prefixes'}`
+                    : r.kind === 'vpnConnection'
+                      ? `tunnel ${r.tunnelState ?? 'connected'}${r.bgp ? ' · BGP' : ''}`
+                      : r.kind === 'nva'
+                        ? `${r.privateIp ?? ''} · forwarding ${r.forwardingEnabled === false ? 'OFF' : 'on'}`
                 : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
                   ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
                   : r.kind === 'vm'
@@ -385,10 +400,27 @@ function Workspace() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const vms = s.resources.filter((r) => r.kind === 'vm');
+  // Test endpoints: VMs, NVAs, and each LNG's modelled on-premises
+  // test host (by IP, so the hybrid tunnel path is runnable).
+  const endpoints = [
+    ...s.resources.filter((r) => r.kind === 'vm' || r.kind === 'nva')
+      .map((r) => ({ id: r.id, label: r.name })),
+    ...s.resources.filter((r) => r.kind === 'localNetworkGateway'
+      && r.testHostIp)
+      .map((r) => ({ id: r.testHostIp as string,
+                     label: `${r.name} host ${r.testHostIp} (on-premises)` })),
+  ];
+  const endpointLabel = (id: string) =>
+    endpoints.find((e) => e.id === id)?.label ?? id;
   useEffect(() => {
-    if (vms.length && !vms.some((v) => v.id === src)) setSrc(vms[0].id);
-    if (vms.length > 1 && !vms.some((v) => v.id === dst)) setDst(vms[1].id);
-  }, [vms, src, dst]);
+    if (endpoints.length && !endpoints.some((v) => v.id === src)) {
+      setSrc(endpoints[0].id);
+    }
+    if (endpoints.length > 1 && !endpoints.some((v) => v.id === dst)) {
+      setDst(endpoints[1].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.resources, src, dst]);
 
   const current = s.result && s.playhead >= 0 ? s.result.events[s.playhead] : null;
   const activeIds = new Set([current?.from_resource, current?.to_resource].filter(Boolean));
@@ -417,9 +449,10 @@ function Workspace() {
 
   const edges: Edge[] = useMemo(
     () => buildEdges(s.resources,
-      s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst)
+      s.result && s.resources.some((v) => v.id === src)
+        && s.resources.some((v) => v.id === dst)
         ? { src, dst, outcome: s.result.outcome, label: s.result.outcome === 'delivered' ? (current ? current.kind : 'test path') : `⛔ ${s.result.outcome}` } : null),
-    [s.resources, vms, src, dst, current, s.result],
+    [s.resources, src, dst, current, s.result],
   );
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
@@ -441,7 +474,8 @@ function Workspace() {
     if (!a || !b || a.id === b.id) return false;
     return (a.kind === 'subnet' && (b.kind === 'nsg' || b.kind === 'routeTable'))
       || (a.kind === 'vm' && b.kind === 'managedDisk')
-      || (a.kind === 'vm' && b.kind === 'vm');
+      || ((a.kind === 'vm' || a.kind === 'nva')
+        && (b.kind === 'vm' || b.kind === 'nva'));
   }
   function onConnect(c: Connection) {
     const a = s.resources.find((r) => r.id === c.source);
@@ -458,7 +492,8 @@ function Workspace() {
     } else if (a.kind === 'vm' && b.kind === 'managedDisk') {
       s.attachDataDisk(a.id, b.id);
       s.setNotice(`${b.name} attached to ${a.name} as a data disk`);
-    } else if (a.kind === 'vm' && b.kind === 'vm') {
+    } else if ((a.kind === 'vm' || a.kind === 'nva')
+      && (b.kind === 'vm' || b.kind === 'nva')) {
       setSrc(a.id); setDst(b.id);
     }
   }
@@ -1259,13 +1294,13 @@ function Workspace() {
             <option value="tcp">TCP 443</option>
           </select>
           <select value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Source">
-            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {endpoints.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
           <span>→</span>
           <select value={dst} onChange={(e) => setDst(e.target.value)} aria-label="Destination">
-            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {endpoints.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
-          <button onClick={run} disabled={running || vms.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
+          <button onClick={run} disabled={running || endpoints.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
           <button onClick={() => s.setPlaying(!s.playing)} disabled={!s.result}>
             {s.playing ? 'Pause' : 'Resume'}
           </button>
@@ -1297,7 +1332,7 @@ function Workspace() {
                 : s.result.outcome === 'indeterminate'
                   ? '❓ Indeterminate (unmodelled service tag)'
                   : '⛔ Blocked'} —{' '}
-              {vms.find((v) => v.id === src)?.name ?? src} → {vms.find((v) => v.id === dst)?.name ?? dst}
+              {endpointLabel(src)} → {endpointLabel(dst)}
               {' '}({diag === 'tcp' ? 'TCP 443' : 'Ping'})
             </strong>
             <p className="outcome-line">
@@ -1307,7 +1342,7 @@ function Workspace() {
           </div>
         ) : (
           <p className="outcome-line muted">
-            No test yet — pick two VMs and press ▶ Run. Subnets in one VNet can
+            No test yet — pick two endpoints (VM, NVA, or on-premises host) and press ▶ Run. Subnets in one VNet can
             already reach each other; an NSG rule is what usually blocks them.
           </p>
         )}
@@ -1413,6 +1448,13 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
   const routeTables = s.resources.filter((x) => x.kind === 'routeTable');
+  const nvas = s.resources.filter((x) => x.kind === 'nva');
+  const vpnGateways = s.resources.filter((x) => x.kind === 'vpnGateway');
+  const lngs = s.resources.filter((x) => x.kind === 'localNetworkGateway');
+  const skuField = configField('azure.vpnGateway', 'sku');
+  const tunnelField = configField('azure.vpnConnection', 'state');
+  const bgpField = configField('azure.vpnConnection', 'bgp');
+  const forwardingField = configField('azure.virtualAppliance', 'forwarding');
   const ruleField = (
     index: number, label: string, key: keyof NsgRule, type = 'text',
     list?: string,
@@ -1692,10 +1734,34 @@ function Inspector({ resource: r }: { resource: LabResource }) {
                     .map((v) => <option key={v} value={v}>{v}</option>)}
                 </select></label>
               {route.next_hop_type === 'VirtualAppliance' && (
-                <label>Next hop IP (appliance)
-                  <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
-                    onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
-                </label>
+                <>
+                  {nvas.length > 0 && (
+                    <label>Next hop appliance (NVA)
+                      <select aria-label={`Route ${i + 1} Next hop appliance`}
+                        value={nvas.find((n) => n.privateIp
+                          && n.privateIp === route.next_hop_ip)?.id ?? ''}
+                        onChange={(e) => {
+                          const nva = nvas.find((n) => n.id === e.target.value);
+                          if (nva?.privateIp) {
+                            s.updateRoute(r.id, i,
+                              { next_hop_ip: nva.privateIp });
+                          }
+                        }}>
+                        <option value="">(pick an NVA, or type its IP below)</option>
+                        {nvas.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name} · {n.privateIp ?? 'no IP'}
+                            {n.forwardingEnabled === false
+                              ? ' · forwarding OFF' : ''}
+                          </option>
+                        ))}
+                      </select></label>
+                  )}
+                  <label>Next hop IP (appliance)
+                    <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
+                      onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
+                  </label>
+                </>
               )}
               <button onClick={() => s.removeRoute(r.id, i)}>Delete route {route.name}</button>
             </fieldset>
@@ -1709,50 +1775,188 @@ function Inspector({ resource: r }: { resource: LabResource }) {
           </label>
         </div>
       )}
-      {r.kind === 'peering' && (
-        <div className="rules">
-          <h4>Peering settings</h4>
-          <p className="muted">Peering is not transitive: spoke A cannot reach
-            spoke B through the hub unless routes + forwarding allow it.</p>
-          <label>Local VNet
-            <select value={r.localVnetId ?? ''} aria-label="Local VNet"
-              onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
-              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+      {r.kind === 'peering' && (() => {
+        const flags = peeringFlags(r);
+        const localName = vnets.find((v) => v.id === r.localVnetId)?.name
+          ?? 'local VNet';
+        const remoteName = vnets.find((v) => v.id === r.remoteVnetId)?.name
+          ?? 'remote VNet';
+        const half = (
+          title: string, which: 'peeringLocal' | 'peeringRemote',
+          value: PeeringFlags,
+        ) => (
+          <fieldset className="rule">
+            <legend>{title}</legend>
+            {([
+              ['allowVirtualNetworkAccess', peeringFields.access,
+                'Allow virtual network access'],
+              ['allowForwardedTraffic', peeringFields.forwarded,
+                'Allow forwarded traffic'],
+              ['allowGatewayTransit', peeringFields.transit,
+                'Allow gateway transit'],
+              ['useRemoteGateways', peeringFields.remote,
+                'Use remote gateways'],
+            ] as const).map(([key, field, label]) => (
+              <label key={key}>
+                <input type="checkbox"
+                  aria-label={`${title}: ${label}`}
+                  checked={value[key]}
+                  onChange={(e) => s.update(r.id, {
+                    [which]: { ...value, [key]: e.target.checked },
+                    // Writing halves retires any legacy flat flags.
+                    allowVirtualNetworkAccess: undefined,
+                    allowForwardedTraffic: undefined,
+                    allowGatewayTransit: undefined,
+                    useRemoteGateways: undefined,
+                  })} />
+                {' '}{field.label}
+              </label>
+            ))}
+          </fieldset>
+        );
+        return (
+          <div className="rules">
+            <h4>Peering settings (directional)</h4>
+            <p className="muted">Azure configures each direction
+              separately. Peering is not transitive: spoke A cannot reach
+              spoke B through the hub unless routes + forwarding allow
+              it. Gateway transit: the VNet with the gateway allows
+              transit, the other uses remote gateways.</p>
+            <label>Local VNet
+              <select value={r.localVnetId ?? ''} aria-label="Local VNet"
+                onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            <label>Remote VNet
+              <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
+                onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {r.localVnetId && r.localVnetId === r.remoteVnetId && (
+              <p className="err" role="alert">Local and remote VNet are the same —
+                add a second VNet and pick it as remote.</p>
+            )}
+            {half(`${localName} → ${remoteName}`, 'peeringLocal', flags.local)}
+            {half(`${remoteName} → ${localName}`, 'peeringRemote', flags.remote)}
+          </div>
+        );
+      })()}
+      {r.kind === 'vpnGateway' && (() => {
+        const gatewaySubnet = subnets.find((sn) =>
+          sn.parentId === r.parentId && sn.name === 'GatewaySubnet');
+        return (
+          <>
+            <label>{skuField.label}
+              <select value={r.sku ?? String(skuField.default)}
+                aria-label="VPN gateway SKU"
+                onChange={(e) => s.update(r.id, { sku: e.target.value })}>
+                {(skuField.options ?? []).map((v) =>
+                  <option key={v} value={v}>{v}</option>)}
+              </select></label>
+            <label>Virtual network
+              <select value={r.parentId ?? ''} aria-label="VPN gateway VNet"
+                onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {gatewaySubnet ? (
+              <p className="muted">GatewaySubnet {gatewaySubnet.prefix} found
+                in this VNet. /27 or larger is recommended; NSGs on it are
+                not supported.</p>
+            ) : (
+              <p className="err" role="alert">⚠ No subnet named exactly
+                GatewaySubnet in this VNet. Azure requires one (recommended
+                /27 or larger) before a VPN gateway can be created — add a
+                subnet and name it GatewaySubnet.</p>
+            )}
+            <p className="muted">Connect it to a local network gateway with
+              a VPN Connection node; the tunnel state there drives the
+              simulation.</p>
+          </>
+        );
+      })()}
+      {r.kind === 'localNetworkGateway' && (
+        <>
+          <label>Gateway IP (on-premises VPN device)
+            <input value={r.gatewayIp ?? ''} aria-label="Gateway IP"
+              onChange={(e) => s.update(r.id, { gatewayIp: e.target.value })} />
+          </label>
+          <label>On-premises address prefixes (comma-separated CIDRs)
+            <input value={(r.addressPrefixes ?? []).join(', ')}
+              aria-label="On-premises address prefixes"
+              onChange={(e) => s.update(r.id, {
+                addressPrefixes: e.target.value.split(',')
+                  .map((x) => x.trim()).filter(Boolean),
+              })} />
+          </label>
+          <label>On-premises test host IP (inside a prefix above)
+            <input value={r.testHostIp ?? ''} aria-label="On-premises test host IP"
+              onChange={(e) => s.update(r.id, { testHostIp: e.target.value })} />
+          </label>
+          <p className="muted">These prefixes become gateway routes when
+            the tunnel is connected; the test host is the endpoint you can
+            ping through the tunnel in Test mode.</p>
+        </>
+      )}
+      {r.kind === 'vpnConnection' && (
+        <>
+          <label>VPN gateway (Azure side)
+            <select value={r.vpnGatewayId ?? ''} aria-label="VPN gateway"
+              onChange={(e) => s.update(r.id, { vpnGatewayId: e.target.value })}>
+              <option value="">(choose a VPN gateway)</option>
+              {vpnGateways.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select></label>
-          <label>Remote VNet
-            <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
-              onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
-              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          <label>Local network gateway (on-premises side)
+            <select value={r.localNetworkGatewayId ?? ''}
+              aria-label="Local network gateway"
+              onChange={(e) => s.update(r.id,
+                { localNetworkGatewayId: e.target.value })}>
+              <option value="">(choose a local network gateway)</option>
+              {lngs.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select></label>
-          {r.localVnetId && r.localVnetId === r.remoteVnetId && (
-            <p className="err" role="alert">Local and remote VNet are the same —
-              add a second VNet and pick it as remote.</p>
-          )}
+          <label>{tunnelField.label}
+            <select value={r.tunnelState ?? String(tunnelField.default)}
+              aria-label="Tunnel state"
+              onChange={(e) => s.update(r.id, { tunnelState: e.target.value })}>
+              {(tunnelField.options ?? []).map((v) =>
+                <option key={v} value={v}>{v}</option>)}
+            </select></label>
           <label>
-            <input type="checkbox" aria-label="Allow virtual network access"
-              checked={r.allowVirtualNetworkAccess ?? Boolean(peeringFields.access.default)}
-              onChange={(e) => s.update(r.id, { allowVirtualNetworkAccess: e.target.checked })} />
-            {' '}{peeringFields.access.label}
+            <input type="checkbox" aria-label="BGP"
+              checked={r.bgp ?? Boolean(bgpField.default)}
+              onChange={(e) => s.update(r.id, { bgp: e.target.checked })} />
+            {' '}{bgpField.label}
           </label>
+          <p className="muted">Disconnected tunnel = no hybrid traffic in
+            simulation, exactly like a down tunnel. No IPsec crypto is
+            modelled.</p>
+        </>
+      )}
+      {r.kind === 'nva' && (
+        <>
+          <label>Private IP
+            <input value={r.privateIp ?? ''} aria-label="NVA private IP"
+              onChange={(e) => s.update(r.id, { privateIp: e.target.value })} />
+          </label>
+          <IpHint ip={r.privateIp ?? ''}
+            prefix={subnets.find((sn) => sn.id === r.parentId)?.prefix} />
+          <label>Subnet
+            <select value={r.parentId ?? ''} aria-label="NVA subnet"
+              onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+              {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
+            </select></label>
           <label>
-            <input type="checkbox" aria-label="Allow forwarded traffic"
-              checked={r.allowForwardedTraffic ?? Boolean(peeringFields.forwarded.default)}
-              onChange={(e) => s.update(r.id, { allowForwardedTraffic: e.target.checked })} />
-            {' '}{peeringFields.forwarded.label}
+            <input type="checkbox" aria-label="IP forwarding enabled"
+              checked={r.forwardingEnabled
+                ?? Boolean(forwardingField.default)}
+              onChange={(e) => s.update(r.id,
+                { forwardingEnabled: e.target.checked })} />
+            {' '}{forwardingField.label}
           </label>
-          <label>
-            <input type="checkbox" aria-label="Allow gateway transit"
-              checked={r.allowGatewayTransit ?? Boolean(peeringFields.transit.default)}
-              onChange={(e) => s.update(r.id, { allowGatewayTransit: e.target.checked })} />
-            {' '}{peeringFields.transit.label}
-          </label>
-          <label>
-            <input type="checkbox" aria-label="Use remote gateways"
-              checked={r.useRemoteGateways ?? Boolean(peeringFields.remote.default)}
-              onChange={(e) => s.update(r.id, { useRemoteGateways: e.target.checked })} />
-            {' '}{peeringFields.remote.label}
-          </label>
-        </div>
+          <p className="muted">Point a user-defined route at this
+            appliance (next hop VirtualAppliance → {r.privateIp || 'its IP'})
+            to send traffic through it. Forwarding off = routed traffic
+            drops here in simulation.</p>
+        </>
       )}
       <button className="danger" onClick={() => {
         if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;

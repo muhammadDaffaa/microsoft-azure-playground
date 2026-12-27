@@ -1,6 +1,16 @@
 // Shared types. Networking rules live in the backend simcore only; the
 // frontend sends topology and renders server-computed events.
-export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'managedDisk' | 'nsg' | 'routeTable' | 'peering';
+export type ResourceKind = 'vnet' | 'subnet' | 'vm' | 'managedDisk' | 'nsg' | 'routeTable' | 'peering'
+  | 'vpnGateway' | 'localNetworkGateway' | 'vpnConnection' | 'nva';
+
+/** One directional half of a VNet peering (Azure configures each
+ *  direction separately: local->remote and remote->local). */
+export interface PeeringFlags {
+  allowVirtualNetworkAccess: boolean;
+  allowForwardedTraffic: boolean;
+  allowGatewayTransit: boolean;
+  useRemoteGateways: boolean;
+}
 
 /** One user-defined route, in the simcore config shape. */
 export interface RouteEntry {
@@ -62,10 +72,25 @@ export interface LabResource {
   propagateGatewayRoutes?: boolean; // routeTable (default true)
   localVnetId?: string; // peering: local (from) VNet id
   remoteVnetId?: string; // peering: remote (to) VNet id
-  allowVirtualNetworkAccess?: boolean; // peering, both directions
-  allowForwardedTraffic?: boolean; // peering, both directions
-  allowGatewayTransit?: boolean; // peering, local half
-  useRemoteGateways?: boolean; // peering, remote half
+  peeringLocal?: PeeringFlags; // peering flags on the local VNet's half
+  peeringRemote?: PeeringFlags; // peering flags on the remote VNet's half
+  // Legacy flat peering flags (pre-directional saves): migrated to the
+  // two halves on load (access/forwarded both halves, gateway transit
+  // local, use-remote-gateways remote). Never written by new code.
+  allowVirtualNetworkAccess?: boolean;
+  allowForwardedTraffic?: boolean;
+  allowGatewayTransit?: boolean;
+  useRemoteGateways?: boolean;
+  // Hybrid VPN + NVA (M3).
+  sku?: string; // vpnGateway SKU, e.g. VpnGw1AZ
+  gatewayIp?: string; // localNetworkGateway: on-premises device public IP
+  addressPrefixes?: string[]; // localNetworkGateway: on-premises prefixes
+  testHostIp?: string; // localNetworkGateway: modelled on-premises host
+  vpnGatewayId?: string; // vpnConnection: Azure-side gateway id
+  localNetworkGatewayId?: string; // vpnConnection: on-premises side id
+  tunnelState?: string; // vpnConnection: connected | disconnected
+  bgp?: boolean; // vpnConnection: BGP route learning
+  forwardingEnabled?: boolean; // nva: IP forwarding (privateIp = its IP)
   x: number;
   y: number;
 }

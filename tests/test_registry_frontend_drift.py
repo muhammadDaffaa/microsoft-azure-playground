@@ -48,7 +48,10 @@ def test_registry_copy_single_source():
             assert TYPES[f"azure.catalog.{svc['id']}"]["copy"]["analogy"] is None
     for type_id in ("azure.virtualNetwork", "azure.subnet",
                     "azure.virtualMachine", "azure.networkSecurityGroup",
-                    "azure.routeTable", "azure.virtualNetworkPeering"):
+                    "azure.routeTable", "azure.virtualNetworkPeering",
+                    "azure.managedDisk", "azure.vpnGateway",
+                    "azure.localNetworkGateway", "azure.vpnConnection",
+                    "azure.virtualAppliance"):
         assert TYPES[type_id]["copy"]["analogy"], type_id
     assert TYPES["azure.virtualMachine"]["copy"]["palette_label"] == \
         "Virtual Machine (NIC)"
@@ -65,15 +68,22 @@ def test_registry_pricing_mapping_honest_status():
         pricing = TYPES[f"azure.catalog.{sid}"]["pricing"]
         assert pricing == {"status": "usage-only", "catalog_service": sid,
                            "reason": reason}
-    # Everything else MISSING; arm_type only where verified (NSG in-repo,
-    # managedDisk Microsoft.Compute/disks checked on Microsoft Learn
-    # 27 Dec 2026).
+    # Everything else MISSING except the VPN gateway, which prices via
+    # the catalog vpn-gateway baseline; arm_type only where verified
+    # (NSG in-repo; managedDisk + VPN/LNG/connection Bicep references
+    # checked on Microsoft Learn 27 Dec 2026).
     for t in REGISTRY["types"]:
         if t["catalog_id"] in BASELINES or t["catalog_id"] in USAGE_ONLY:
             continue
+        if t["type"] == "azure.vpnGateway":
+            assert t["pricing"]["status"] == "baseline"
+            assert t["pricing"]["catalog_service"] == "vpn-gateway"
+            continue
         assert t["pricing"]["status"] == "MISSING", t["type"]
     assert sorted(t["type"] for t in REGISTRY["types"] if t["arm_type"]) == \
-        ["azure.managedDisk", "azure.networkSecurityGroup"]
+        ["azure.localNetworkGateway", "azure.managedDisk",
+         "azure.networkSecurityGroup", "azure.vpnConnection",
+         "azure.vpnGateway"]
 
 
 def test_registry_mvp_config_fields_defaults():
