@@ -8,8 +8,8 @@ from __future__ import annotations
 from .dns import resolve_dns
 from .nsg import evaluate_flow
 from .routing import effective_routes, select_route
-from .topology import (config, resources_by_id, validate_topology,
-                       virtual_network_tag_prefixes)
+from .topology import (config, resources_by_id, service_tag_prefixes,
+                       validate_topology, virtual_network_tag_prefixes)
 from .traffic import ENGINE_VERSION, simulate_request, snapshot_hash
 
 
@@ -103,7 +103,8 @@ def nsg_trace(topology, endpoint_id, direction, packet):
     result = evaluate_flow(
         rules(subnet), rules(nic), direction, packet,
         {"virtual_network_prefixes":
-         virtual_network_tag_prefixes(topology, vnet_id)})
+         virtual_network_tag_prefixes(topology, vnet_id),
+         "service_tag_prefixes": service_tag_prefixes(topology)})
     return _base(topology, {"kind": "nsg-trace", "endpoint_id": endpoint_id,
                             "direction": direction, "packet": packet},
                  {"endpoint_id": endpoint_id, "direction": direction,

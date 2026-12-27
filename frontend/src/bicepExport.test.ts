@@ -124,5 +124,25 @@ describe('bicep export', () => {
     expect(bicep).toContain("destinationPortRange: '*'");
     expect(bicep).not.toContain('sourceAddressPrefixes: [\'10.0.1.0/24\', \'*\']');
   });
+  it('service tag names are preserved verbatim (incl. regional)', () => {
+    const bicep = designToBicep('Tags', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowStorage', priority: 200, direction: 'outbound' as const,
+        access: 'Allow' as const, protocol: 'tcp',
+        source: 'VirtualNetwork', destination: 'Storage.WestUS',
+        source_port: '*', destination_port: '443',
+      }, {
+        name: 'AllowEntra', priority: 210, direction: 'outbound' as const,
+        access: 'Allow' as const, protocol: 'tcp',
+        source: 'VirtualNetwork', destination: 'AzureActiveDirectory',
+        source_port: '*', destination_port: '443',
+      }],
+    }]);
+    expect(bicep).toContain("destinationAddressPrefix: 'Storage.WestUS'");
+    expect(bicep).toContain(
+      "destinationAddressPrefix: 'AzureActiveDirectory'");
+    expect(bicep).not.toContain('destinationAddressPrefixes');
+  });
 
 });

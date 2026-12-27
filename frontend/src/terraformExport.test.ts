@@ -39,5 +39,19 @@ describe('terraform export', () => {
     expect(tf).toContain('["80", "443", "8080-8090"]');
     expect(tf).not.toContain('source_address_prefix ');
   });
+  it('service tag names are preserved verbatim (incl. regional)', () => {
+    const tf = designToTerraform('Tags', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowSql', priority: 200, direction: 'outbound' as const,
+        access: 'Allow' as const, protocol: 'tcp',
+        source: 'VirtualNetwork', destination: 'Sql.SoutheastAsia',
+        source_port: '*', destination_port: '1433',
+      }],
+    }]);
+    expect(tf).toContain('"Sql.SoutheastAsia"');
+    expect(tf).toContain('destination_address_prefix ');
+    expect(tf).not.toContain('destination_address_prefixes');
+  });
 
 });

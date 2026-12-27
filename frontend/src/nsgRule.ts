@@ -1,11 +1,64 @@
 // Augmented NSG rule fields (M3): source/destination prefixes and
 // source/destination ports are comma-separated lists in one rule
 // (Microsoft Learn "Create network security group rules", checked
-// 27 Dec 2026). Plain client-side mirror of backend simcore validation
-// so the editor can warn inline; the backend stays the authority.
+// 27 Dec 2026). Service-tag registry (M3): common tags beyond
+// VirtualNetwork/Internet/AzureLoadBalancer, incl. regional
+// Tag.Region forms where Microsoft Learn "Azure service tags
+// overview" (checked 27 Dec 2026) allows regional scope; the Entra ID
+// tag is named AzureActiveDirectory. Plain client-side mirror of
+// backend simcore validation (app/simcore/service_tags.py) so the
+// editor can warn inline; the backend stays the authority. Tags
+// beyond the exact three match only modelled service_tag_prefixes in
+// simulation, otherwise the result is INDETERMINATE.
 import type { NsgRule } from './types';
 
-export const NSG_SERVICE_TAGS = ['VirtualNetwork', 'Internet', 'AzureLoadBalancer'];
+export const NSG_SERVICE_TAGS = [
+  'VirtualNetwork', 'Internet', 'AzureLoadBalancer', 'AzureCloud',
+  'Storage', 'Sql', 'AzureKeyVault', 'AzureMonitor',
+  'AzureTrafficManager', 'ApiManagement', 'AzureResourceManager',
+  'AzureActiveDirectory',
+];
+
+/** Tags that accept a regional suffix, e.g. Storage.WestUS. */
+export const NSG_REGIONAL_SERVICE_TAGS = [
+  'AzureCloud', 'Storage', 'Sql', 'AzureKeyVault', 'ApiManagement',
+];
+
+/** Datalist suggestions for source/destination fields. */
+export const NSG_SERVICE_TAG_SUGGESTIONS = [
+  ...NSG_SERVICE_TAGS,
+  ...NSG_REGIONAL_SERVICE_TAGS.map((tag) => `${tag}.WestUS`),
+];
+
+/** Split "Storage.WestUS" into name/region; null when not a known tag. */
+export function parseServiceTag(
+  value: string,
+): { name: string; region: string | null } | null {
+  const [name, region, ...rest] = String(value ?? '').split('.');
+  if (rest.length > 0 || !NSG_SERVICE_TAGS.includes(name)) return null;
+  if (region !== undefined && !/^[A-Za-z][A-Za-z0-9]*$/.test(region)) {
+    return null;
+  }
+  return { name, region: region ?? null };
+}
+
+function serviceTagError(value: string): string | null {
+  const parsed = parseServiceTag(value);
+  if (!parsed) {
+    const base = String(value).split('.')[0].toLowerCase();
+    const match = NSG_SERVICE_TAGS.find((t) => t.toLowerCase() === base);
+    const hint = match
+      ? ` — did you mean "${match}" (tags are case-sensitive)?` : '';
+    return `"${value}" is not a known service tag${hint}. Known tags: `
+      + `${NSG_SERVICE_TAGS.join(', ')} (regional form Tag.Region, `
+      + 'e.g. Storage.WestUS, where supported).';
+  }
+  if (parsed.region && !NSG_REGIONAL_SERVICE_TAGS.includes(parsed.name)) {
+    return `service tag ${parsed.name} does not support regional scope; `
+      + `use "${parsed.name}" without a region suffix.`;
+  }
+  return null;
+}
 
 /** Comma-list field -> trimmed elements (empties kept for validation). */
 export function splitNsgList(value: string): string[] {
@@ -45,17 +98,19 @@ function endpointError(label: string, value: string): string | null {
   if (parts.some((p) => !p)) {
     return `${label}: empty entry — use comma-separated IPs, CIDRs, *, or one service tag.`;
   }
-  const tags = parts.filter((p) => NSG_SERVICE_TAGS.includes(p));
+  const tags = parts.filter((p) => parseServiceTag(p) !== null);
   if (tags.length > 1) {
     return `${label}: multiple service tags (${tags.join(', ')}) — only one service tag per field.`;
   }
   if (tags.length === 1 && parts.length > 1) {
     return `${label}: service tag ${tags[0]} must be the only entry in its field.`;
   }
-  const bad = parts.find((p) => p !== '*' && !NSG_SERVICE_TAGS.includes(p) && !isPrefix(p));
-  return bad
-    ? `${label}: "${bad}" is not an IP, CIDR, *, or service tag.`
-    : null;
+  for (const part of parts) {
+    if (part === '*' || isPrefix(part)) continue;
+    const err = serviceTagError(part);
+    if (err) return `${label}: ${err}`;
+  }
+  return null;
 }
 
 function portError(label: string, value: string): string | null {
@@ -99,5 +154,12 @@ export function nsgRuleErrors(rule: NsgRule): string[] {
 export const NSG_AUGMENTED_HINT =
   'Augmented rule: combine values with commas — e.g. Source '
   + '10.0.1.0/24,10.0.3.0/24 and Destination port 80,443,8080-8090. '
-  + 'A service tag (VirtualNetwork, Internet, AzureLoadBalancer) must be '
-  + 'the only entry in its field; protocol Any means *.';
+  + 'A service tag must be the only entry in its field; protocol Any '
+  + 'means *. Service tags: VirtualNetwork, Internet and '
+  + 'AzureLoadBalancer match exactly; AzureCloud, Storage, Sql, '
+  + 'AzureKeyVault, AzureMonitor, AzureTrafficManager, ApiManagement, '
+  + 'AzureResourceManager and AzureActiveDirectory (Microsoft Entra ID) '
+  + 'match only prefixes modelled in the topology '
+  + '(service_tag_prefixes) — unmodelled, the simulation result is '
+  + 'INDETERMINATE rather than a guessed allow/deny. Regional forms '
+  + 'like Storage.WestUS work where the tag supports regional scope.';

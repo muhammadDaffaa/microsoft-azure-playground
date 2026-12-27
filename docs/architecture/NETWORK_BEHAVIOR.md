@@ -74,8 +74,29 @@ the checked date updated in the registry.
   AllowVnetOutBound 65000, AllowInternetOutBound 65001, DenyAllOutBound 65500.
 - Order: inbound subnet NSG → NIC NSG; outbound NIC NSG → subnet NSG; both
   must allow. Stateful return traffic for an allowed flow is permitted.
-- Source/destination forms in MVP: IP, CIDR, `*`, and service tags
-  `VirtualNetwork`, `Internet`, `AzureLoadBalancer`. Tags are scoped per
+- Source/destination forms: IP, CIDR, `*`, augmented comma lists, and
+  service tags from the M3 registry (`app/simcore/service_tags.py`):
+  `VirtualNetwork`, `Internet`, `AzureLoadBalancer` match exactly;
+  `AzureCloud`, `Storage`, `Sql`, `AzureKeyVault`, `AzureMonitor`,
+  `AzureTrafficManager`, `ApiManagement`, `AzureResourceManager`,
+  `AzureActiveDirectory` (the Microsoft Entra ID tag) match only
+  prefixes modelled in topology config `service_tag_prefixes`, incl.
+  regional forms (`Storage.WestUS`) where Microsoft Learn allows
+  regional scope (AzureCloud/Storage/Sql/AzureKeyVault/ApiManagement).
+  A modelled base key decides match and non-match; modelled regional
+  keys are partial (inside matches, outside stays indeterminate for
+  the base tag; a regional tag resolves only via its exact key);
+  `AzureCloud` also matches any modelled service-tag prefix and never
+  matches private space. With nothing modelled, a rule that could be
+  the first match with access differing from the first definitive
+  match makes the decision explicitly **INDETERMINATE** (outcome
+  `indeterminate`, network decision `INDETERMINATE`, limitation named
+  in the result) — prefixes are never invented and the flow is never
+  silently allowed/denied. Unknown tag names are validation findings
+  listing the known registry. Basis: Microsoft Learn "Azure service
+  tags overview" (checked 27 Dec 2026)
+  https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview
+  Tags are scoped per
   VNet (D2): `VirtualNetwork` = that VNet's spaces + peered VNets' spaces +
   connected on-premises prefixes (direct VPN or gateway transit); unpeered
   VNets are excluded. `Internet` is the complement, so connected
@@ -156,8 +177,11 @@ the checked date updated in the registry.
   Rules are terminating, evaluated lowest priority first, first match
   decides; no match = default deny. The event trace lists every rule
   evaluated and which fields failed. Return traffic is stateful and not
-  re-evaluated (model). Service-tag addresses match only modelled
-  `service_tag_prefixes` (never invented ranges).
+  re-evaluated (model). Service-tag addresses use the same M3 registry
+  and modelled `service_tag_prefixes` as NSGs (never invented ranges);
+  an unmodelled-tag rule that could match first with a different
+  action makes the firewall decision explicitly INDETERMINATE instead
+  of a silent default deny.
 - Not modelled: DNAT rules, application/FQDN rules, rule collection
   groups / Firewall Policy inheritance, threat-intelligence filtering,
   IDPS/TLS inspection, SNAT, the built-in infrastructure rule collection,

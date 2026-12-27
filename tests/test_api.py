@@ -24,7 +24,7 @@ def test_design_roundtrip_and_validate():
     assert any("single AZ" in x["msg"] for x in f)
 def test_scenarios_components_runs():
     h = c.get("/health").json(); assert h["scenarios"] == 5
-    assert h["engine"] == ENGINE_VERSION == "simcore-0.6.0"
+    assert h["engine"] == ENGINE_VERSION == "simcore-0.7.0"
     assert h["checked_at"] == "2026-12-27"
     assert len(c.get("/api/components").json()["components"]) == 12
     scn = c.get("/api/scenarios/az2-down-web").json()

@@ -30,7 +30,9 @@ import {
   planKeyboardDelete,
 } from './keyboardDelete';
 import { restoreConfirmText, revisionSummary } from './revisions';
-import { NSG_AUGMENTED_HINT, nsgRuleErrors } from './nsgRule';
+import {
+  NSG_AUGMENTED_HINT, NSG_SERVICE_TAG_SUGGESTIONS, nsgRuleErrors,
+} from './nsgRule';
 
 // Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
 // labs + run history) and the setup/regions/cost panel load as separate
@@ -1280,7 +1282,11 @@ function Workspace() {
         {s.result ? (
           <div className={`result-card ${s.result.outcome === 'delivered' ? 'ok-card' : 'err-card'}`}>
             <strong>
-              {s.result.outcome === 'delivered' ? '✅ Allowed' : '⛔ Blocked'} —{' '}
+              {s.result.outcome === 'delivered'
+                ? '✅ Allowed'
+                : s.result.outcome === 'indeterminate'
+                  ? '❓ Indeterminate (unmodelled service tag)'
+                  : '⛔ Blocked'} —{' '}
               {vms.find((v) => v.id === src)?.name ?? src} → {vms.find((v) => v.id === dst)?.name ?? dst}
               {' '}({diag === 'tcp' ? 'TCP 443' : 'Ping'})
             </strong>
@@ -1389,9 +1395,12 @@ function Inspector({ resource: r }: { resource: LabResource }) {
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
   const routeTables = s.resources.filter((x) => x.kind === 'routeTable');
-  const ruleField = (index: number, label: string, key: keyof NsgRule, type = 'text') => (
+  const ruleField = (
+    index: number, label: string, key: keyof NsgRule, type = 'text',
+    list?: string,
+  ) => (
     <label key={key}>{label}
-      <input type={type} aria-label={`Rule ${index + 1} ${label}`}
+      <input type={type} list={list} aria-label={`Rule ${index + 1} ${label}`}
         value={String((r.rules ?? [])[index]?.[key] ?? '')}
         onChange={(e) =>
           s.updateRule(r.id, index, {
@@ -1502,6 +1511,11 @@ function Inspector({ resource: r }: { resource: LabResource }) {
         <div className="rules">
           <h4>Custom security rules</h4>
           <p className="muted">{NSG_AUGMENTED_HINT}</p>
+          <datalist id="nsg-service-tags">
+            {NSG_SERVICE_TAG_SUGGESTIONS.map((tag) => (
+              <option key={tag} value={tag} />
+            ))}
+          </datalist>
           {(r.rules ?? []).map((rule, i) => (
             <fieldset key={i} className="rule">
               <legend>{rule.name} · {rule.direction} · {rule.access} · priority {rule.priority}</legend>
@@ -1518,8 +1532,8 @@ function Inspector({ resource: r }: { resource: LabResource }) {
                   <option value="Allow">Allow</option><option value="Deny">Deny</option>
                 </select></label>
               {ruleField(i, 'Protocol', 'protocol')}
-              {ruleField(i, 'Source', 'source')}
-              {ruleField(i, 'Destination', 'destination')}
+              {ruleField(i, 'Source', 'source', 'text', 'nsg-service-tags')}
+              {ruleField(i, 'Destination', 'destination', 'text', 'nsg-service-tags')}
               {ruleField(i, 'Source port', 'source_port')}
               {ruleField(i, 'Destination port', 'destination_port')}
               {nsgRuleErrors(rule).map((err) => (

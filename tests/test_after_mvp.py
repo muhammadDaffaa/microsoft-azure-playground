@@ -117,7 +117,8 @@ def test_firewall_service_tag_destination_uses_modelled_prefixes_only():
               "destination_addresses": ["AzureCloud"],
               "destination_ports": ["443"]}]
     unmodelled = evaluate_firewall_rules(rules, packet, {})
-    assert unmodelled["decision"] == "deny"  # no invented Azure ranges
+    # No invented Azure ranges: explicit INDETERMINATE, not silent deny.
+    assert unmodelled["decision"] == "indeterminate"
     modelled = evaluate_firewall_rules(rules, packet, {
         "service_tag_prefixes": {"AzureCloud": ["203.0.113.0/24"]}})
     assert modelled["decision"] == "allow"
@@ -437,7 +438,7 @@ def test_after_mvp_determinism():
     second = simulate_request(copy.deepcopy(topology), dict(request))
     assert first["events"] == second["events"]
     assert first["snapshot_hash"] == second["snapshot_hash"]
-    assert first["engine_version"] == "simcore-0.6.0"
+    assert first["engine_version"] == "simcore-0.7.0"
 
 
 def test_firewall_lab_initial_denied_then_rule_fix_delivers():

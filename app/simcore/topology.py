@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from .ipam import finding, is_reserved, overlaps, parse_ip, parse_network
 from .nsg import validate_rules
+from .service_tags import is_service_tag, service_tag_error
 
 
 def resources_by_id(topology):
@@ -412,7 +413,12 @@ def validate_topology(topology):
             if tag is None:
                 continue
             tag_routes += 1
-            if tag in UNSUPPORTED_UDR_TAGS:
+            if not is_service_tag(tag) or service_tag_error(tag):
+                findings.append(finding(
+                    "service-tag-unknown",
+                    f"{table['id']}: route {route.get('name')!r}: "
+                    f"{service_tag_error(tag)}", table["id"]))
+            elif tag in UNSUPPORTED_UDR_TAGS:
                 findings.append(finding(
                     "service-tag-udr-unsupported",
                     f"{table['id']}: service tag {tag} is unsupported for "

@@ -116,7 +116,15 @@ def effective_routes(topology, subnet_id):
                         f"route table {route_table['id']}: more than "
                         f"{MAX_SERVICE_TAG_ROUTES} service-tag routes "
                         "(Azure limit per route table)")
-                modelled = tag_prefixes.get(tag) or []
+                # Exact key, plus modelled regional subsets for a base
+                # tag (Storage.WestUS prefixes are part of Storage).
+                modelled = list(tag_prefixes.get(tag) or [])
+                if "." not in tag:
+                    for key, prefixes in tag_prefixes.items():
+                        if key.startswith(f"{tag}."):
+                            modelled.extend(
+                                p for p in prefixes or []
+                                if p not in modelled)
                 if not modelled:
                     # Honest placeholder: visible in effective routes,
                     # matches nothing until prefixes are modelled.

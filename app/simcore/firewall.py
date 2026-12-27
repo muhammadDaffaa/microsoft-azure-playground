@@ -18,12 +18,10 @@ SNAT behaviour, and the built-in infrastructure rule collection.
 from __future__ import annotations
 
 from .ipam import parse_ip, parse_network
+from .service_tags import (indeterminate_note, is_service_tag,
+                           service_tag_error, tag_match_state)
 
 PROTOCOLS = ("tcp", "udp", "icmp", "any", "*")
-# Tags whose meaning the model can resolve without invented prefixes:
-# VirtualNetwork/Internet from context, others only via modelled prefixes.
-_CONTEXT_TAGS = ("VirtualNetwork", "Internet", "AzureLoadBalancer")
-AZURE_LOAD_BALANCER_IP = "168.63.129.16"
 
 
 def _as_list(value):
@@ -70,14 +68,20 @@ def validate_firewall_rules(rules):
                 f"firewall rule {name}: protocol must be one of {PROTOCOLS}")
         for field in ("source", "destination"):
             for value in _rule_addresses(rule, field):
-                if value == "*" or value in _CONTEXT_TAGS or \
-                        value[0].isalpha():
-                    continue  # service tag; prefixes resolved at evaluation
+                if value == "*":
+                    continue
+                if is_service_tag(value):
+                    err = service_tag_error(value)
+                    if err:
+                        findings.append(
+                            f"firewall rule {name}: {field} {err}")
+                    continue
                 try:
                     parse_network(value) if "/" in value else parse_ip(value)
-                except ValueError as e:
+                except ValueError:
                     findings.append(
-                        f"firewall rule {name}: {field} {value!r} invalid ({e})")
+                        f"firewall rule {name}: {field} "
+                        f"{service_tag_error(value)}")
         for value in _rule_ports(rule):
             if value == "*":
                 continue
@@ -97,40 +101,32 @@ def validate_firewall_rules(rules):
     return findings
 
 
-def _address_matches(spec, ip, context):
+def _address_match_state(spec, ip, context):
+    """True | False | None (INDETERMINATE unmodelled service tag)."""
     addr = parse_ip(ip)
     if spec == "*":
         return True
-    if spec == "AzureLoadBalancer":
-        return str(addr) == AZURE_LOAD_BALANCER_IP
-    tag_prefixes = (context.get("service_tag_prefixes") or {})
-    if spec == "VirtualNetwork":
-        prefixes = context.get("virtual_network_prefixes") or []
-    elif spec == "Internet":
-        prefixes = context.get("virtual_network_prefixes") or []
-        return not _in_prefixes(addr, prefixes) and \
-            str(addr) != AZURE_LOAD_BALANCER_IP
-    elif spec[0].isalpha():
-        # Service tag (e.g. AzureCloud): only modelled prefixes match.
-        # No modelled prefixes = no match, never an invented Azure range.
-        prefixes = tag_prefixes.get(spec) or []
-    elif "/" in spec:
-        net = parse_network(spec)
-        return addr.version == net.version and addr in net
-    else:
+    if is_service_tag(spec):
+        return tag_match_state(spec, addr, context)
+    try:
+        if "/" in spec:
+            net = parse_network(spec)
+            return addr.version == net.version and addr in net
         return addr == parse_ip(spec)
-    return _in_prefixes(addr, prefixes)
+    except ValueError:
+        return False  # invalid entry; validate_firewall_rules reports it
 
 
-def _in_prefixes(addr, prefixes):
-    for prefix in prefixes:
-        try:
-            net = parse_network(prefix)
-        except ValueError:
-            continue
-        if addr.version == net.version and addr in net:
-            return True
-    return False
+def _field_match_state(specs, ip, context):
+    """(state, [indeterminate tags]) over a rule address list."""
+    tags = []
+    for spec in specs:
+        state = _address_match_state(spec, ip, context)
+        if state is True:
+            return True, []
+        if state is None:
+            tags.append(spec)
+    return (None, tags) if tags else (False, [])
 
 
 def _port_matches(specs, port):
@@ -155,46 +151,98 @@ def evaluate_firewall_rules(rules, packet, context=None):
 
     Returns {decision, rule, trace, explanation}. No match = default deny,
     per Microsoft Learn rule-processing logic (checked 23 Dec 2026).
+    Decision is allow | deny | indeterminate: an earlier rule naming an
+    unmodelled service tag (service_tags.py) that could match first
+    with a different action makes the outcome INDETERMINATE, never a
+    silent default deny on invented prefixes.
     """
     context = context or {}
     ordered = sorted(
         (r for r in (rules or []) if isinstance(r, dict)),
         key=lambda r: r.get("priority", 65000))
     trace = []
+    indeterminate = []
+    flow = (f"{packet.get('protocol')} {packet['src_ip']} -> "
+            f"{packet['dst_ip']}:{packet.get('dst_port')}")
     for rule in ordered:
         proto = str(rule.get("protocol", "any")).lower()
+        src_state, src_tags = _field_match_state(
+            _rule_addresses(rule, "source"), packet["src_ip"], context)
+        dst_state, dst_tags = _field_match_state(
+            _rule_addresses(rule, "destination"), packet["dst_ip"], context)
         checks = {
             "protocol": proto in ("any", "*") or
                         proto == str(packet.get("protocol", "")).lower(),
-            "source": any(_address_matches(s, packet["src_ip"], context)
-                          for s in _rule_addresses(rule, "source")),
-            "destination": any(
-                _address_matches(s, packet["dst_ip"], context)
-                for s in _rule_addresses(rule, "destination")),
+            "source": src_state,
+            "destination": dst_state,
             "destination_port": _port_matches(
                 _rule_ports(rule), packet.get("dst_port")),
         }
-        matched = all(checks.values())
+        action = str(rule.get("action", "")).capitalize()
+        if any(state is False for state in checks.values()):
+            state = False
+        elif any(state is None for state in checks.values()):
+            state = None
+        else:
+            state = True
         trace.append({"rule": rule.get("name"), "priority": rule.get("priority"),
-                      "action": str(rule.get("action", "")).capitalize(),
-                      "matched": matched,
-                      "failed": [k for k, ok in checks.items() if not ok]})
-        if matched:
-            decision = str(rule["action"]).capitalize().lower()
+                      "action": action,
+                      "matched": state is True,
+                      "indeterminate": state is None,
+                      "failed": [k for k, ok in checks.items() if ok is False]})
+        if state is None:
+            indeterminate.append({
+                "name": rule.get("name"), "priority": rule.get("priority"),
+                "access": action,
+                "service_tags": sorted(set(src_tags + dst_tags))})
+            continue
+        if state is True:
+            decision = action.lower()
+            conflicting = [entry for entry in indeterminate
+                           if entry["access"] != action]
+            if conflicting:
+                first = conflicting[0]
+                all_tags = [tag for entry in conflicting
+                            for tag in entry["service_tags"]]
+                return {
+                    "decision": "indeterminate", "rule": None,
+                    "trace": trace, "indeterminate_rules": indeterminate,
+                    "explanation": (
+                        f"Azure Firewall decision INDETERMINATE for {flow}: "
+                        f"rule {first['name']} (priority "
+                        f"{first['priority']}, {first['access']}) may match "
+                        f"before rule {rule.get('name')} (priority "
+                        f"{rule.get('priority')}, {action}), but "
+                        f"{indeterminate_note(all_tags)}")}
             return {
                 "decision": decision, "rule": rule, "trace": trace,
+                "indeterminate_rules": indeterminate,
                 "explanation": (
                     f"Azure Firewall network rule {rule.get('name')} "
                     f"(priority {rule.get('priority')}) {decision}s "
-                    f"{packet.get('protocol')} {packet['src_ip']} -> "
-                    f"{packet['dst_ip']}:{packet.get('dst_port')}; rules are "
-                    "terminating, processing stops on this match")}
+                    f"{flow}; rules are terminating, processing stops on "
+                    "this match")}
     trace.append({"rule": None, "priority": None, "action": "Deny",
-                  "matched": True, "failed": [], "default": True})
+                  "matched": True, "indeterminate": False,
+                  "failed": [], "default": True})
+    conflicting = [entry for entry in indeterminate
+                   if entry["access"] != "Deny"]
+    if conflicting:
+        first = conflicting[0]
+        all_tags = [tag for entry in conflicting
+                    for tag in entry["service_tags"]]
+        return {
+            "decision": "indeterminate", "rule": None, "trace": trace,
+            "indeterminate_rules": indeterminate,
+            "explanation": (
+                f"Azure Firewall decision INDETERMINATE for {flow}: rule "
+                f"{first['name']} (priority {first['priority']}, "
+                f"{first['access']}) may match before the default deny, "
+                f"but {indeterminate_note(all_tags)}")}
     return {
         "decision": "deny", "rule": None, "trace": trace,
+        "indeterminate_rules": indeterminate,
         "explanation": (
-            f"no Azure Firewall network rule matched {packet.get('protocol')} "
-            f"{packet['src_ip']} -> {packet['dst_ip']}:{packet.get('dst_port')}; "
+            f"no Azure Firewall network rule matched {flow}; "
             "Azure Firewall denies all traffic by default until a rule "
             "allows it")}

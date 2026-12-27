@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  normalizeNsgProtocol, nsgRuleErrors, splitNsgList,
+  NSG_REGIONAL_SERVICE_TAGS, NSG_SERVICE_TAGS, normalizeNsgProtocol,
+  nsgRuleErrors, parseServiceTag, splitNsgList,
 } from './nsgRule';
 import type { NsgRule } from './types';
 
@@ -45,5 +46,33 @@ describe('augmented NSG rule validation (plain mirror of simcore)', () => {
       .toContain('empty entry');
     expect(nsgRuleErrors(rule({ protocol: 'sctp' }))[0])
       .toContain('Protocol');
+  });
+
+  it('accepts every registry service tag and regional forms', () => {
+    for (const tag of NSG_SERVICE_TAGS) {
+      expect(nsgRuleErrors(rule({ destination: tag })), tag).toEqual([]);
+    }
+    for (const tag of NSG_REGIONAL_SERVICE_TAGS) {
+      expect(nsgRuleErrors(rule({ destination: `${tag}.WestUS` })), tag)
+        .toEqual([]);
+    }
+    expect(parseServiceTag('Storage.WestUS'))
+      .toEqual({ name: 'Storage', region: 'WestUS' });
+    expect(parseServiceTag('AzureActiveDirectory'))
+      .toEqual({ name: 'AzureActiveDirectory', region: null });
+    expect(parseServiceTag('EntraID')).toBeNull();
+  });
+
+  it('rejects unknown tags and regional suffixes without scope', () => {
+    expect(nsgRuleErrors(rule({ destination: 'EntraID' }))[0])
+      .toContain('not a known service tag');
+    expect(nsgRuleErrors(rule({ destination: 'EntraID' }))[0])
+      .toContain('AzureActiveDirectory');
+    expect(nsgRuleErrors(rule({ destination: 'storage' }))[0])
+      .toContain('did you mean "Storage"');
+    expect(nsgRuleErrors(rule({ destination: 'AzureMonitor.WestUS' }))[0])
+      .toContain('does not support regional scope');
+    expect(nsgRuleErrors(rule({ destination: 'Storage,Sql' }))[0])
+      .toContain('multiple service tags');
   });
 });

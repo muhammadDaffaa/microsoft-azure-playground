@@ -29,7 +29,8 @@ from __future__ import annotations
 import hashlib
 
 from .nsg import AZURE_LOAD_BALANCER_IP, evaluate_flow
-from .topology import config, resources_by_id, virtual_network_tag_prefixes
+from .topology import (config, resources_by_id, service_tag_prefixes,
+                       virtual_network_tag_prefixes)
 
 
 def backend_specs(lb_resource):
@@ -150,10 +151,16 @@ def backend_health(topology, lb_resource):
                 _nsg_rules(by_id, by_id.get(nic_id or "")),
                 "inbound", packet,
                 {"virtual_network_prefixes":
-                 virtual_network_tag_prefixes(topology, vnet_id)})
+                 virtual_network_tag_prefixes(topology, vnet_id),
+                 "service_tag_prefixes": service_tag_prefixes(topology)})
             if result["decision"] == "deny":
                 entry["reason"] = (
                     f"probe from {probe_source} blocked by NSG: "
+                    + result["explanation"])
+            elif result["decision"] == "indeterminate":
+                # Health cannot be claimed either way in this model.
+                entry["reason"] = (
+                    f"probe from {probe_source} INDETERMINATE: "
                     + result["explanation"])
             else:
                 entry["healthy"] = True
