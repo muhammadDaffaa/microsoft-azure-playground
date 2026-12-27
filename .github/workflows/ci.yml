@@ -13,8 +13,12 @@ jobs:
           python-version: "3.12"
       - name: Install Python deps
         run: pip install -r requirements-dev.txt
-      - name: Backend gate (pytest + JSON)
-        run: bash scripts/ci.sh
+      - name: Backend tests (pytest)
+        run: python -m pytest tests/ -q
+      - name: JSON validation
+        run: python -c "import glob,json; [json.load(open(p)) for p in glob.glob('app/scenarios/*.json')]; json.load(open('app/catalog.json')); print('JSON OK')"
+      - name: Docker build
+        run: docker build -t azure-playground:ci .
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
