@@ -15,7 +15,7 @@ import {
   copySharedProject, createShare, deleteProject, duplicateProject,
   fetchAccount, fetchCatalog, getProject, getSharedProject,
   importAzureSnapshot, listProjects, listShares, loginAccount, logoutAccount,
-  registerAccount, revokeShare, runDiagnostic, saveProject, updateProject,
+  registerAccount, revokeShare, runDiagnostic, saveProject, SaveConflictError, updateProject,
   type AccountState, type DiagnosticKind, type ProjectShare, type ProjectSummary,
 } from './api';
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
@@ -139,6 +139,7 @@ function Workspace() {
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [draftOffer, setDraftOffer] = useState<Draft | null>(null);
+  const [saveConflict, setSaveConflict] = useState<SaveConflictError | null>(null);
   const draftResolved = useRef(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
@@ -380,9 +381,11 @@ function Workspace() {
     const name = s.projectName.trim() || 'Basic VNet lab';
     try {
       const p = !asNew && s.projectId != null
-        ? await updateProject(s.projectId, name, s.resources, s.meta)
+        ? await updateProject(s.projectId, name, s.resources, s.meta, s.projectUpdatedAt)
         : await saveProject(name, s.resources, s.meta);
       if (p.id != null) s.setProjectId(p.id);
+      if (p.updated_at != null) s.setProjectUpdatedAt(p.updated_at);
+      setSaveConflict(null);
       setSavedKey(docKey);
       let count = '';
       try {
@@ -392,7 +395,12 @@ function Workspace() {
       } catch { /* list is best-effort */ }
       s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
     } catch (e) {
-      s.setError(`Save failed — ${e instanceof Error ? e.message : String(e)}`);
+      if (e instanceof SaveConflictError) {
+        // Never silent-overwrite: the user picks reload or save-as-copy.
+        setSaveConflict(e);
+      } else {
+        s.setError(`Save failed — ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
 
@@ -408,6 +416,8 @@ function Workspace() {
       s.replaceAll(resources, name, meta);
       pendingBaseline.current = true;
       s.setProjectId(id);
+      s.setProjectUpdatedAt(typeof doc.updated_at === 'number' ? doc.updated_at : null);
+      setSaveConflict(null);
       const vms2 = resources.filter((r) => r.kind === 'vm');
       if (vms2[0]) setSrc(vms2[0].id);
       if (vms2[1]) setDst(vms2[1].id);
@@ -717,6 +727,25 @@ function Workspace() {
           </span>
           <button className="primary-inline" onClick={() => resolveDraft(true)}>Restore draft</button>
           <button onClick={() => resolveDraft(false)}>Discard draft</button>
+        </section>
+      )}
+
+      {saveConflict && s.projectId != null && (
+        <section className="projects" role="alertdialog" aria-label="Save conflict">
+          <strong>This project changed since you opened it</strong>
+          <span className="muted">
+            {saveConflict.currentName ? `“${saveConflict.currentName}”` : 'The saved version'}
+            {saveConflict.currentUpdatedAt != null
+              ? ` was saved ${new Date(saveConflict.currentUpdatedAt * 1000).toLocaleString()}`
+              : ' was saved'} in another tab or device. Your changes here were
+            not saved, and nothing was overwritten. Reload the latest version
+            (your changes here are discarded), or save your work as a copy.
+          </span>
+          <button className="primary-inline" onClick={() => void onOpenProject(s.projectId!)}>
+            Reload latest
+          </button>
+          <button onClick={() => void onSave(true)}>Save as copy</button>
+          <button onClick={() => setSaveConflict(null)}>Keep editing</button>
         </section>
       )}
 

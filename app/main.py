@@ -532,6 +532,9 @@ class Project(BaseModel):
     setup: dict | None = None
     governance: dict | None = None       # schema v4 scope objects
     relationships: list[dict] | None = None  # schema v4 typed relationships
+    # Optimistic concurrency (M2): the updated_at the client last saw.
+    # Transport-only — clean_project never stores it in the document.
+    expected_updated_at: float | None = None
 
 def _endpoint_id(ref) -> str:
     """Topology connection endpoint: "resource-id" (simcore shape) or the
@@ -762,7 +765,7 @@ def create_project(p: Project, request: Request):
         _check_cap(c, "projects", request)
         cur = c.execute("INSERT INTO projects(name,project_json,created_at,updated_at,owner) VALUES(?,?,?,?,?)",
                         (proj["name"], json.dumps(proj), now, now, _owner(request)))
-        return {"id": cur.lastrowid, **proj}
+        return {"id": cur.lastrowid, **proj, "updated_at": now}
 
 @app.get("/api/projects")
 def list_projects(request: Request):
@@ -823,16 +826,55 @@ def _snapshot_revision(c, pid, request):
                                 ORDER BY id DESC LIMIT ?)""",
               (pid, _owner(request), pid, _owner(request), REVISION_CAP))
 
+def _expected_updated_at(p: Project, request: Request) -> float | None:
+    """Client revision token: body field wins, else If-Match header.
+    Missing/invalid = legacy client (allowed; frontend always sends)."""
+    if p.expected_updated_at is not None:
+        return p.expected_updated_at
+    raw = (request.headers.get("if-match") or "").strip().strip('"')
+    try:
+        return float(raw) if raw else None
+    except ValueError:
+        return None
+
+def _conflict(pid: int, row) -> HTTPException:
+    return HTTPException(409, {
+        "code": "save-conflict",
+        "message": "This project changed since you opened it. "
+                   "Reload the latest version or save your work as a copy.",
+        "project_id": pid,
+        "current_name": row["name"],
+        "current_updated_at": row["updated_at"],
+    })
+
 @app.put("/api/projects/{pid}")
 def update_project(pid: int, p: Project, request: Request):
     proj = clean_project(p)
+    expected = _expected_updated_at(p, request)
     where, params = _owner_where(request)
+    now = time.time()
     with db() as c:
+        row = c.execute(f"SELECT name,updated_at FROM projects WHERE id=? AND {where}",
+                        (pid, *params)).fetchone()
+        if not row: raise HTTPException(404, "project not found")
+        if expected is not None and abs(row["updated_at"] - expected) > 1e-9:
+            raise _conflict(pid, row)  # stale: no snapshot, no overwrite
         _snapshot_revision(c, pid, request)
-        cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
-                        (proj["name"], json.dumps(proj), time.time(), pid, *params))
-        if not cur.rowcount: raise HTTPException(404, "project not found")
-    return {"id": pid, **proj}
+        if expected is not None:
+            cur = c.execute(
+                f"UPDATE projects SET name=?,project_json=?,updated_at=? "
+                f"WHERE id=? AND {where} AND updated_at=?",
+                (proj["name"], json.dumps(proj), now, pid, *params, row["updated_at"]))
+            if not cur.rowcount:  # raced between check and update
+                fresh = c.execute(f"SELECT name,updated_at FROM projects WHERE id=? AND {where}",
+                                  (pid, *params)).fetchone()
+                if not fresh: raise HTTPException(404, "project not found")
+                raise _conflict(pid, fresh)
+        else:
+            cur = c.execute(f"UPDATE projects SET name=?,project_json=?,updated_at=? WHERE id=? AND {where}",
+                            (proj["name"], json.dumps(proj), now, pid, *params))
+            if not cur.rowcount: raise HTTPException(404, "project not found")
+    return {"id": pid, **proj, "updated_at": now}
 
 @app.get("/api/projects/{pid}/revisions")
 def list_revisions(pid: int, request: Request):

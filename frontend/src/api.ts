@@ -12,16 +12,38 @@ import type {
 
 // Same-origin relative API; session cookie isolation is handled by the
 // backend (anonymous pg_session cookie), unchanged from the old UI.
+export class SaveConflictError extends Error {
+  currentName: string | null;
+  currentUpdatedAt: number | null;
+  constructor(message: string, currentName: string | null, currentUpdatedAt: number | null) {
+    super(message);
+    this.name = 'SaveConflictError';
+    this.currentName = currentName;
+    this.currentUpdatedAt = currentUpdatedAt;
+  }
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.text();
     let detail = body.slice(0, 400);
     try {
       const parsed = JSON.parse(body) as { detail?: unknown };
-      const d = parsed.detail as { findings?: { message: string }[] } | string | undefined;
+      const d = parsed.detail as {
+        findings?: { message: string }[]; code?: string; message?: string;
+        current_name?: string; current_updated_at?: number;
+      } | string | undefined;
       if (typeof d === 'string') detail = d;
-      else if (d?.findings) detail = d.findings.map((f) => f.message).join('; ');
-    } catch { /* keep raw body */ }
+      else if (d?.code === 'save-conflict') {
+        throw new SaveConflictError(
+          d.message ?? 'This project changed since you opened it.',
+          d.current_name ?? null, d.current_updated_at ?? null);
+      } else if (d?.findings) detail = d.findings.map((f) => f.message).join('; ');
+      else if (d?.message) detail = d.message;
+    } catch (e) {
+      if (e instanceof SaveConflictError) throw e;
+      /* keep raw body */
+    }
     throw new Error(`${res.status}: ${detail}`);
   }
   return res.json() as Promise<T>;
@@ -60,7 +82,7 @@ export async function runDiagnostic(
 /** Save as schema_version 3 {name, topology, layout}. Throws with the
  *  backend's message on failure; callers surface it, never swallow it. */
 export async function saveProject(name: string, resources: LabResource[], meta?: ProjectMeta) {
-  return json<{ id?: number; name?: string; schema_version?: number }>(
+  return json<{ id?: number; name?: string; schema_version?: number; updated_at?: number }>(
     await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -84,12 +106,20 @@ export async function getProject(id: number): Promise<Record<string, unknown>> {
 }
 
 /** Update an already-open project in place (PUT), instead of duplicating. */
-export async function updateProject(id: number, name: string, resources: LabResource[], meta?: ProjectMeta) {
-  return json<{ id?: number; name?: string; schema_version?: number }>(
+export async function updateProject(
+  id: number, name: string, resources: LabResource[], meta?: ProjectMeta,
+  expectedUpdatedAt?: number | null,
+) {
+  const doc = toProjectDocument(name, resources, meta) as Record<string, unknown>;
+  if (expectedUpdatedAt != null) doc.expected_updated_at = expectedUpdatedAt;
+  return json<{ id?: number; name?: string; schema_version?: number; updated_at?: number }>(
     await fetch(`/api/projects/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(toProjectDocument(name, resources, meta)),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(expectedUpdatedAt != null ? { 'If-Match': `"${expectedUpdatedAt}"` } : {}),
+      },
+      body: JSON.stringify(doc),
     }),
   );
 }
