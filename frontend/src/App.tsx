@@ -29,6 +29,10 @@ import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 import {
   collectCanvasIssues, mergeIssues, type ServerFinding,
 } from './validation';
+import {
+  hasOpenModalDialog, isDeleteKey, isEditableTarget, isInDialogTarget,
+  planKeyboardDelete,
+} from './keyboardDelete';
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
 const MVP: { kind: ResourceKind; label: string }[] = [
@@ -299,9 +303,25 @@ function Workspace() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Delete/Backspace deletes the canvas selection (M2): single leaf
+      // immediately, multi/descendants after the usual confirm; always
+      // one undo step. Never while typing or in/behind a dialog.
+      if (isDeleteKey(e)) {
+        if (isEditableTarget(e.target) || isInDialogTarget(e.target)
+          || hasOpenModalDialog(document)) return;
+        const st = useStore.getState();
+        const plan = planKeyboardDelete(st.resources, st.selectedIds);
+        if (!plan) return;
+        e.preventDefault();
+        if (plan.needsConfirm && !window.confirm(plan.confirmMessage)) return;
+        st.removeMany(plan.ids);
+        st.setNotice(plan.ids.length === 1
+          ? `Deleted ${plan.names[0]} — Undo (Ctrl+Z) restores it`
+          : `Deleted ${plan.ids.length} resources — Undo (Ctrl+Z) restores them`);
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
-      const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); s.undo(); }
       else if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); s.redo(); }
@@ -908,7 +928,7 @@ function Workspace() {
               <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
             ) : (
               <>
-                <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources.</p>
+                <p className="muted">Add to the canvas (click or drag). Shift-click selects several resources. Delete key removes the selection (Undo restores).</p>
                 {catalogError && (
                   <p className="err" role="alert">
                     Service catalog failed to load — {catalogError}. The canvas
@@ -976,6 +996,7 @@ function Workspace() {
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
           onInit={(inst) => { flowRef.current = inst; }}
           onNodesChange={onNodesChange}
+          deleteKeyCode={null}
           multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
           onNodeClick={(e, n) => {
             s.select(n.id, e.shiftKey || e.metaKey || e.ctrlKey);
@@ -1015,7 +1036,7 @@ function Workspace() {
           </div>
         ) : selected ? (
           <Inspector key={selected.id} resource={selected} />
-        ) : <p className="muted">Select a resource on the canvas. Shift-click selects several.</p>)}
+        ) : <p className="muted">Select a resource on the canvas. Shift-click selects several; Delete key removes the selection.</p>)}
         {s.notice && <p className="ok" role="status">{s.notice}</p>}
         {s.error && <p className="err" role="alert">{s.error}</p>}
         {rightOpen && (
