@@ -1,4 +1,5 @@
 import type { LabResource } from './types';
+import { costServiceForKind } from './registry';
 
 // M2.6 parity state: hierarchy setup, regions, cost. Shapes mirror the
 // backend contract in app/main.py (clean_hierarchy/clean_setup, region_a/b)
@@ -154,18 +155,17 @@ export interface CostEstimate {
   stale_cache: boolean;
 }
 
-/** Workspace resource -> catalog service for /api/cost. Subnet/NSG have no
- *  catalog service in this mapping, so they are reported as unpriced
- *  locally instead of being sent as a guessed service id. */
-const COST_SERVICE: Partial<Record<LabResource['kind'], string>> = {
-  vm: 'virtual-machines',
-  vnet: 'virtual-network',
-};
+/** Workspace resource -> catalog service for /api/cost, via the
+ *  generated registry pricing mapping (registry.ts costServiceForKind:
+ *  baseline/usage-only services are sent, the backend prices or reports
+ *  MISSING). Subnet/NSG/peering/route-table have no catalog service in
+ *  this mapping, so they are reported as unpriced locally instead of
+ *  being sent as a guessed service id. */
 export function costNodes(resources: LabResource[]): { nodes: { service: string }[]; unpriced: number } {
   const nodes: { service: string }[] = [];
   let unpriced = 0;
   for (const r of resources) {
-    const service = COST_SERVICE[r.kind];
+    const service = costServiceForKind(r.kind);
     if (service) nodes.push({ service });
     else unpriced += 1;
   }

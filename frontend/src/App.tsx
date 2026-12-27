@@ -20,7 +20,7 @@ import {
 import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
 import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
 import { buildEdges, EDGE_LEGEND } from './edges';
-import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
+import { catalogCopy, configField, kindAnalogy, paletteItems } from './registry';
 import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 import {
   collectCanvasIssues, mergeIssues, type ServerFinding,
@@ -40,14 +40,9 @@ const ParityPanel = lazy(() =>
   import('./ParityPanel').then((m) => ({ default: m.ParityPanel })));
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
-const MVP: { kind: ResourceKind; label: string }[] = [
-  { kind: 'vnet', label: 'Virtual Network' },
-  { kind: 'subnet', label: 'Subnet' },
-  { kind: 'vm', label: 'Virtual Machine (NIC)' },
-  { kind: 'nsg', label: 'Network Security Group' },
-  { kind: 'routeTable', label: 'Route Table' },
-  { kind: 'peering', label: 'VNet Peering' },
-];
+// Palette label + analogy come from the generated registry module
+// (backend app/registry.py is the single source; see registry.ts).
+const MVP = paletteItems();
 const RANK: Record<ResourceKind, number> = {
   vnet: 0, subnet: 1, vm: 2, nsg: 2, routeTable: 2, peering: 2,
 };
@@ -1092,7 +1087,7 @@ function Workspace() {
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
                       <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} />
-                      <span>+ {m.label}<small className="muted"> — {MVP_ANALOGIES[m.kind]}</small></span>
+                      <span>+ {m.label}<small className="muted"> — {m.analogy}</small></span>
                     </button>
                   ))}
                 </div>
@@ -1117,8 +1112,8 @@ function Workspace() {
                         {c.name}
                         {c.depth !== 'playable' && <span className="badge">Diagram only</span>}
                         <small className="muted">
-                          {c.purpose ?? c.category}
-                          {ANALOGIES[c.id] ? ` — ${ANALOGIES[c.id]}.` : ''}
+                          {catalogCopy(c.id)?.purpose ?? c.purpose ?? c.category}
+                          {catalogCopy(c.id)?.analogy ? ` — ${catalogCopy(c.id)?.analogy}.` : ''}
                         </small>
                       </span>
                     </li>
@@ -1374,6 +1369,21 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
 
 function Inspector({ resource: r }: { resource: LabResource }) {
   const s = useStore();
+  // Inspector options/defaults/labels: generated from the backend
+  // registry (app/registry.py), never hand-copied here.
+  const allocField = configField('azure.networkInterface', 'private_ip_allocation');
+  const osField = configField('azure.virtualMachine', 'os');
+  const sizeField = configField('azure.virtualMachine', 'size');
+  const powerField = configField('azure.virtualMachine', 'power_state');
+  const diskTypeField = configField('azure.virtualMachine', 'os_disk_type');
+  const diskSizeField = configField('azure.virtualMachine', 'os_disk_size_gb');
+  const propagateField = configField('azure.routeTable', 'propagate_gateway_routes');
+  const peeringFields = {
+    access: configField('azure.virtualNetworkPeering', 'allow_virtual_network_access'),
+    forwarded: configField('azure.virtualNetworkPeering', 'allow_forwarded_traffic'),
+    transit: configField('azure.virtualNetworkPeering', 'allow_gateway_transit'),
+    remote: configField('azure.virtualNetworkPeering', 'use_remote_gateways'),
+  };
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
@@ -1394,7 +1404,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
         <ServiceIcon url={kindIcon(r.kind).url} kind={r.kind} />
         <strong>{kindIcon(r.kind).productName} · {r.name}</strong>
       </p>
-      <p className="muted">{MVP_ANALOGIES[r.kind] ?? ''}</p>
+      <p className="muted">{kindAnalogy(r.kind)}</p>
       <details className="advanced"><summary>Advanced</summary>
         <p className="muted">Internal id: {r.id}</p>
       </details>
@@ -1445,10 +1455,10 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
               {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
             </select></label>
-          <label>Private IP allocation
-            <select value={r.privateIpAllocation ?? 'Static'} aria-label="Private IP allocation"
+          <label>{allocField.label}
+            <select value={r.privateIpAllocation ?? String(allocField.default)} aria-label="Private IP allocation"
               onChange={(e) => s.update(r.id, { privateIpAllocation: e.target.value })}>
-              <option value="Static">Static</option><option value="Dynamic">Dynamic</option>
+              {(allocField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
           <label>NIC NSG (in addition to subnet NSG)
             <select value={r.nsgId ?? ''} aria-label="NIC NSG"
@@ -1456,31 +1466,31 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               <option value="">(none)</option>
               {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
-          <label>Operating system
-            <select value={r.os ?? 'Linux'} aria-label="Operating system"
+          <label>{osField.label}
+            <select value={r.os ?? String(osField.default)} aria-label="Operating system"
               onChange={(e) => s.update(r.id, { os: e.target.value })}>
-              <option value="Linux">Linux</option><option value="Windows">Windows</option>
+              {(osField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>VM size
-            <select value={r.size ?? 'Standard_D2s_v5'} aria-label="VM size"
+          <label>{sizeField.label}
+            <select value={r.size ?? String(sizeField.default)} aria-label="VM size"
               onChange={(e) => s.update(r.id, { size: e.target.value })}>
-              {['Standard_B2s', 'Standard_D2s_v5', 'Standard_D4s_v5', 'Standard_E4s_v5']
-                .map((v) => <option key={v} value={v}>{v}</option>)}
+              {(sizeField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>Power state
-            <select value={r.powerState ?? 'running'} aria-label="Power state"
+          <label>{powerField.label}
+            <select value={r.powerState ?? String(powerField.default)} aria-label="Power state"
               onChange={(e) => s.update(r.id, { powerState: e.target.value })}>
-              <option value="running">Running</option><option value="stopped">Stopped</option>
+              {(powerField.options ?? []).map((v) => (
+                <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
+              ))}
             </select></label>
-          <label>OS disk type
-            <select value={r.osDiskType ?? 'Premium SSD'} aria-label="OS disk type"
+          <label>{diskTypeField.label}
+            <select value={r.osDiskType ?? String(diskTypeField.default)} aria-label="OS disk type"
               onChange={(e) => s.update(r.id, { osDiskType: e.target.value })}>
-              {['Premium SSD', 'Standard SSD', 'Standard HDD']
-                .map((v) => <option key={v} value={v}>{v}</option>)}
+              {(diskTypeField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>OS disk size (GB)
-            <input type="number" min={1} max={32767} aria-label="OS disk size GB"
-              value={r.osDiskSizeGb ?? 30}
+          <label>{diskSizeField.label}
+            <input type="number" min={diskSizeField.min} max={diskSizeField.max} aria-label="OS disk size GB"
+              value={r.osDiskSizeGb ?? Number(diskSizeField.default)}
               onChange={(e) => s.update(r.id, { osDiskSizeGb: Number(e.target.value) })} />
           </label>
           <p className="muted">Region follows the project Region A selector.
@@ -1556,9 +1566,9 @@ function Inspector({ resource: r }: { resource: LabResource }) {
           <button onClick={() => s.addRoute(r.id)}>Add route</button>
           <label>
             <input type="checkbox" aria-label="Propagate gateway routes"
-              checked={r.propagateGatewayRoutes !== false}
+              checked={r.propagateGatewayRoutes ?? Boolean(propagateField.default)}
               onChange={(e) => s.update(r.id, { propagateGatewayRoutes: e.target.checked })} />
-            {' '}Propagate gateway routes (learn VPN gateway routes)
+            {' '}{propagateField.label}
           </label>
         </div>
       )}
@@ -1583,27 +1593,27 @@ function Inspector({ resource: r }: { resource: LabResource }) {
           )}
           <label>
             <input type="checkbox" aria-label="Allow virtual network access"
-              checked={r.allowVirtualNetworkAccess !== false}
+              checked={r.allowVirtualNetworkAccess ?? Boolean(peeringFields.access.default)}
               onChange={(e) => s.update(r.id, { allowVirtualNetworkAccess: e.target.checked })} />
-            {' '}Allow virtual network access (both directions)
+            {' '}{peeringFields.access.label}
           </label>
           <label>
             <input type="checkbox" aria-label="Allow forwarded traffic"
-              checked={!!r.allowForwardedTraffic}
+              checked={r.allowForwardedTraffic ?? Boolean(peeringFields.forwarded.default)}
               onChange={(e) => s.update(r.id, { allowForwardedTraffic: e.target.checked })} />
-            {' '}Allow forwarded traffic (traffic from outside the peer VNet)
+            {' '}{peeringFields.forwarded.label}
           </label>
           <label>
             <input type="checkbox" aria-label="Allow gateway transit"
-              checked={!!r.allowGatewayTransit}
+              checked={r.allowGatewayTransit ?? Boolean(peeringFields.transit.default)}
               onChange={(e) => s.update(r.id, { allowGatewayTransit: e.target.checked })} />
-            {' '}Allow gateway transit (local VNet shares its gateway)
+            {' '}{peeringFields.transit.label}
           </label>
           <label>
             <input type="checkbox" aria-label="Use remote gateways"
-              checked={!!r.useRemoteGateways}
+              checked={r.useRemoteGateways ?? Boolean(peeringFields.remote.default)}
               onChange={(e) => s.update(r.id, { useRemoteGateways: e.target.checked })} />
-            {' '}Use remote gateways (remote VNet uses the local gateway)
+            {' '}{peeringFields.remote.label}
           </label>
         </div>
       )}

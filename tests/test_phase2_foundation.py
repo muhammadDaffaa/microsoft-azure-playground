@@ -34,7 +34,9 @@ def test_registry_v2_single_source_fields():
                     "validation_rules", "simulation", "pricing",
                     "deployment", "copy", "config_schema"):
             assert key in t, (t["type"], key)
-        assert t["pricing"]["status"] == "MISSING"  # never invented
+        # Pricing at honest status (27 Dec 2026: baseline/usage-only from
+        # app/pricing.py, else MISSING) — never invented.
+        assert t["pricing"]["status"] in ("baseline", "usage-only", "MISSING")
         if "SIMULATABLE" in t["capabilities"]:
             assert t["simulation"]["module"] == "app.simcore"
     nsg = next(t for t in reg["types"]

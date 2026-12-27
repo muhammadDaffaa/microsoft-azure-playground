@@ -62,7 +62,14 @@ served under `/static/icons/` for the workspace frontend.
 - **Registry + simcore**: `GET /api/registry` lists resource types with
   capability status (VISUAL/CONFIGURABLE/CONNECTABLE/SIMULATABLE/DEPLOYABLE)
   at honest status; `app/simcore/` is the pure IPAM/routing/NSG core
-  (no web imports), covered by `tests/test_simcore.py`.
+  (no web imports), covered by `tests/test_simcore.py`. The registry is
+  also the single source for frontend palette copy (purpose/analogy),
+  inspector config fields/defaults and the pricing baseline mapping:
+  `scripts/generate_frontend_registry.py` generates the checked-in
+  `frontend/src/registry.generated.ts`, and
+  `tests/test_registry_frontend_drift.py` fails if the registry changes
+  without regenerating (remaining drift is listed in
+  `docs/architecture/REGISTRY_FRONTEND_GENERATION_20261227.md`).
 
 ## How the system works
 
