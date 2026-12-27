@@ -14,7 +14,13 @@ jobs:
       - name: Install Python deps
         run: pip install -r requirements-dev.txt
       - name: Backend tests (pytest)
-        run: python -m pytest tests/ -q
+        run: |
+          set +e
+          python -m pytest tests/ -q --tb=short > pytest.log 2>&1
+          rc=$?
+          tail -40 pytest.log
+          if [ $rc -ne 0 ]; then tail -20 pytest.log | while IFS= read -r line; do echo "::error::$line"; done; fi
+          exit $rc
       - name: JSON validation
         run: python -c "import glob,json; [json.load(open(p)) for p in glob.glob('app/scenarios/*.json')]; json.load(open('app/catalog.json')); print('JSON OK')"
       - name: Docker build
