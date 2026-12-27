@@ -198,6 +198,25 @@ parameter, gateway public IP = TODO) and the NVA NIC with
 Cost: VPN gateway prices via the catalog `vpn-gateway` baseline
 (VpnGw1AZ); LNG/connection/NVA stay unpriced, never guessed.
 
+## Terraform export validation (M3, 27 Dec 2026)
+The Terraform (azurerm) export is `terraform fmt`-canonical and is
+validated in CI: `scripts/terraform_validate.sh` generates Terraform
+for a representative topology (`frontend/src/terraformFixture.ts` —
+hub/spoke VNet + subnet, NSG augmented comma-list rules + service
+tags incl. regional `Sql.SoutheastAsia`, route table with
+VirtualAppliance/Internet hops + subnet association, peering in both
+directions with directional flags, managed disk + attachment TODO
+snippet) using the real exporter, then runs `terraform fmt -check`,
+`terraform init -backend=false` and `terraform validate` with
+Terraform 1.17.3 (pinned in CI) against azurerm 4.81.0 (pinned in the
+script). No Azure credentials, no plan, no apply — validate checks
+HCL + provider schema only. Locally without a terraform binary the
+script prints an honest SKIP (brace-balance syntax sanity only, never
+labelled validate); CI sets `TF_REQUIRED=1` so a missing binary fails
+the gate. A design whose values are still TODO comments will not
+validate until they are filled in — that is deliberate, nothing is
+invented to make it pass.
+
 ## Dynamic connection web (22 Dec 2026)
 Links are curved SVG paths whose DOM is preserved across renders: new links
 draw progressively source -> target (staggered on preset/project/lab load),

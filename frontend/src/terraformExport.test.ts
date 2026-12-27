@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { designToTerraform, terraformFilename } from './terraformExport';
+import { TERRAFORM_FIXTURE, TERRAFORM_FIXTURE_NAME } from './terraformFixture';
 
 describe('terraform export', () => {
   it('emits vnet/subnet/nsg deterministically with associations', () => {
@@ -53,5 +54,61 @@ describe('terraform export', () => {
     expect(tf).toContain('destination_address_prefix ');
     expect(tf).not.toContain('destination_address_prefixes');
   });
-
+  it('representative fixture covers every exported kind (CI validate input)', () => {
+    const tf = designToTerraform(TERRAFORM_FIXTURE_NAME, TERRAFORM_FIXTURE);
+    for (const type of [
+      'azurerm_virtual_network', 'azurerm_subnet',
+      'azurerm_network_security_group',
+      'azurerm_subnet_network_security_group_association',
+      'azurerm_route_table', 'azurerm_subnet_route_table_association',
+      'azurerm_managed_disk',
+    ]) expect(tf).toContain(`resource "${type}"`);
+    // Peering both directions, with directional flags.
+    expect(tf).toContain('resource "azurerm_virtual_network_peering" "peer_hub_spoke"');
+    expect(tf).toContain('resource "azurerm_virtual_network_peering" "peer_hub_spoke_reverse"');
+    expect(tf).toContain('allow_gateway_transit        = true');
+    expect(tf).toContain('use_remote_gateways          = true');
+    // Augmented lists + service tags ride along.
+    expect(tf).toContain('destination_address_prefixes = ["10.1.1.0/24", "10.1.2.0/24"]');
+    expect(tf).toContain('"Sql.SoutheastAsia"');
+    expect(tf).toContain('# resource "azurerm_virtual_machine_data_disk_attachment" "disk_data_attach"');
+  });
+  it('attribute alignment is terraform fmt-canonical per group', () => {
+    const tf = designToTerraform(TERRAFORM_FIXTURE_NAME, TERRAFORM_FIXTURE);
+    // Longest key in each contiguous group sets the `=` column:
+    // peering (allow_virtual_network_access), augmented NSG rule
+    // (destination_address_prefixes), route with next-hop IP.
+    expect(tf).toContain('  name                         = "peer-hub-spoke"');
+    expect(tf).toContain('    name                         = "AllowWebAugmented"');
+    expect(tf).toContain('    name                       = "AllowSqlTag"');
+    expect(tf).toContain('    name                   = "to-hub-via-nva"');
+    expect(tf).toContain('    name           = "default-internet"');
+  });
+  it('names with ${ or %{ stay literal, never interpolation', () => {
+    const tf = designToTerraform('Esc', [
+      { id: 'vnet-a', kind: 'vnet', name: 'vnet-${var.x}-%{ if true }', addressSpace: '10.0.0.0/16' },
+    ]);
+    expect(tf).toContain('name                = "vnet-$${var.x}-%%{ if true }"');
+    expect(tf).not.toContain('"vnet-${');
+  });
+  it('labels that normalise alike are deduped, references follow', () => {
+    const tf = designToTerraform('Dup', [
+      { id: 'vnet-a', kind: 'vnet', name: 'vnet-a', addressSpace: '10.0.0.0/16' },
+      { id: 'vnet_a', kind: 'vnet', name: 'vnet_a', addressSpace: '10.1.0.0/16' },
+      { id: 'sn-a', kind: 'subnet', name: 'sn-a', parentId: 'vnet_a', prefix: '10.1.1.0/24' },
+    ]);
+    expect(tf).toContain('resource "azurerm_virtual_network" "vnet_a"');
+    expect(tf).toContain('resource "azurerm_virtual_network" "vnet_a_2"');
+    // Sorted order claims "vnet_a" for id vnet_a first; vnet-a is _2.
+    expect(tf).toContain('virtual_network_name = azurerm_virtual_network.vnet_a.name');
+  });
+  it('references to missing or wrong-kind targets are TODO, not dangling', () => {
+    const tf = designToTerraform('Dangling', [
+      { id: 'sn-a', kind: 'subnet', name: 'sn-a', parentId: 'nsg-a', prefix: '10.0.1.0/24', nsgId: 'gone' },
+      { id: 'nsg-a', kind: 'nsg', name: 'nsg-a', rules: [] },
+    ]);
+    expect(tf).toContain('# TODO: parent virtual network not specified');
+    expect(tf).not.toContain('azurerm_virtual_network.nsg_a');
+    expect(tf).not.toContain('azurerm_subnet_network_security_group_association');
+  });
 });

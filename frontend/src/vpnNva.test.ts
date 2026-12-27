@@ -251,8 +251,8 @@ describe('exports: Bicep two-way + hybrid/NVA, Terraform, Markdown', () => {
     const tf = designToTerraform('Hybrid', design());
     expect(tf).toContain('azurerm_virtual_network_peering');
     expect(tf).toContain('_reverse');
-    expect(tf).toContain('allow_gateway_transit     = true');
-    expect(tf).toContain('use_remote_gateways       = true');
+    expect(tf).toContain('allow_gateway_transit        = true');
+    expect(tf).toContain('use_remote_gateways          = true');
   });
 
   it('Markdown describes hybrid pieces + directional peering', () => {
