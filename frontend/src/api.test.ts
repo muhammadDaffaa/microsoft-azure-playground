@@ -103,3 +103,31 @@ describe('M3/M1.4 API client (mocked backend)', () => {
     expect(fn.mock.calls[0][0]).toBe('/api/connected/import');
   });
 });
+
+describe('M2-1 save conflict client', () => {
+  it('sends expected_updated_at + If-Match on update', async () => {
+    const { updateProject } = await import('./api');
+    const fn = mockFetch({ id: 7, updated_at: 123.5 });
+    const r = await updateProject(7, 'Lab', [], undefined, 100.25);
+    expect(r.updated_at).toBe(123.5);
+    const init = fn.mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string, string>)['If-Match']).toBe('"100.25"');
+    expect(JSON.parse(init.body as string).expected_updated_at).toBe(100.25);
+  });
+
+  it('maps 409 save-conflict to SaveConflictError with current revision', async () => {
+    const { updateProject, SaveConflictError } = await import('./api');
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 409,
+      text: async () => JSON.stringify({ detail: {
+        code: 'save-conflict', message: 'changed since you opened it',
+        current_name: 'v2', current_updated_at: 200.5 } }),
+      json: async () => ({}),
+    })));
+    await expect(updateProject(7, 'Lab', [], undefined, 100.25))
+      .rejects.toBeInstanceOf(SaveConflictError);
+    await expect(updateProject(7, 'Lab', [], undefined, 100.25))
+      .rejects.toMatchObject({ currentName: 'v2', currentUpdatedAt: 200.5 });
+  });
+});

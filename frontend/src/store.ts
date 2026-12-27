@@ -44,6 +44,8 @@ interface State {
   projectName: string;
   /** Saved project currently open; Save updates it instead of duplicating. */
   projectId: number | null;
+  /** updated_at last seen for the open project (save-conflict token). */
+  projectUpdatedAt: number | null;
   /** M2.6 parity: hierarchy setup + Region A/B (persisted in the project). */
   meta: ProjectMeta;
   result: SimResult | null;
@@ -61,6 +63,7 @@ interface State {
   setMode: (m: Mode) => void;
   setProjectName: (n: string) => void;
   setProjectId: (id: number | null) => void;
+  setProjectUpdatedAt: (t: number | null) => void;
   select: (id: string | null, additive?: boolean) => void;
   selectMany: (ids: string[]) => void;
   removeMany: (ids: string[]) => void;
@@ -127,6 +130,7 @@ export const useStore = create<State>((set, get) => {
   mode: 'Build',
   projectName: 'Basic VNet lab',
   projectId: null,
+  projectUpdatedAt: null,
   meta: cloneMeta(defaultMeta),
   result: null,
   runFingerprint: null,
@@ -139,7 +143,8 @@ export const useStore = create<State>((set, get) => {
   notice: null,
   setMode: (mode) => set({ mode }),
   setProjectName: (projectName) => set({ projectName }),
-  setProjectId: (projectId) => set({ projectId }),
+  setProjectId: (projectId) => set(projectId == null ? { projectId, projectUpdatedAt: null } : { projectId }),
+  setProjectUpdatedAt: (projectUpdatedAt) => set({ projectUpdatedAt }),
   select: (id, additive = false) => {
     if (!additive) { set({ selectedId: id, selectedIds: id ? [id] : [] }); return; }
     if (!id) return;
@@ -256,7 +261,7 @@ export const useStore = create<State>((set, get) => {
       past: [], future: [],
       // A different design invalidates held run/estimate/lab evidence.
       result: null, runFingerprint: null, cost: null, latestLab: null,
-      playhead: -1, playing: false, error: null, projectId: null,
+      playhead: -1, playing: false, error: null, projectId: null, projectUpdatedAt: null,
     }),
   setSetup: (patch) => {
     pushHistory('setup');
