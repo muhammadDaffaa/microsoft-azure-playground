@@ -14,6 +14,22 @@ verified; AZ model and simulation behaviour stay MISSING (az_model
 see-source, scope missing, claim_status UNVERIFIED, depth catalog-only).
 See docs/architecture/CATALOG_EXPANSION_20261228.md for the diff + remaining
 gap count. Never promote a row to playable without tested simcore behaviour.
+
+Phase 2 recategorise + arm_type (28 Dec 2026): the original 46 catalog-only
+rows leave the generic "Catalog" category for their official Azure product
+directory category (https://azure.microsoft.com/en-in/products, checked
+28 Dec 2026; canonical listing where the directory multi-lists a service;
+the 6 not directory-listed use Microsoft Learn service placement). Every
+row gains arm_type: the Microsoft.* ARM resource type only where verified
+28 Dec 2026 against Microsoft Learn primary references (resource-provider
+by service, resource-types-for-move-operations, Bicep/ARM template
+reference spot checks). Shared types are recorded as shared (storage
+accounts, Web/sites, virtualNetworkGateways, RecoveryServices vaults,
+Cdn/profiles); child types where the service resource is a child (SQL
+database, dedicated host, notification hub). No single verified ARM type
+(no ARM resource, multi-resource service, or unverified) stays None =
+MISSING, never guessed. Record: docs/architecture/
+CATALOG_RECATEGORISE_ARM_20261228.md.
 """
 import json, pathlib
 AZ = "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support"
@@ -69,17 +85,30 @@ PLAYABLE = [
  ("Azure Managed Redis","Databases","data","zone-redundant","Data","Managed Redis cache."),
  ("Azure Container Registry","Containers","ops","zone-redundant","Compute","Private container image registry."),
 ]
-CATALOG_ONLY = [
- "Azure AI Bot Service","Azure API Center","Azure App Configuration","Azure Automation","Azure Batch",
- "Azure Chaos Studio","Azure Compute Gallery","Azure Data Explorer","Azure Data Factory","Azure Databricks",
- "Azure Dedicated Host","Azure Disk Storage","Azure DocumentDB","Azure Elastic SAN","Azure Firewall Manager",
- "Azure HDInsight","Azure IoT Hub","Azure Logic Apps","Azure Managed Grafana","Azure NetApp Files",
- "Azure Notification Hubs","Azure Queue Storage","Azure Red Hat OpenShift","Azure Resource Manager",
- "Azure Service Fabric","Azure SignalR Service","Azure SQL Managed Instance","Azure Stream Analytics",
- "Azure Table Storage","Azure Ultra Disk Storage","Azure VMware Solution","Azure Web PubSub",
- "Microsoft Entra Domain Services","Microsoft Fabric","Power BI Embedded","SQL Server on Virtual Machines",
- "Azure Advisor","Azure Cloud Shell","Azure Content Delivery Network","Azure DevOps","Azure Lighthouse",
- "Azure Migrate","Azure Resource Graph","Azure Static Web Apps","Azure Virtual Desktop","Microsoft Sentinel",
+CATALOG_ONLY = [  # (name, official directory category; see docstring)
+ ("Azure AI Bot Service", "AI + machine learning"), ("Azure API Center", "Integration"),
+ ("Azure App Configuration", "Developer tools"), ("Azure Automation", "Management and Governance"),
+ ("Azure Batch", "Compute"), ("Azure Chaos Studio", "Management and Governance"),
+ ("Azure Compute Gallery", "Compute"), ("Azure Data Explorer", "Analytics"),
+ ("Azure Data Factory", "Analytics"), ("Azure Databricks", "Analytics"),
+ ("Azure Dedicated Host", "Compute"), ("Azure Disk Storage", "Storage"),
+ ("Azure DocumentDB", "Databases"), ("Azure Elastic SAN", "Storage"),
+ ("Azure Firewall Manager", "Networking"), ("Azure HDInsight", "Analytics"),
+ ("Azure IoT Hub", "Internet of Things"), ("Azure Logic Apps", "Integration"),
+ ("Azure Managed Grafana", "Management and Governance"), ("Azure NetApp Files", "Storage"),
+ ("Azure Notification Hubs", "Mobile"), ("Azure Queue Storage", "Storage"),
+ ("Azure Red Hat OpenShift", "Containers"), ("Azure Resource Manager", "Management and Governance"),
+ ("Azure Service Fabric", "Compute"), ("Azure SignalR Service", "Web"),
+ ("Azure SQL Managed Instance", "Databases"), ("Azure Stream Analytics", "Analytics"),
+ ("Azure Table Storage", "Databases"), ("Azure Ultra Disk Storage", "Storage"),
+ ("Azure VMware Solution", "Compute"), ("Azure Web PubSub", "Web"),
+ ("Microsoft Entra Domain Services", "Identity"), ("Microsoft Fabric", "Analytics"),
+ ("Power BI Embedded", "Analytics"), ("SQL Server on Virtual Machines", "Databases"),
+ ("Azure Advisor", "Management and Governance"), ("Azure Cloud Shell", "Management and Governance"),
+ ("Azure Content Delivery Network", "Networking"), ("Azure DevOps", "DevOps"),
+ ("Azure Lighthouse", "Management and Governance"), ("Azure Migrate", "Migration"),
+ ("Azure Resource Graph", "Management and Governance"), ("Azure Static Web Apps", "Web"),
+ ("Azure Virtual Desktop", "Virtual desktop infrastructure"), ("Microsoft Sentinel", "Security"),
 ]
 # Phase 2 batch (28 Dec 2026): name, official directory category, purpose,
 # verified Microsoft Learn docs landing page.
@@ -118,6 +147,118 @@ CATALOG_ONLY_DOCS = [
  ("Azure Fluid Relay","Web","Real-time collaborative app experiences via Fluid Framework.","https://learn.microsoft.com/en-us/azure/azure-fluid-relay/"),
 ]
 
+# arm_type by catalog id, verified 28 Dec 2026 (see docstring). Absent
+# id = None/MISSING: no single verified ARM resource type. Shared:
+# storageAccounts (blob/files/queue/table/data-lake), Web/sites
+# (app-service/functions), virtualNetworkGateways (vpn/expressroute
+# gateway), RecoveryServices/vaults (backup/site-recovery),
+# Cdn/profiles (front-door Std/Premium + CDN; classic frontDoors
+# excluded), Compute/disks (disk/ultra-disk). Child types:
+# sql-database, dedicated-host, notification-hubs.
+ARM_TYPES = {
+    "front-door": "Microsoft.Cdn/profiles",
+    "traffic-manager": "Microsoft.Network/trafficManagerProfiles",
+    "application-gateway-v2": "Microsoft.Network/applicationGateways",
+    "load-balancer": "Microsoft.Network/loadBalancers",
+    "firewall": "Microsoft.Network/azureFirewalls",
+    "bastion": "Microsoft.Network/bastionHosts",
+    "vpn-gateway": "Microsoft.Network/virtualNetworkGateways",
+    "expressroute-gateway": "Microsoft.Network/virtualNetworkGateways",
+    "virtual-wan": "Microsoft.Network/virtualWans",
+    "virtual-network": "Microsoft.Network/virtualNetworks",
+    "nat-gateway": "Microsoft.Network/natGateways",
+    "private-link-service": "Microsoft.Network/privateLinkServices",
+    "dns-private-resolver": "Microsoft.Network/dnsResolvers",
+    "dns-private-zones": "Microsoft.Network/privateDnsZones",
+    "dns-public-zones": "Microsoft.Network/dnsZones",
+    "network-watcher": "Microsoft.Network/networkWatchers",
+    "ddos-protection": "Microsoft.Network/ddosProtectionPlans",
+    "route-server": "Microsoft.Network/virtualRouters",
+    "public-ip-address": "Microsoft.Network/publicIPAddresses",
+    "virtual-network-manager": "Microsoft.Network/networkManagers",
+    "api-management": "Microsoft.ApiManagement/service",
+    "app-service": "Microsoft.Web/sites",
+    "functions": "Microsoft.Web/sites",
+    "kubernetes-service-aks": "Microsoft.ContainerService/managedClusters",
+    "virtual-machines": "Microsoft.Compute/virtualMachines",
+    "virtual-machine-scale-sets": "Microsoft.Compute/virtualMachineScaleSets",
+    "container-apps": "Microsoft.App/containerApps",
+    "container-instances": "Microsoft.ContainerInstance/containerGroups",
+    "sql-database": "Microsoft.Sql/servers/databases",
+    "cosmos-db": "Microsoft.DocumentDB/databaseAccounts",
+    "database-for-postgresql": "Microsoft.DBforPostgreSQL/flexibleServers",
+    "database-for-mysql": "Microsoft.DBforMySQL/flexibleServers",
+    "blob-storage": "Microsoft.Storage/storageAccounts",
+    "files": "Microsoft.Storage/storageAccounts",
+    "key-vault": "Microsoft.KeyVault/vaults",
+    "service-bus": "Microsoft.ServiceBus/namespaces",
+    "event-hubs": "Microsoft.EventHub/namespaces",
+    "event-grid": "Microsoft.EventGrid/topics",
+    "monitor-logs": "Microsoft.OperationalInsights/workspaces",
+    "monitor-application-insights": "Microsoft.Insights/components",
+    "backup": "Microsoft.RecoveryServices/vaults",
+    "site-recovery": "Microsoft.RecoveryServices/vaults",
+    "managed-redis": "Microsoft.Cache/redisEnterprise",
+    "container-registry": "Microsoft.ContainerRegistry/registries",
+    "ai-bot-service": "Microsoft.BotService/botServices",
+    "api-center": "Microsoft.ApiCenter/services",
+    "app-configuration": "Microsoft.AppConfiguration/configurationStores",
+    "automation": "Microsoft.Automation/automationAccounts",
+    "batch": "Microsoft.Batch/batchAccounts",
+    "chaos-studio": "Microsoft.Chaos/experiments",
+    "compute-gallery": "Microsoft.Compute/galleries",
+    "data-explorer": "Microsoft.Kusto/clusters",
+    "data-factory": "Microsoft.DataFactory/factories",
+    "databricks": "Microsoft.Databricks/workspaces",
+    "dedicated-host": "Microsoft.Compute/hostGroups/hosts",
+    "disk-storage": "Microsoft.Compute/disks",
+    "documentdb": "Microsoft.DocumentDB/mongoClusters",
+    "elastic-san": "Microsoft.ElasticSan/elasticSans",
+    "hdinsight": "Microsoft.HDInsight/clusters",
+    "iot-hub": "Microsoft.Devices/IotHubs",
+    "logic-apps": "Microsoft.Logic/workflows",
+    "managed-grafana": "Microsoft.Dashboard/grafana",
+    "netapp-files": "Microsoft.NetApp/netAppAccounts",
+    "notification-hubs": "Microsoft.NotificationHubs/namespaces/notificationHubs",
+    "queue-storage": "Microsoft.Storage/storageAccounts",
+    "red-hat-openshift": "Microsoft.RedHatOpenShift/openShiftClusters",
+    "service-fabric": "Microsoft.ServiceFabric/clusters",
+    "signalr-service": "Microsoft.SignalRService/signalR",
+    "sql-managed-instance": "Microsoft.Sql/managedInstances",
+    "stream-analytics": "Microsoft.StreamAnalytics/streamingJobs",
+    "table-storage": "Microsoft.Storage/storageAccounts",
+    "ultra-disk-storage": "Microsoft.Compute/disks",
+    "vmware-solution": "Microsoft.AVS/privateClouds",
+    "web-pubsub": "Microsoft.SignalRService/webPubSub",
+    "ms-entra-domain-services": "Microsoft.AAD/domainServices",
+    "power-bi-embedded": "Microsoft.PowerBIDedicated/capacities",
+    "sql-server-on-virtual-machines": "Microsoft.SqlVirtualMachine/sqlVirtualMachines",
+    "content-delivery-network": "Microsoft.Cdn/profiles",
+    "lighthouse": "Microsoft.ManagedServices/registrationDefinitions",
+    "migrate": "Microsoft.Migrate/migrateProjects",
+    "resource-graph": "Microsoft.ResourceGraph/queries",
+    "static-web-apps": "Microsoft.Web/staticSites",
+    "virtual-desktop": "Microsoft.DesktopVirtualization/hostPools",
+    "machine-learning": "Microsoft.MachineLearningServices/workspaces",
+    "data-lake-storage": "Microsoft.Storage/storageAccounts",
+    "synapse-analytics": "Microsoft.Synapse/workspaces",
+    "ms-purview": "Microsoft.Purview/accounts",
+    "local": "Microsoft.AzureStackHCI/clusters",
+    "kubernetes-fleet-manager": "Microsoft.ContainerService/fleets",
+    "database-migration-service": "Microsoft.DataMigration/services",
+    "managed-instance-for-apache-cassandra": "Microsoft.DocumentDB/cassandraClusters",
+    "devtest-labs": "Microsoft.DevTestLab/labs",
+    "communication-services": "Microsoft.Communication/communicationServices",
+    "digital-twins": "Microsoft.DigitalTwins/digitalTwinsInstances",
+    "iot-central": "Microsoft.IoTCentral/iotApps",
+    "maps": "Microsoft.Maps/accounts",
+    "managed-applications": "Microsoft.Solutions/applications",
+    "data-box": "Microsoft.DataBox/jobs",
+    "ms-attestation": "Microsoft.Attestation/attestationProviders",
+    "managed-lustre": "Microsoft.StorageCache/amlFilesystems",
+    "fluid-relay": "Microsoft.FluidRelay/fluidRelayServers",
+}
+
 def slug(n): return n.lower().replace("microsoft ","ms-").replace("azure ","").replace("(","").replace(")","").replace(":","").replace(" ","-")
 rows=[]
 for name,cat,role,az,domain,purpose in PLAYABLE:
@@ -125,15 +266,20 @@ for name,cat,role,az,domain,purpose in PLAYABLE:
     rows.append(dict(id=slug(name),name=name,category=cat,role=role,depth="playable",az_model=az,
         scope="global" if az.startswith("nonregional") else "regional",
         az700_domain=domain,purpose=purpose,docs_url=NR if az.startswith("nonregional") else AZ,
-        source_url=NR if az.startswith("nonregional") else AZ,checked_at=CHECKED,claim_status="PASS"))
-for name in CATALOG_ONLY:
-    rows.append(dict(id=slug(name),name=name,category="Catalog",role="catalog",depth="catalog-only",
+        source_url=NR if az.startswith("nonregional") else AZ,checked_at=CHECKED,claim_status="PASS",
+        arm_type=ARM_TYPES.get(slug(name))))
+for name,cat in CATALOG_ONLY:
+    rows.append(dict(id=slug(name),name=name,category=cat,role="catalog",depth="catalog-only",
         az_model="see-source",scope="missing",az700_domain="",purpose="Catalog row only — simulation behaviour not validated yet (MISSING).",
-        docs_url=AZ,source_url=AZ,checked_at=CHECKED,claim_status="UNVERIFIED"))
+        docs_url=AZ,source_url=AZ,checked_at=CHECKED,claim_status="UNVERIFIED",
+        arm_type=ARM_TYPES.get(slug(name))))
 for name,cat,purpose,docs in CATALOG_ONLY_DOCS:
     rows.append(dict(id=slug(name),name=name,category=cat,role="catalog",depth="catalog-only",
         az_model="see-source",scope="missing",az700_domain="",purpose=purpose,
-        docs_url=docs,source_url=docs,checked_at="2026-12-28",claim_status="UNVERIFIED"))
+        docs_url=docs,source_url=docs,checked_at="2026-12-28",claim_status="UNVERIFIED",
+        arm_type=ARM_TYPES.get(slug(name))))
 out=pathlib.Path(__file__).resolve().parent.parent/"app"/"catalog.json"
 out.write_text(json.dumps(rows,indent=1))
-print(f"playable={len(PLAYABLE)} catalog-only={len(CATALOG_ONLY)+len(CATALOG_ONLY_DOCS)} total={len(rows)} -> {out}")
+assert {r["id"] for r in rows} >= set(ARM_TYPES), set(ARM_TYPES) - {r["id"] for r in rows}
+print(f"playable={len(PLAYABLE)} catalog-only={len(CATALOG_ONLY)+len(CATALOG_ONLY_DOCS)} total={len(rows)} "
+      f"arm_type filled={sum(1 for r in rows if r['arm_type'])} missing={sum(1 for r in rows if not r['arm_type'])} -> {out}")

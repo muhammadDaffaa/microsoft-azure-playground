@@ -43,7 +43,10 @@ def test_registry_v2_single_source_fields():
                if t["type"] == "azure.networkSecurityGroup")
     assert nsg["arm_type"] == "Microsoft.Network/networkSecurityGroups"
     catalog = [t for t in reg["types"] if t["type"].startswith("azure.catalog.")]
-    assert all(t["arm_type"] is None for t in catalog)  # honest MISSING
+    # arm_type verified per catalog row 28 Dec 2026 (101/125); registry
+    # mirrors catalog.json exactly, null stays honest MISSING
+    assert [t["arm_type"] for t in catalog] == [c["arm_type"] for c in CATALOG]
+    assert sum(1 for t in catalog if t["arm_type"]) == 101
 
 
 def test_governance_tenant_root_and_separate_chains():

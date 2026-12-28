@@ -61,6 +61,7 @@ def test_new_batch_is_catalog_only_with_verified_docs():
 
 
 def test_new_batch_registry_visual_only():
+    by_id_arm = {s["id"]: s["arm_type"] for s in CATALOG}
     reg = build_registry(CATALOG, SCHEMAS)
     assert reg["count"] == 125 + 23
     by_catalog = {t["catalog_id"]: t for t in reg["types"] if t["catalog_id"]}
@@ -68,7 +69,9 @@ def test_new_batch_registry_visual_only():
         t = by_catalog[sid]
         assert t["capabilities"] == ["VISUAL"], sid
         assert t["behaviour"] == "MISSING", sid
-        assert t["arm_type"] is None, sid
+        # arm_type verified 28 Dec 2026 for 18 of this batch; the rest
+        # stay null/MISSING (pinned in test_catalog_recategorise_arm.py)
+        assert t["arm_type"] == by_id_arm[sid], sid
         assert t["pricing"]["status"] == "MISSING", sid
         assert t["docs"][0]["checked_at"] == "2026-12-28", sid
 
@@ -80,8 +83,11 @@ def test_catalog_api_search_and_category_for_new_batch():
     r = c.get("/api/catalog", params={"q": "synapse"}).json()
     assert [s["id"] for s in r["services"]] == ["synapse-analytics"]
     r = c.get("/api/catalog", params={"category": "Analytics"}).json()
+    # Analytics = 3 from this batch + 7 recategorised 28 Dec 2026
     assert {s["id"] for s in r["services"]} == {
-        "data-lake-storage", "synapse-analytics", "ms-purview"}
+        "data-lake-storage", "synapse-analytics", "ms-purview",
+        "data-explorer", "data-factory", "databricks", "hdinsight",
+        "stream-analytics", "ms-fabric", "power-bi-embedded"}
     one = c.get("/api/catalog/arc").json()
     assert one["name"] == "Azure Arc" and one["depth"] == "catalog-only"
     # catalog-only still cannot become a simulation project

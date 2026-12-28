@@ -72,7 +72,8 @@ def test_registry_pricing_mapping_honest_status():
     # the catalog vpn-gateway baseline; arm_type only where verified
     # against Microsoft Learn Bicep/ARM references (managedDisk +
     # VPN/LNG/connection 27 Dec 2026; remaining MVP Azure types
-    # 28 Dec 2026 Phase 1). Catalog + core/hybrid/NVA stay MISSING.
+    # 28 Dec 2026 Phase 1; catalog services 101/125 verified
+    # 28 Dec 2026 Phase 2, rest null/MISSING). Core/hybrid/NVA MISSING.
     for t in REGISTRY["types"]:
         if t["catalog_id"] in BASELINES or t["catalog_id"] in USAGE_ONLY:
             continue
@@ -81,16 +82,20 @@ def test_registry_pricing_mapping_honest_status():
             assert t["pricing"]["catalog_service"] == "vpn-gateway"
             continue
         assert t["pricing"]["status"] == "MISSING", t["type"]
-    assert sorted(t["type"] for t in REGISTRY["types"] if t["arm_type"]) == \
-        ["azure.applicationGateway", "azure.applicationSecurityGroup",
-         "azure.azureFirewall", "azure.loadBalancer",
-         "azure.localNetworkGateway", "azure.managedDisk",
-         "azure.networkInterface", "azure.networkSecurityGroup",
-         "azure.privateDnsZone", "azure.privateEndpoint",
-         "azure.publicIpAddress", "azure.routeTable", "azure.subnet",
-         "azure.virtualMachine", "azure.virtualNetwork",
-         "azure.virtualNetworkPeering", "azure.vpnConnection",
-         "azure.vpnGateway"]
+    mvp_arm = {"azure.applicationGateway", "azure.applicationSecurityGroup",
+               "azure.azureFirewall", "azure.loadBalancer",
+               "azure.localNetworkGateway", "azure.managedDisk",
+               "azure.networkInterface", "azure.networkSecurityGroup",
+               "azure.privateDnsZone", "azure.privateEndpoint",
+               "azure.publicIpAddress", "azure.routeTable", "azure.subnet",
+               "azure.virtualMachine", "azure.virtualNetwork",
+               "azure.virtualNetworkPeering", "azure.vpnConnection",
+               "azure.vpnGateway"}
+    catalog_arm = {t["type"] for t in REGISTRY["types"]
+                   if t["catalog_id"] and t["arm_type"]}
+    assert len(catalog_arm) == 101  # verified 28 Dec 2026, 24 MISSING
+    assert {t["type"] for t in REGISTRY["types"] if t["arm_type"]} == \
+        mvp_arm | catalog_arm
 
 
 def test_registry_mvp_config_fields_defaults():

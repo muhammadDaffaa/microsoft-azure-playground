@@ -32,8 +32,9 @@ test("catalog expansion: search, diagram-only rows, docs links, icons", async ({
   await expect(purview.getByRole("link", { name: "Docs" }))
     .toHaveAttribute("href", "https://learn.microsoft.com/en-us/purview/");
 
-  // Category chip from the official directory filters the new rows.
+  // Category chip from the official directory filters the rows:
+  // 3 expansion + 7 recategorised (28 Dec 2026) = 10 Analytics.
   await search.fill("");
   await page.getByRole("button", { name: "Analytics", exact: true }).click();
-  await expect(page.locator(".catalog li")).toHaveCount(3);
+  await expect(page.locator(".catalog li")).toHaveCount(10);
 });

@@ -370,10 +370,13 @@ _SIMCORE_SCOPE = "docs/architecture/NETWORK_BEHAVIOR.md"
 
 # ARM type only where verified against Microsoft Learn Bicep/ARM
 # template references (checked 28 Dec 2026 for the Phase 1 set;
-# disks + VPN types checked 27 Dec 2026). Catalog types and model
-# concepts with no ARM resource (core.internet, hybrid.*,
+# disks + VPN types checked 27 Dec 2026). Catalog services carry
+# their own verified arm_type in catalog.json (101/125 filled
+# 28 Dec 2026, scripts/build_catalog.py ARM_TYPES; the rest stay
+# null/MISSING — no single verified ARM type, never guessed).
+# Model concepts with no ARM resource (core.internet, hybrid.*,
 # azure.virtualAppliance — an NVA is a VM, not its own ARM type)
-# stay null/MISSING until docs-validated per type — never guessed.
+# stay null/MISSING.
 _ARM_TYPES = {
     "azure.virtualNetwork": "Microsoft.Network/virtualNetworks",
     "azure.subnet": "Microsoft.Network/virtualNetworks/subnets",
@@ -413,8 +416,9 @@ _PARENT_SCOPE = {"azure.subnet": "resource", "azure.networkInterface": "resource
 
 
 def _v2_fields(type_id, caps, ports, contains, purpose=None, analogy=None,
-               palette_label=None, pricing=None):
-    arm = _ARM_TYPES.get(type_id)
+               palette_label=None, pricing=None, arm_type=None,
+               deployment_status=None):
+    arm = arm_type if arm_type is not None else _ARM_TYPES.get(type_id)
     return {
         "arm_type": arm,
         "parent_scope": _PARENT_SCOPE.get(type_id, "resourceGroup"),
@@ -427,8 +431,12 @@ def _v2_fields(type_id, caps, ports, contains, purpose=None, analogy=None,
         "simulation": {"module": "app.simcore" if "SIMULATABLE" in caps else None,
                        "scope_doc": _SIMCORE_SCOPE if "SIMULATABLE" in caps else None},
         "pricing": pricing if pricing is not None else dict(_MVP_PRICING),
+        # Catalog arm_type is reference metadata only: no catalog
+        # Bicep/Terraform export is implemented, so catalog types pass
+        # deployment_status="MISSING" even when arm_type is known.
         "deployment": {"bicep_type": arm,
-                       "status": "export-only" if arm else "MISSING"},
+                       "status": deployment_status or
+                       ("export-only" if arm else "MISSING")},
         "copy": {"purpose": purpose, "analogy": analogy,
                  "palette_label": palette_label},
     }
@@ -456,7 +464,9 @@ def build_registry(catalog, config_schemas):
                          [], [], purpose=svc.get("purpose"),
                          analogy=_ANALOGIES.get(svc["id"]),
                          palette_label=svc["name"],
-                         pricing=_pricing_for_catalog(svc["id"])),
+                         pricing=_pricing_for_catalog(svc["id"]),
+                         arm_type=svc.get("arm_type"),
+                         deployment_status="MISSING"),
         })
     for type_id, (display, category, caps, ports, contains, keys) in _MVP.items():
         types.append({
