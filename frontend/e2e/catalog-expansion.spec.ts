@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 // filtered list renders (no silent 80-row cap).
 test("catalog expansion: search, diagram-only rows, docs links, icons", async ({ page }) => {
   await page.goto("/workspace/");
+  await page.getByRole("button", { name: "Open example network" }).click().catch(() => undefined);
   await expect(page.getByText("Azure Playground", { exact: true }).first()).toBeVisible();
 
   const toggle = page.getByLabel(/Show diagram-only services \(78\)/);
