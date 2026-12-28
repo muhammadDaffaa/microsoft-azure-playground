@@ -183,12 +183,13 @@ export interface AccountState {
   authenticated: boolean;
   handle: string | null;
   anonymous_workspace: boolean;
+  recovery_codes_remaining?: number | null;
 }
 export async function fetchAccount(): Promise<AccountState> {
   return json<AccountState>(await fetch('/api/account/me'));
 }
 export async function registerAccount(handle: string, passphrase: string) {
-  return json<{ handle: string; authenticated: boolean }>(
+  return json<{ handle: string; authenticated: boolean; recovery_codes?: string[] }>(
     await fetch('/api/account/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -202,6 +203,28 @@ export async function loginAccount(handle: string, passphrase: string) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ handle, passphrase }),
+    }),
+  );
+}
+export async function recoverAccount(
+  handle: string, recoveryCode: string, newPassphrase: string,
+) {
+  return json<{ handle: string; authenticated: boolean }>(
+    await fetch('/api/account/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        handle, recovery_code: recoveryCode, new_passphrase: newPassphrase,
+      }),
+    }),
+  );
+}
+export async function regenerateRecoveryCodes(passphrase: string) {
+  return json<{ recovery_codes: string[] }>(
+    await fetch('/api/account/recovery-codes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passphrase }),
     }),
   );
 }

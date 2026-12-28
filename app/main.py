@@ -182,7 +182,11 @@ async def guards(request: Request, call_next):
         bucket, per_min = limit
         client = request.client.host if request.client else "unknown"
         session = request.cookies.get(SESSION_COOKIE, "anon")
-        key = (bucket, client, hashlib.sha256(session.encode()).hexdigest()[:16])
+        # Auth attempts are limited per client IP alone: keying by the
+        # session cookie too would let an attacker reset the bucket by
+        # rotating cookies between passphrase/recovery-code guesses.
+        key = (bucket, client) if bucket == "auth" else \
+            (bucket, client, hashlib.sha256(session.encode()).hexdigest()[:16])
         now = time.time()
         window = _rate_buckets[key]
         while window and window[0] <= now - 60:
@@ -246,6 +250,11 @@ def db():
     # hashes; account/share tokens are stored only as SHA-256 hashes.
     c.execute("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,handle TEXT UNIQUE COLLATE NOCASE,passphrase_hash TEXT,owner TEXT UNIQUE,created_at REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS account_sessions(token_hash TEXT PRIMARY KEY,account_id INTEGER,created_at REAL,expires_at REAL)")
+    # Account recovery codes (28 Dec 2026): single-use, shown once at
+    # registration/regeneration, stored only as SHA-256 hashes (the
+    # codes themselves carry ~80 bits of entropy, like session tokens).
+    c.execute("CREATE TABLE IF NOT EXISTS account_recovery_codes(account_id INTEGER,code_hash TEXT,created_at REAL,used_at REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS account_recovery_codes_account ON account_recovery_codes(account_id,used_at)")
     c.execute("CREATE TABLE IF NOT EXISTS project_shares(id INTEGER PRIMARY KEY,project_id INTEGER,owner TEXT,token_hash TEXT UNIQUE,permission TEXT,created_at REAL,expires_at REAL,revoked_at REAL)")
     c.execute("CREATE INDEX IF NOT EXISTS project_shares_project ON project_shares(project_id,owner)")
     # Phase 8: project version history (previous version snapshotted on
@@ -950,6 +959,14 @@ class AccountCredentials(BaseModel):
     handle: str = Field(max_length=32)
     passphrase: str = Field(max_length=128)
 
+class RecoverRequest(BaseModel):
+    handle: str = Field(max_length=32)
+    recovery_code: str = Field(max_length=64)
+    new_passphrase: str = Field(max_length=128)
+
+class RegenerateRecoveryRequest(BaseModel):
+    passphrase: str = Field(max_length=128)
+
 class ShareRequest(BaseModel):
     expires_days: int = Field(default=30, ge=1, le=90)
 
@@ -982,16 +999,44 @@ def _verify_passphrase(passphrase: str, stored: str) -> bool:
         return False
     return hmac.compare_digest(digest.hex(), digest_hex)
 
+RECOVERY_CODE_COUNT = 8
+# Unambiguous alphabet (no 0/O/1/I/L): 16 chars x log2(31) ~= 79 bits.
+_RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+def _new_recovery_codes() -> list[str]:
+    codes = set()
+    while len(codes) < RECOVERY_CODE_COUNT:
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(16))
+        codes.add("-".join(raw[i:i + 4] for i in range(0, 16, 4)))
+    return sorted(codes)
+
+def _recovery_code_hash(code: str) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9]", "", code or "").upper()
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+def _store_recovery_codes(c, account_id: int) -> list[str]:
+    """Replace the account's codes with a fresh set; return them once."""
+    codes = _new_recovery_codes()
+    c.execute("DELETE FROM account_recovery_codes WHERE account_id=?",
+              (account_id,))
+    now = time.time()
+    c.executemany(
+        "INSERT INTO account_recovery_codes(account_id,code_hash,created_at,used_at) VALUES(?,?,?,NULL)",
+        [(account_id, _recovery_code_hash(code), now) for code in codes])
+    return codes
+
 def _account_response(request: Request, handle: str, account_id: int,
-                      status_code: int = 200):
+                      status_code: int = 200, recovery_codes=None):
     token = secrets.token_urlsafe(32)
     now = time.time()
     with db() as c:
         c.execute("INSERT INTO account_sessions(token_hash,account_id,created_at,expires_at) VALUES(?,?,?,?)",
                   (hashlib.sha256(token.encode()).hexdigest(), account_id,
                    now, now + 30 * 24 * 3600))
-    response = JSONResponse({"handle": handle, "authenticated": True},
-                            status_code=status_code)
+    body = {"handle": handle, "authenticated": True}
+    if recovery_codes is not None:
+        body["recovery_codes"] = recovery_codes
+    response = JSONResponse(body, status_code=status_code)
     https = (request.headers.get("x-forwarded-proto") == "https"
              or request.url.scheme == "https")
     response.set_cookie(ACCOUNT_COOKIE, token, max_age=30*24*3600, path="/",
@@ -1014,9 +1059,11 @@ def register_account(body: AccountCredentials, request: Request):
                 (handle, _hash_passphrase(body.passphrase), _owner(request),
                  time.time()))
             account_id = cur.lastrowid
+            recovery_codes = _store_recovery_codes(c, account_id)
     except sqlite3.IntegrityError:
         raise HTTPException(409, "handle taken or workspace already claimed")
-    return _account_response(request, handle, account_id, status_code=201)
+    return _account_response(request, handle, account_id, status_code=201,
+                             recovery_codes=recovery_codes)
 
 @app.post("/api/account/login")
 def login_account(body: AccountCredentials, request: Request):
@@ -1036,8 +1083,76 @@ def login_account(body: AccountCredentials, request: Request):
 @app.get("/api/account/me")
 def account_me(request: Request):
     handle = getattr(request.state, "account_handle", None)
+    remaining = None
+    if handle:
+        with db() as c:
+            row = c.execute(
+                "SELECT COUNT(*) AS n FROM account_recovery_codes rc "
+                "JOIN accounts a ON a.id=rc.account_id "
+                "WHERE a.handle=? AND rc.used_at IS NULL",
+                (handle,)).fetchone()
+        remaining = row["n"] if row else 0
     return {"authenticated": bool(handle), "handle": handle,
-            "anonymous_workspace": not handle}
+            "anonymous_workspace": not handle,
+            "recovery_codes_remaining": remaining}
+
+@app.post("/api/account/recovery-codes")
+def regenerate_recovery_codes(body: RegenerateRecoveryRequest,
+                              request: Request):
+    """Replace recovery codes (also the path for pre-recovery accounts).
+
+    Requires a logged-in account session plus the current passphrase, so
+    a stolen session cookie alone cannot mint new codes.  All previous
+    codes stop working immediately.
+    """
+    handle = getattr(request.state, "account_handle", None)
+    if not _public_sessions() or not handle:
+        raise HTTPException(401, "log in first")
+    with db() as c:
+        row = c.execute("SELECT * FROM accounts WHERE handle=?",
+                        (handle,)).fetchone()
+        if not row or not _verify_passphrase(body.passphrase,
+                                             row["passphrase_hash"]):
+            raise HTTPException(401, "invalid passphrase")
+        codes = _store_recovery_codes(c, row["id"])
+    return {"recovery_codes": codes}
+
+@app.post("/api/account/recover")
+def recover_account(body: RecoverRequest, request: Request):
+    """Reset a forgotten passphrase with a single-use recovery code.
+
+    No email exists on these accounts, so the code is the only proof.
+    On success the code is burned, every existing account session is
+    revoked, and a fresh session is issued to this browser.  Failures
+    are generic (unknown handle and wrong/used code look identical).
+    """
+    if not _public_sessions():
+        raise HTTPException(409, "accounts require the public-session deployment")
+    handle = _clean_handle(body.handle)
+    _check_passphrase(body.new_passphrase)
+    code_hash = _recovery_code_hash(body.recovery_code)
+    with db() as c:
+        row = c.execute("SELECT * FROM accounts WHERE handle=?",
+                        (handle,)).fetchone()
+        code_row = None
+        if row:
+            code_row = c.execute(
+                "SELECT rowid FROM account_recovery_codes "
+                "WHERE account_id=? AND code_hash=? AND used_at IS NULL",
+                (row["id"], code_hash)).fetchone()
+        if not row or not code_row:
+            raise HTTPException(401, "invalid handle or recovery code")
+        now = time.time()
+        burned = c.execute(
+            "UPDATE account_recovery_codes SET used_at=? "
+            "WHERE rowid=? AND used_at IS NULL", (now, code_row["rowid"]))
+        if not burned.rowcount:
+            raise HTTPException(401, "invalid handle or recovery code")
+        c.execute("UPDATE accounts SET passphrase_hash=? WHERE id=?",
+                  (_hash_passphrase(body.new_passphrase), row["id"]))
+        c.execute("DELETE FROM account_sessions WHERE account_id=?",
+                  (row["id"],))
+    return _account_response(request, row["handle"], row["id"])
 
 @app.post("/api/account/logout")
 def logout_account(request: Request):

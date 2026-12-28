@@ -11,7 +11,8 @@ import {
   copySharedProject, createShare, deleteProject, duplicateProject,
   fetchAccount, fetchCatalog, getProject, getSharedProject,
   importAzureSnapshot, listProjects, listShares, loginAccount, logoutAccount,
-  listRevisions, registerAccount, restoreRevision, revokeShare, runDiagnostic, saveProject,
+  listRevisions, recoverAccount, regenerateRecoveryCodes, registerAccount,
+  restoreRevision, revokeShare, runDiagnostic, saveProject,
   SaveConflictError, updateProject,
   fetchValidationFindings,
   type AccountState, type DiagnosticKind, type ProjectRevision, type ProjectShare,
@@ -244,6 +245,10 @@ function Workspace() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [handle, setHandle] = useState('');
   const [passphrase, setPassphrase] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [newPassphrase, setNewPassphrase] = useState('');
   const [sharedToken, setSharedToken] = useState<string | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
@@ -768,7 +773,10 @@ function Workspace() {
         ? await registerAccount(handle.trim(), passphrase)
         : await loginAccount(handle.trim(), passphrase);
       setPassphrase('');
-      setAccount({ authenticated: true, handle: result.handle, anonymous_workspace: false });
+      const codes = (result as { recovery_codes?: string[] }).recovery_codes;
+      if (action === 'register' && codes) setRecoveryCodes(codes);
+      setAccount({ authenticated: true, handle: result.handle, anonymous_workspace: false,
+        recovery_codes_remaining: action === 'register' ? 8 : account?.recovery_codes_remaining });
       await refreshProjects();
       s.setNotice(action === 'register'
         ? `Account @${result.handle} created — this workspace is claimed`
@@ -776,6 +784,46 @@ function Workspace() {
     } catch (e) {
       s.setError(`Account failed — ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  async function onRecover() {
+    s.setError(null); s.setNotice(null);
+    try {
+      const result = await recoverAccount(handle.trim(), recoveryCode.trim(), newPassphrase);
+      setRecoveryCode(''); setNewPassphrase(''); setRecoverOpen(false);
+      setAccount({ authenticated: true, handle: result.handle, anonymous_workspace: false });
+      loadAccount();
+      await refreshProjects();
+      s.setNotice(`Passphrase reset — logged in as @${result.handle}. ` +
+        'That recovery code is used up; other sessions were logged out.');
+    } catch (e) {
+      s.setError(`Recovery failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function onRegenerateRecoveryCodes() {
+    s.setError(null); s.setNotice(null);
+    try {
+      const result = await regenerateRecoveryCodes(passphrase);
+      setPassphrase('');
+      setRecoveryCodes(result.recovery_codes);
+      setAccount((a) => (a ? { ...a, recovery_codes_remaining: result.recovery_codes.length } : a));
+      s.setNotice('New recovery codes created — all previous codes stopped working.');
+    } catch (e) {
+      s.setError(`Recovery codes failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  function downloadRecoveryCodes() {
+    if (!recoveryCodes) return;
+    const text = `Azure Playground recovery codes for @${account?.handle ?? handle}\n` +
+      'Each code works once to reset a forgotten passphrase. ' +
+      'There is no email recovery. Keep this file private.\n\n' +
+      recoveryCodes.join('\n') + '\n';
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'azure-playground-recovery-codes.txt'; a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function onShare() {
@@ -1007,10 +1055,44 @@ function Workspace() {
               <button onClick={loadAccount}>Retry account</button>
             </>
           )}
+          {accountOpen && recoveryCodes && (
+            <div role="alert">
+              <strong>Save your recovery codes now</strong>
+              <span className="muted">
+                These 8 codes are shown only once. Each works once to reset a
+                forgotten passphrase — there is no email recovery, so losing
+                both passphrase and codes means losing the account.
+              </span>
+              <ul aria-label="Recovery codes">
+                {recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}
+              </ul>
+              <button onClick={() => void navigator.clipboard?.writeText(recoveryCodes.join('\n'))}>
+                Copy codes
+              </button>
+              <button onClick={downloadRecoveryCodes}>Download codes (.txt)</button>
+              <button className="primary-inline" onClick={() => setRecoveryCodes(null)}>
+                I saved them
+              </button>
+            </div>
+          )}
           {accountOpen && !accountError && (account?.authenticated ? (
             <>
               <strong>Account @{account.handle}</strong>
-              <span className="muted">Projects in this workspace follow your account across devices.</span>
+              <span className="muted">
+                Projects in this workspace follow your account across devices.
+                {account.recovery_codes_remaining != null &&
+                  ` Recovery codes left: ${account.recovery_codes_remaining} of 8.`}
+                {account.recovery_codes_remaining === 0 &&
+                  ' Create new codes below or a forgotten passphrase cannot be recovered.'}
+              </span>
+              <input aria-label="Current passphrase for recovery codes"
+                placeholder="current passphrase (to replace recovery codes)"
+                type="password" value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                autoComplete="current-password" />
+              <button onClick={() => void onRegenerateRecoveryCodes()}>
+                Replace recovery codes
+              </button>
               <button onClick={() => void onAccount('logout')}>Log out</button>
             </>
           ) : (
@@ -1019,7 +1101,8 @@ function Workspace() {
               <span className="muted">
                 Create an account to claim this anonymous workspace, or log in on
                 another device. Login switches workspace; anonymous projects are
-                not merged automatically.
+                not merged automatically. No email is collected: you get 8
+                one-time recovery codes instead — save them.
               </span>
               <input aria-label="Account handle" placeholder="handle" value={handle}
                 onChange={(e) => setHandle(e.target.value)} autoComplete="username" />
@@ -1029,6 +1112,28 @@ function Workspace() {
                 autoComplete="current-password" />
               <button onClick={() => void onAccount('register')}>Create account</button>
               <button onClick={() => void onAccount('login')}>Log in</button>
+              <button aria-expanded={recoverOpen}
+                onClick={() => setRecoverOpen(!recoverOpen)}>
+                Forgot passphrase?
+              </button>
+              {recoverOpen && (
+                <>
+                  <span className="muted">
+                    Use one of the recovery codes from when you created the
+                    account. It works once, sets a new passphrase, and logs
+                    out every other session.
+                  </span>
+                  <input aria-label="Recovery code" placeholder="XXXX-XXXX-XXXX-XXXX"
+                    value={recoveryCode}
+                    onChange={(e) => setRecoveryCode(e.target.value)}
+                    autoComplete="one-time-code" />
+                  <input aria-label="New passphrase" placeholder="new passphrase (12+ chars)"
+                    type="password" value={newPassphrase}
+                    onChange={(e) => setNewPassphrase(e.target.value)}
+                    autoComplete="new-password" />
+                  <button onClick={() => void onRecover()}>Reset passphrase</button>
+                </>
+              )}
             </>
           ))}
         </section>

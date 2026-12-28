@@ -10,8 +10,12 @@ Primary user: beginner. Secondary: AZ-104/AZ-700 learner. Tertiary: presales dem
 Modes: **Learn** (labs) · **Build** (build + configure) · **Test** (simulate + troubleshoot).
 
 ## Feature freeze (PARK until R1 gate passes)
-Catalog expansion >93 · connected/OAuth ARM · new MCP tools · account recovery ·
+Catalog expansion >93 · connected/OAuth ARM · new MCP tools ·
 Bicep gap filling · lab 10+ · Bahasa Indonesia toggle (D4).
+Account recovery SHIPPED 28 Dec 2026 (Alex-approved phase 3): 8
+single-use recovery codes at registration, hashed at rest, reset
+revokes all sessions, logged-in regeneration with passphrase re-entry
+(covers pre-recovery accounts); no email collected.
 WON'T: WAF pillars feature, classic UI, Microsoft/Azure logo lockup.
 
 ## UX items

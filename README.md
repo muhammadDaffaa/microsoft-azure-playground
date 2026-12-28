@@ -24,7 +24,12 @@ served under `/static/icons/` for the workspace frontend.
   session cookie and projects/designs/runs are scoped to that session
   (owner stored as SHA-256 of the token). An optional handle+passphrase
   account (scrypt hash, server-side session cookie) claims that workspace
-  for cross-device access. Saved projects can be shared with revocable,
+  for cross-device access. No email is collected: registration issues 8
+  single-use recovery codes (shown once, stored only as SHA-256 hashes);
+  a code resets a forgotten passphrase and revokes all account sessions.
+  Logged-in users can replace the set (current passphrase required),
+  which is also how pre-recovery accounts get codes. Losing both the
+  passphrase and every code means the account cannot be recovered. Saved projects can be shared with revocable,
   expiring read-only links. Template: `docker-compose.public.yml`.
 - **Connected read-only snapshot import**: upload an exported Azure JSON
   snapshot (`az resource list`, Resource Graph, or ARM template shape).
