@@ -11,7 +11,9 @@ Modes: **Learn** (labs) · **Build** (build + configure) · **Test** (simulate +
 
 ## Feature freeze (PARK until R1 gate passes)
 Catalog expansion >93 · connected/OAuth ARM · new MCP tools ·
-Bicep gap filling · lab 10+ · Bahasa Indonesia toggle (D4).
+Bicep gap filling · lab 10+ · Bahasa Indonesia toggle (D4 PARKED
+28 Dec 2026 — docs/decisions/BAHASA_UI_PARKED_20261228.md; D4 decision
+still Alex's: keep parked until G2 / partial chrome-only / full i18n).
 Account recovery SHIPPED 28 Dec 2026 (Alex-approved phase 3): 8
 single-use recovery codes at registration, hashed at rest, reset
 revokes all sessions, logged-in regeneration with passphrase re-entry
