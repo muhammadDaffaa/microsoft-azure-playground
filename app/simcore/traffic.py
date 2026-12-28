@@ -31,7 +31,7 @@ from .topology import (config, gateway_transits, of_type, peering_half,
                        validate_topology, virtual_network_tag_prefixes,
                        vnet_spaces, vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.8.0"
+ENGINE_VERSION = "simcore-0.9.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout",
@@ -795,6 +795,26 @@ def _forward(run, source, destination, returning=False):
                               f"via {route['prefix']} -> {route['next_hop_type']} (modelled silent drop)")
         visited.add(hop_key)
         hop = route["next_hop_type"]
+        if hop == "VirtualNetworkServiceEndpoint":
+            # Service endpoint: direct to the Azure service over the
+            # backbone from this subnet (Learn, checked 28 Dec 2026);
+            # the service itself is outside the modelled topology.
+            if destination.get("kind") == "external" and _is_internet_ip(dst_ip):
+                run.egress_to_external = True
+                run.event("hop", "delivered",
+                          f"egress via service endpoint "
+                          f"{route.get('service')} toward {dst_ip} over "
+                          "the Azure backbone (model boundary; service "
+                          "prefixes are modelled, not Microsoft's live "
+                          "ranges)",
+                          from_id=current_subnet_id, state="delivered")
+                return None
+            return run.finish(
+                "no-route",
+                f"service endpoint route {route.get('service')} from "
+                f"{current_subnet_id} reaches Azure service public "
+                f"prefixes only; {dst_ip} is not an external service "
+                "address in this topology")
         if hop == "Internet":
             if destination.get("kind") == "external" and _is_internet_ip(dst_ip):
                 run.egress_to_external = True

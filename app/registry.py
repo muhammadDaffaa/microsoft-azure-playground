@@ -41,7 +41,7 @@ _MVP = {
                        "accepts": ["azure.networkSecurityGroup"]},
                       {"id": "associate-route-table", "kind": "association",
                        "accepts": ["azure.routeTable"]}],
-                     ["azure.networkInterface"], ["prefix", "nsg_id", "route_table_id"]),
+                     ["azure.networkInterface"], ["prefix", "nsg_id", "route_table_id", "service_endpoints"]),
     "azure.virtualMachine": ("Virtual Machine", "Compute",
                             ["VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE"],
                             [{"id": "nic", "kind": "connectivity",
@@ -357,24 +357,45 @@ _MVP_PRICING = {"status": "MISSING", "catalog_service": None,
 _SIMCORE_SCOPE = "docs/architecture/NETWORK_BEHAVIOR.md"
 
 
-# ARM type only where verified in-repo (Phase 1 remap example); rest stay
-# null/MISSING until docs-validated per type — never guessed.
-_ARM_TYPES = {"azure.networkSecurityGroup":
-              "Microsoft.Network/networkSecurityGroups",
-              # Microsoft Learn Microsoft.Compute/disks Bicep reference
-              # (checked 27 Dec 2026): sku Premium_LRS|StandardSSD_LRS|
-              # Standard_LRS, creationData.createOption Empty, diskSizeGB.
-              "azure.managedDisk": "Microsoft.Compute/disks",
-              # Microsoft Learn Bicep references (checked 27 Dec 2026):
-              # virtualNetworkGateways/localNetworkGateways/connections
-              # @2023-11-01 (sku/gatewayType Vpn/vpnType RouteBased,
-              # gatewayIpAddress + localNetworkAddressSpace,
-              # connectionType IPsec + virtualNetworkGateway1 /
-              # localNetworkGateway2 / sharedKey).
-              "azure.vpnGateway": "Microsoft.Network/virtualNetworkGateways",
-              "azure.localNetworkGateway":
-                  "Microsoft.Network/localNetworkGateways",
-              "azure.vpnConnection": "Microsoft.Network/connections"}
+# ARM type only where verified against Microsoft Learn Bicep/ARM
+# template references (checked 28 Dec 2026 for the Phase 1 set;
+# disks + VPN types checked 27 Dec 2026). Catalog types and model
+# concepts with no ARM resource (core.internet, hybrid.*,
+# azure.virtualAppliance — an NVA is a VM, not its own ARM type)
+# stay null/MISSING until docs-validated per type — never guessed.
+_ARM_TYPES = {
+    "azure.virtualNetwork": "Microsoft.Network/virtualNetworks",
+    "azure.subnet": "Microsoft.Network/virtualNetworks/subnets",
+    "azure.virtualMachine": "Microsoft.Compute/virtualMachines",
+    # Microsoft Learn Microsoft.Compute/disks Bicep reference
+    # (checked 27 Dec 2026): sku Premium_LRS|StandardSSD_LRS|
+    # Standard_LRS, creationData.createOption Empty, diskSizeGB.
+    "azure.managedDisk": "Microsoft.Compute/disks",
+    "azure.networkInterface": "Microsoft.Network/networkInterfaces",
+    "azure.publicIpAddress": "Microsoft.Network/publicIPAddresses",
+    "azure.networkSecurityGroup":
+        "Microsoft.Network/networkSecurityGroups",
+    "azure.applicationSecurityGroup":
+        "Microsoft.Network/applicationSecurityGroups",
+    "azure.routeTable": "Microsoft.Network/routeTables",
+    "azure.virtualNetworkPeering":
+        "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+    # Microsoft Learn Bicep references (checked 27 Dec 2026):
+    # virtualNetworkGateways/localNetworkGateways/connections
+    # @2023-11-01 (sku/gatewayType Vpn/vpnType RouteBased,
+    # gatewayIpAddress + localNetworkAddressSpace,
+    # connectionType IPsec + virtualNetworkGateway1 /
+    # localNetworkGateway2 / sharedKey).
+    "azure.vpnGateway": "Microsoft.Network/virtualNetworkGateways",
+    "azure.localNetworkGateway":
+        "Microsoft.Network/localNetworkGateways",
+    "azure.vpnConnection": "Microsoft.Network/connections",
+    "azure.privateDnsZone": "Microsoft.Network/privateDnsZones",
+    "azure.azureFirewall": "Microsoft.Network/azureFirewalls",
+    "azure.privateEndpoint": "Microsoft.Network/privateEndpoints",
+    "azure.applicationGateway": "Microsoft.Network/applicationGateways",
+    "azure.loadBalancer": "Microsoft.Network/loadBalancers",
+}
 _PARENT_SCOPE = {"azure.subnet": "resource", "azure.networkInterface": "resource",
                  "core.internet": "tenant", "hybrid.host": "resource",
                  "hybrid.router": "resource", "hybrid.onPremisesNetwork": "tenant"}

@@ -6,7 +6,8 @@ Topology is plain dicts (docs/architecture contracts):
 
 Resource types used by this slice: azure.virtualNetwork (config
 address_spaces[]), azure.subnet (parent=VNet, config prefix, optional
-nsg_id / route_table_id), azure.networkInterface (parent=subnet, config
+nsg_id / route_table_id / service_endpoints[] — Phase 1, see
+SERVICE_ENDPOINT_SERVICES), azure.networkInterface (parent=subnet, config
 private_ip, optional nsg_id), azure.networkSecurityGroup (config rules[]),
 azure.routeTable (config routes[], propagate_gateway_routes),
 azure.managedDisk (config disk_type, size_gb; attached via VM/NIC
@@ -74,6 +75,49 @@ VPN_GATEWAY_SKUS = ("VpnGw1AZ", "VpnGw2AZ", "VpnGw1", "VpnGw2")
 
 PEERING_FLAGS = ("allow_virtual_network_access", "allow_forwarded_traffic",
                  "allow_gateway_transit", "use_remote_gateways")
+
+
+# VNet service endpoints (Phase 1, 28 Dec 2026). Microsoft Learn
+# "Azure virtual network service endpoints" (checked 28 Dec 2026):
+# endpoints are enabled per service, per subnet, named by the
+# Microsoft.* resource below (GA list on that page). The route's
+# address prefixes are the service's Microsoft-managed public IPs,
+# so the model matches only modelled prefixes: an entry's own
+# "prefixes" or topology service_tag_prefixes under the mapped
+# service tag (None = no tag in this model's registry, entry
+# prefixes only). Unmodelled endpoints match nothing and are named
+# in route-selection explanations — never invented prefixes.
+SERVICE_ENDPOINT_SERVICES = {
+    "Microsoft.Storage": "Storage",
+    "Microsoft.Storage.Global": "Storage",
+    "Microsoft.Sql": "Sql",
+    "Microsoft.AzureCosmosDB": None,
+    "Microsoft.KeyVault": "AzureKeyVault",
+    "Microsoft.ServiceBus": None,
+    "Microsoft.EventHub": None,
+    "Microsoft.Web": None,
+    "Microsoft.CognitiveServices": None,
+    "Microsoft.ContainerRegistry": None,
+}
+
+
+def service_endpoints(subnet):
+    """Normalised [{service, prefixes}] from subnet config.
+
+    Entries are "Microsoft.Storage" strings or
+    {"service": ..., "prefixes": [...]} dicts (ARM serviceEndpoints
+    shape plus modelled prefixes). Unknown services are returned
+    as-is so validation can name them; routing skips them.
+    """
+    out = []
+    for entry in config(subnet).get("service_endpoints") or []:
+        if isinstance(entry, dict):
+            service = str(entry.get("service") or "")
+            prefixes = [str(p) for p in entry.get("prefixes") or []]
+        else:
+            service, prefixes = str(entry), []
+        out.append({"service": service, "prefixes": prefixes})
+    return out
 
 
 def route_service_tag(route):
@@ -191,6 +235,31 @@ def validate_topology(topology):
                 findings.append(finding(
                     "association-missing",
                     f"{sn['id']}: {ref_key} {ref!r} MISSING", sn["id"]))
+        seen_endpoints = set()
+        for endpoint in service_endpoints(sn):
+            service = endpoint["service"]
+            if service not in SERVICE_ENDPOINT_SERVICES:
+                findings.append(finding(
+                    "service-endpoint-unknown",
+                    f"{sn['id']}: service endpoint {service!r} is not a "
+                    "supported Microsoft.* service endpoint (Microsoft "
+                    "Learn service endpoints overview); supported: "
+                    + ", ".join(sorted(SERVICE_ENDPOINT_SERVICES)),
+                    sn["id"]))
+            if service in seen_endpoints:
+                findings.append(finding(
+                    "service-endpoint-duplicate",
+                    f"{sn['id']}: duplicate service endpoint {service} "
+                    "on one subnet", sn["id"]))
+            seen_endpoints.add(service)
+            for prefix in endpoint["prefixes"]:
+                try:
+                    parse_network(prefix)
+                except ValueError as e:
+                    findings.append(finding(
+                        "invalid-cidr",
+                        f"{sn['id']}: service endpoint {service} "
+                        f"modelled prefix: {e}", sn["id"]))
     siblings = {}
     for sn in subnets:
         if sn["id"] in subnet_nets:

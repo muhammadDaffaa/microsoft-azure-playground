@@ -98,6 +98,8 @@ export function toSimcoreTopology(resources: LabResource[]) {
         prefix: r.prefix ?? '',
         ...(r.nsgId ? { nsg_id: r.nsgId } : {}),
         ...(r.routeTableId ? { route_table_id: r.routeTableId } : {}),
+        ...(r.serviceEndpoints?.length
+          ? { service_endpoints: r.serviceEndpoints } : {}),
       };
       case 'managedDisk': return {
         ...(r.diskType ? { disk_type: r.diskType } : {}),
@@ -402,6 +404,9 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
       ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
       ...(kind === 'subnet' && typeof cfg.route_table_id === 'string'
         ? { routeTableId: cfg.route_table_id } : {}),
+      ...(kind === 'subnet' && Array.isArray(cfg.service_endpoints)
+        ? { serviceEndpoints: cfg.service_endpoints as
+            LabResource['serviceEndpoints'] } : {}),
       ...(kind === 'routeTable'
         ? { routes: (cfg.routes as RouteEntry[]) ?? [],
             ...(cfg.propagate_gateway_routes === false

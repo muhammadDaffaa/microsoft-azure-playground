@@ -198,6 +198,23 @@ parameter, gateway public IP = TODO) and the NVA NIC with
 Cost: VPN gateway prices via the catalog `vpn-gateway` baseline
 (VpnGw1AZ); LNG/connection/NVA stay unpriced, never guessed.
 
+## Phase 1 simulation accuracy (28 Dec 2026, simcore-0.9.0)
+Three Stage 11 gaps closed, semantics verified on Microsoft Learn
+28 Dec 2026 (tests/test_phase1_simulation_accuracy.py):
+**protocol Any normalisation** completed — NSG rules, Azure Firewall
+network rules (incl. ARM `protocols: ["Any"]` array), snapshot
+import and Bicep/Terraform/Markdown export all treat Any as `*`;
+**service-endpoint routes** — subnet `service_endpoints[]`
+(`Microsoft.Storage` etc., GA list per Learn) adds
+`VirtualNetworkServiceEndpoint` routes only on that subnet, preferred
+over BGP and not overridable by a UDR; service prefixes are
+Microsoft-managed, so endpoints match only modelled prefixes (entry
+`prefixes` or topology `service_tag_prefixes`), unmodelled =
+placeholder + named INDETERMINATE note, never invented ranges (no
+canvas editor yet; endpoints round-trip via topology import/export);
+**arm_type registry** — all 18 MVP Azure types now carry their
+Learn-verified ARM type, catalog/core/hybrid/NVA stay MISSING.
+
 ## Terraform export validation (M3, 27 Dec 2026)
 The Terraform (azurerm) export is `terraform fmt`-canonical and is
 validated in CI: `scripts/terraform_validate.sh` generates Terraform

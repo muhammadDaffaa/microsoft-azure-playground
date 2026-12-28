@@ -248,4 +248,17 @@ describe('simulation store', () => {
     expect(useStore.getState().resources.find((r) => r.id === 'sn-web')?.routeTableId)
       .toBeUndefined();
   });
+
+  it('preserves subnet service endpoints through simcore round-trip', () => {
+    const endpoints = [{ service: 'Microsoft.Storage',
+      prefixes: ['203.0.113.0/24'] }];
+    const resources = defaultLab.map((r) =>
+      r.id === 'sn-app' ? { ...r, serviceEndpoints: endpoints } : r);
+    const t = toSimcoreTopology(resources);
+    expect(t.resources.find((r) => r.id === 'sn-app')?.config)
+      .toMatchObject({ service_endpoints: endpoints });
+    const back = fromSimcoreTopology(t);
+    expect(back.find((r) => r.id === 'sn-app')?.serviceEndpoints)
+      .toEqual(endpoints);
+  });
 });

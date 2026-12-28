@@ -4,6 +4,7 @@
 // labelled MISSING; money is labelled ESTIMATE (never a commitment).
 import type { LabResource, ResourceKind, SimResult } from './types';
 import { peeringFlags } from './topology';
+import { normalizeNsgProtocol } from './nsgRule';
 import type { CostEstimate, ProjectMeta } from './parity';
 import type { MvpValidateResult, ScenarioRunResult } from './labs';
 
@@ -127,7 +128,7 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
       if (!rules.length) return '0 custom rule(s)';
       const listed = rules.map((rule) =>
         `${cell(rule.name)} (priority ${rule.priority}, ${rule.direction}, ` +
-        `${rule.access}, ${cell(rule.protocol)}, ${cell(rule.source)}:` +
+        `${rule.access}, ${cell(normalizeNsgProtocol(rule.protocol))}, ${cell(rule.source)}:` +
         `${cell(rule.source_port)} → ${cell(rule.destination)}:` +
         `${cell(rule.destination_port)})`).join('; ');
       return `${rules.length} custom rule(s): ${listed}`;

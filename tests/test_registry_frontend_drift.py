@@ -70,8 +70,9 @@ def test_registry_pricing_mapping_honest_status():
                            "reason": reason}
     # Everything else MISSING except the VPN gateway, which prices via
     # the catalog vpn-gateway baseline; arm_type only where verified
-    # (NSG in-repo; managedDisk + VPN/LNG/connection Bicep references
-    # checked on Microsoft Learn 27 Dec 2026).
+    # against Microsoft Learn Bicep/ARM references (managedDisk +
+    # VPN/LNG/connection 27 Dec 2026; remaining MVP Azure types
+    # 28 Dec 2026 Phase 1). Catalog + core/hybrid/NVA stay MISSING.
     for t in REGISTRY["types"]:
         if t["catalog_id"] in BASELINES or t["catalog_id"] in USAGE_ONLY:
             continue
@@ -81,8 +82,14 @@ def test_registry_pricing_mapping_honest_status():
             continue
         assert t["pricing"]["status"] == "MISSING", t["type"]
     assert sorted(t["type"] for t in REGISTRY["types"] if t["arm_type"]) == \
-        ["azure.localNetworkGateway", "azure.managedDisk",
-         "azure.networkSecurityGroup", "azure.vpnConnection",
+        ["azure.applicationGateway", "azure.applicationSecurityGroup",
+         "azure.azureFirewall", "azure.loadBalancer",
+         "azure.localNetworkGateway", "azure.managedDisk",
+         "azure.networkInterface", "azure.networkSecurityGroup",
+         "azure.privateDnsZone", "azure.privateEndpoint",
+         "azure.publicIpAddress", "azure.routeTable", "azure.subnet",
+         "azure.virtualMachine", "azure.virtualNetwork",
+         "azure.virtualNetworkPeering", "azure.vpnConnection",
          "azure.vpnGateway"]
 
 

@@ -10,7 +10,11 @@ Azure Firewall network rules, Private Endpoint + privatelink DNS depth,
 Application Gateway / Load Balancer backend health, service-tag UDRs,
 dual-stack IPv6; service tags landed as engine `simcore-0.7.0` and
 VPN/NVA canvas validation + LNG test-host hybrid endpoint as engine
-`simcore-0.8.0` 27 Dec 2026 (tests/test_vpn_nva_peering.py).
+`simcore-0.8.0` 27 Dec 2026 (tests/test_vpn_nva_peering.py); Phase 1
+simulation accuracy as engine `simcore-0.9.0` 28 Dec 2026
+(tests/test_phase1_simulation_accuracy.py): protocol Any
+normalisation completed (Azure Firewall ARM protocols array),
+service-endpoint routes, arm_type registry for MVP Azure types.
 Failure-inject UI remains PROPOSED. Behaviour basis unchanged. Each behaviour lists its Microsoft Learn basis
 (checked 23 Dec 2026) and the model's deliberate simplifications. Behaviour
 not listed here is not simulated. Citations are to official Microsoft
@@ -53,8 +57,9 @@ the checked date updated in the registry.
   (locale URL as returned by search; canonicalise at implementation).
 - Next-hop types modelled: VirtualNetwork, VirtualAppliance (IP; the
   appliance must be in the same or a peered VNet, else `no-route` — D6),
-  VirtualNetworkGateway, Internet, None. ECMP preview behaviour: out of
-  scope.
+  VirtualNetworkGateway, Internet, None,
+  VirtualNetworkServiceEndpoint (service endpoints, below). ECMP
+  preview behaviour: out of scope.
 - Service-tag UDRs (simcore-0.5.0): a route prefix (or `service_tag`) may
   name a service tag such as `AzureCloud`. Real tag prefixes are
   Microsoft-managed and change, so the model expands a tag only to
@@ -67,11 +72,40 @@ the checked date updated in the registry.
   Basis: Microsoft Learn "Azure service tags overview" + "Azure virtual
   network traffic routing" (checked 23 Dec 2026)
   https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview
+- Service-endpoint routes (simcore-0.9.0): subnet config
+  `service_endpoints[]` entries are `"Microsoft.Storage"` strings or
+  `{"service": ..., "prefixes": [...]}` dicts for the GA services on
+  Microsoft Learn "Azure virtual network service endpoints"
+  (Microsoft.Storage/.Global, Microsoft.Sql, Microsoft.AzureCosmosDB,
+  Microsoft.KeyVault, Microsoft.ServiceBus, Microsoft.EventHub,
+  Microsoft.Web, Microsoft.CognitiveServices,
+  Microsoft.ContainerRegistry; checked 28 Dec 2026
+  https://learn.microsoft.com/en-us/AZURE/virtual-network/virtual-network-service-endpoints-overview).
+  Enabling an endpoint adds `VirtualNetworkServiceEndpoint` routes
+  only on that subnet; they are preferred over more specific BGP
+  routes and cannot be overridden by a UDR/route table (Microsoft
+  Learn "Azure virtual network traffic routing", checked 28 Dec
+  2026). Service prefixes are Microsoft-managed public IPs and are
+  never invented: an endpoint expands only to modelled prefixes
+  (entry `prefixes`, or topology `service_tag_prefixes` under the
+  mapped tag Storage/Sql/AzureKeyVault); with none modelled it is a
+  placeholder that matches nothing and route selection names it
+  (INDETERMINATE). Unknown/duplicate endpoints are validation
+  findings. Traffic via a modelled endpoint egresses to the service
+  at the model boundary. Not modelled: service-side VNet rules/
+  firewall, source-IP switch, standard service endpoints/network
+  identifiers, per-region Sql restriction. No canvas editor yet —
+  endpoints round-trip through topology import/export only.
 - Effective routes are computed per NIC/subnet and explainable per destination.
 
 ## NSG policy
 - Five-tuple match (source, source port, destination, destination port,
   protocol); custom priority 100–4096, unique per direction; first match wins.
+  Protocol `Any` (any case) normalises to `*` in NSG rules, Azure
+  Firewall network rules (incl. the ARM `protocols: ["Any"]` array
+  form), snapshot import, and Bicep/Terraform/Markdown export
+  (Microsoft Learn NSG rule protocol TCP/UDP/ICMP/Any, checked
+  28 Dec 2026). ESP/AH are not modelled packet protocols.
 - Default rules always present, shown read-only: inbound AllowVnetInBound
   65000, AllowAzureLoadBalancerInBound 65001, DenyAllInBound 65500; outbound
   AllowVnetOutBound 65000, AllowInternetOutBound 65001, DenyAllOutBound 65500.

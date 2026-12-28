@@ -24,6 +24,31 @@ from .service_tags import (indeterminate_note, is_service_tag,
 PROTOCOLS = ("tcp", "udp", "icmp", "any", "*")
 
 
+def normalize_protocols(value):
+    """Rule protocols in canonical form (Phase 1, 28 Dec 2026).
+
+    Azure Firewall network rules name protocols TCP/UDP/ICMP/Any; the
+    ARM form is an array (``protocols: ["Any"]``). Accept the singular
+    ``protocol`` string, the plural ``protocols`` array, comma lists,
+    any case; "Any" and "*" both normalise to "*". Returns a list.
+    """
+    if value is None:
+        return ["*"]
+    values = value if isinstance(value, (list, tuple)) else [value]
+    out = []
+    for item in values:
+        for part in str(item).split(","):
+            proto = part.strip().lower()
+            out.append("*" if proto == "any" else proto)
+    return out or [""]
+
+
+def _rule_protocols(rule):
+    if rule.get("protocols") is not None:
+        return normalize_protocols(rule.get("protocols"))
+    return normalize_protocols(rule.get("protocol", "any"))
+
+
 def _as_list(value):
     if value is None:
         return []
@@ -63,9 +88,11 @@ def validate_firewall_rules(rules):
         if str(rule.get("action", "")).capitalize() not in ("Allow", "Deny"):
             findings.append(
                 f"firewall rule {name}: action must be Allow|Deny")
-        if str(rule.get("protocol", "any")).lower() not in PROTOCOLS:
+        if any(proto not in ("tcp", "udp", "icmp", "*")
+               for proto in _rule_protocols(rule)):
             findings.append(
-                f"firewall rule {name}: protocol must be one of {PROTOCOLS}")
+                f"firewall rule {name}: protocol must be one of "
+                "tcp, udp, icmp, Any (or an ARM protocols array)")
         for field in ("source", "destination"):
             for value in _rule_addresses(rule, field):
                 if value == "*":
@@ -165,14 +192,14 @@ def evaluate_firewall_rules(rules, packet, context=None):
     flow = (f"{packet.get('protocol')} {packet['src_ip']} -> "
             f"{packet['dst_ip']}:{packet.get('dst_port')}")
     for rule in ordered:
-        proto = str(rule.get("protocol", "any")).lower()
+        protos = _rule_protocols(rule)
         src_state, src_tags = _field_match_state(
             _rule_addresses(rule, "source"), packet["src_ip"], context)
         dst_state, dst_tags = _field_match_state(
             _rule_addresses(rule, "destination"), packet["dst_ip"], context)
         checks = {
-            "protocol": proto in ("any", "*") or
-                        proto == str(packet.get("protocol", "")).lower(),
+            "protocol": "*" in protos or
+                        str(packet.get("protocol", "")).lower() in protos,
             "source": src_state,
             "destination": dst_state,
             "destination_port": _port_matches(
