@@ -15,7 +15,8 @@
 // (sku Premium_LRS|StandardSSD_LRS|Standard_LRS, creationData
 // createOption Empty, diskSizeGB; checked 27 Dec 2026). Subnet routeTable association uses the same
 // { id } sub-resource shape as the verified networkSecurityGroup one.
-import type { DataDiskAttachment, NsgRule, PeeringFlags } from './types';
+import type { DataDiskAttachment, NsgRule, PeeringFlags, ServiceEndpointEntry } from './types';
+import { endpointService } from './serviceEndpoints';
 import { peeringFlags } from './topology';
 import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
@@ -44,6 +45,7 @@ export interface BicepResource {
   nsgId?: string;
   rules?: NsgRule[];
   routeTableId?: string;
+  serviceEndpoints?: ServiceEndpointEntry[]; // subnet
   routes?: BicepRoute[];
   remoteVnetId?: string;
   localVnetId?: string;
@@ -268,6 +270,16 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
           lines.push('          routeTable: {', `            id: ${sym(sn.routeTableId)}.id`, '          }');
         } else if (sn.routeTableId) {
           lines.push(`          // TODO: associated route table '${commentText(sn.routeTableId)}' is not in the design — association omitted`);
+        }
+        if (sn.serviceEndpoints?.length) {
+          // ARM shape verified on Microsoft Learn Bicep references
+          // (checked 28 Dec 2026): serviceEndpoints: [{service}].
+          // Modelled prefixes are simulation-only, never emitted.
+          lines.push('          serviceEndpoints: [');
+          for (const entry of sn.serviceEndpoints) {
+            lines.push(`            { service: ${bicepString(endpointService(entry))} }`);
+          }
+          lines.push('          ]');
         }
         lines.push('        }', '      }');
       }

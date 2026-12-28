@@ -5,6 +5,7 @@
 import type { LabResource, ResourceKind, SimResult } from './types';
 import { peeringFlags } from './topology';
 import { normalizeNsgProtocol } from './nsgRule';
+import { endpointPrefixes, endpointService } from './serviceEndpoints';
 import type { CostEstimate, ProjectMeta } from './parity';
 import type { MvpValidateResult, ScenarioRunResult } from './labs';
 
@@ -101,7 +102,15 @@ function configHighlights(r: LabResource, byId: Map<string, LabResource>): strin
       const rtText = r.routeTableId
         ? `route table ${cell(rt?.name ?? r.routeTableId)} (${code(r.routeTableId)})`
         : 'no route table associated';
-      return `prefix ${orMissing(r.prefix)}; ${nsgText}; ${rtText}`;
+      const endpoints = (r.serviceEndpoints ?? []).map((e) => {
+        const prefixes = endpointPrefixes(e);
+        return `${cell(endpointService(e))}` +
+          (prefixes.length
+            ? ` (modelled prefixes ${prefixes.map(cell).join(', ')})`
+            : ' (no modelled prefixes)');
+      });
+      return `prefix ${orMissing(r.prefix)}; ${nsgText}; ${rtText}; ` +
+        `service endpoints: ${endpoints.length ? endpoints.join('; ') : 'none'}`;
     }
     case 'vm': {
       const disks = (r.dataDisks ?? []).map((d) => {

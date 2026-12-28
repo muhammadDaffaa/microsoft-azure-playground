@@ -404,6 +404,26 @@ export const CONFIG_FIELDS: Record<string, RegistryConfigField[]> = {
    "type": "bool"
   }
  ],
+ "azure.subnet": [
+  {
+   "default": "",
+   "key": "service_endpoints",
+   "label": "Service endpoints",
+   "options": [
+    "Microsoft.Storage",
+    "Microsoft.Storage.Global",
+    "Microsoft.Sql",
+    "Microsoft.AzureCosmosDB",
+    "Microsoft.KeyVault",
+    "Microsoft.ServiceBus",
+    "Microsoft.EventHub",
+    "Microsoft.Web",
+    "Microsoft.CognitiveServices",
+    "Microsoft.ContainerRegistry"
+   ],
+   "type": "multiselect"
+  }
+ ],
  "azure.virtualAppliance": [
   {
    "default": true,

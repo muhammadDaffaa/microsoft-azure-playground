@@ -1,5 +1,6 @@
 import type { DataDiskAttachment, LabResource, NsgRule, PeeringFlags, ResourceKind, RouteEntry } from './types';
 import { defaultMeta, metaFromDocument, type ProjectMeta } from './parity';
+import { cleanServiceEndpoints } from './serviceEndpoints';
 
 // Default lab: Basic VNet connectivity. One VNet, two subnets, one VM (NIC)
 // each, one NSG (no custom rules yet) associated to subnet B (sn-app) —
@@ -310,6 +311,10 @@ function cleanResource(raw: unknown): LabResource | null {
     ...(typeof r.nsgId === 'string' ? { nsgId: r.nsgId } : {}),
     ...(Array.isArray(r.rules) ? { rules: r.rules as NsgRule[] } : {}),
     ...(typeof r.routeTableId === 'string' ? { routeTableId: r.routeTableId } : {}),
+    ...(() => {
+      const endpoints = cleanServiceEndpoints(r.serviceEndpoints);
+      return endpoints ? { serviceEndpoints: endpoints } : {};
+    })(),
     ...(Array.isArray(r.routes) ? { routes: r.routes as RouteEntry[] } : {}),
     ...(typeof r.propagateGatewayRoutes === 'boolean'
       ? { propagateGatewayRoutes: r.propagateGatewayRoutes } : {}),
@@ -404,9 +409,11 @@ export function fromSimcoreTopology(topology: unknown): LabResource[] {
       ...(kind === 'nsg' ? { rules: (cfg.rules as NsgRule[]) ?? [] } : {}),
       ...(kind === 'subnet' && typeof cfg.route_table_id === 'string'
         ? { routeTableId: cfg.route_table_id } : {}),
-      ...(kind === 'subnet' && Array.isArray(cfg.service_endpoints)
-        ? { serviceEndpoints: cfg.service_endpoints as
-            LabResource['serviceEndpoints'] } : {}),
+      ...(() => {
+        if (kind !== 'subnet') return {};
+        const endpoints = cleanServiceEndpoints(cfg.service_endpoints);
+        return endpoints ? { serviceEndpoints: endpoints } : {};
+      })(),
       ...(kind === 'routeTable'
         ? { routes: (cfg.routes as RouteEntry[]) ?? [],
             ...(cfg.propagate_gateway_routes === false

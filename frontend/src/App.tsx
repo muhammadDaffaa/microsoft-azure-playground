@@ -36,6 +36,10 @@ import {
 import {
   activeHopIds, directHopIds, hierarchySegments, hopLabel,
 } from './playhead';
+import {
+  endpointPrefixes, endpointService, setEndpointPrefixes,
+  toggleServiceEndpoint,
+} from './serviceEndpoints';
 
 // Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
 // labs + run history) and the setup/regions/cost panel load as separate
@@ -159,8 +163,9 @@ function buildFlowNodes(
                       ? `tunnel ${r.tunnelState ?? 'connected'}${r.bgp ? ' · BGP' : ''}`
                       : r.kind === 'nva'
                         ? `${r.privateIp ?? ''} · forwarding ${r.forwardingEnabled === false ? 'OFF' : 'on'}`
-                : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
-                  ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
+                : r.kind === 'subnet' && (r.nsgId || r.routeTableId
+                    || r.serviceEndpoints?.length)
+                  ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}${r.serviceEndpoints?.length ? ` · ⚡ ${r.serviceEndpoints.map(endpointService).join(', ')}` : ''}`
                   : r.kind === 'vm'
                     ? `${r.privateIp ?? ''}${r.dataDisks?.length ? ` · ${r.dataDisks.length} data disk(s)` : ''}`
                     : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
@@ -1492,6 +1497,24 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
   return <p className={bad ? 'err' : 'muted'} role={bad ? 'alert' : undefined}>{msg}</p>;
 }
 
+function EndpointPrefixesInput({ service, prefixes, onChange }: {
+  service: string; prefixes: string[];
+  onChange: (prefixes: string[]) => void;
+}) {
+  const [text, setText] = useState(prefixes.join(', '));
+  return (
+    <label>Modelled prefixes for {service} (comma-separated CIDRs)
+      <input aria-label={`Modelled prefixes for ${service}`}
+        placeholder="e.g. 203.0.113.0/24 — simulation only"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(e.target.value.split(','));
+        }} />
+    </label>
+  );
+}
+
 function Inspector({ resource: r }: { resource: LabResource }) {
   const s = useStore();
   // Inspector options/defaults/labels: generated from the backend
@@ -1511,6 +1534,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
     vms.find((x) => x.dataDisks?.some((d) => d.diskId === diskId));
   const unattachedDisks = managedDisks.filter((d) => !diskOwner(d.id));
   const propagateField = configField('azure.routeTable', 'propagate_gateway_routes');
+  const endpointsField = configField('azure.subnet', 'service_endpoints');
   const peeringFields = {
     access: configField('azure.virtualNetworkPeering', 'allow_virtual_network_access'),
     forwarded: configField('azure.virtualNetworkPeering', 'allow_forwarded_traffic'),
@@ -1586,6 +1610,66 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               <option value="">(none — Azure system routes only)</option>
               {routeTables.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
+          <div className="rules">
+            <h4>{endpointsField.label}</h4>
+            <p className="muted">Enabled per service, per subnet. Azure
+              adds a route for the service with next hop
+              VirtualNetworkServiceEndpoint on this subnet only; it is
+              preferred over BGP and cannot be overridden by a route
+              table (UDR). Service prefixes are Microsoft-managed, so
+              the simulator matches only modelled prefixes you enter
+              below — with none, the endpoint route matches nothing
+              and results stay INDETERMINATE instead of guessing.
+              The endpoint alone does not lock the service down: the
+              service firewall still needs a virtual-network rule for
+              this subnet. Microsoft recommends Private Link /
+              private endpoints for private access. {' '}
+              <a href="https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+                target="_blank" rel="noreferrer">Microsoft Learn:
+                service endpoints</a></p>
+            {(endpointsField.options ?? []).map((service) => {
+              const entry = (r.serviceEndpoints ?? []).find(
+                (e) => endpointService(e) === service);
+              return (
+                <div key={service}>
+                  <label>
+                    <input type="checkbox" checked={Boolean(entry)}
+                      aria-label={`Service endpoint ${service}`}
+                      onChange={(e) => s.update(r.id, {
+                        serviceEndpoints: toggleServiceEndpoint(
+                          r.serviceEndpoints, service, e.target.checked),
+                      })} /> {service}
+                  </label>
+                  {entry && (
+                    <EndpointPrefixesInput key={`${r.id}:${service}`}
+                      service={service}
+                      prefixes={endpointPrefixes(entry)}
+                      onChange={(prefixes) => s.update(r.id, {
+                        serviceEndpoints: setEndpointPrefixes(
+                          r.serviceEndpoints, service, prefixes),
+                      })} />
+                  )}
+                </div>
+              );
+            })}
+            {(r.serviceEndpoints ?? [])
+              .filter((e) => !(endpointsField.options ?? [])
+                .includes(endpointService(e)))
+              .map((e) => (
+                <p key={endpointService(e)} className="err" role="alert">
+                  {endpointService(e)} is not a supported service
+                  endpoint; uncheck to remove it.{' '}
+                  <label>
+                    <input type="checkbox" checked
+                      aria-label={`Service endpoint ${endpointService(e)}`}
+                      onChange={() => s.update(r.id, {
+                        serviceEndpoints: toggleServiceEndpoint(
+                          r.serviceEndpoints, endpointService(e), false),
+                      })} /> {endpointService(e)}
+                  </label>
+                </p>
+              ))}
+          </div>
         </>
       )}
       {r.kind === 'vm' && (

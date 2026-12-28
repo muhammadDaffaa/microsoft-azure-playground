@@ -22,6 +22,7 @@ without regenerating. Fields with no verified source stay None/MISSING
 from __future__ import annotations
 
 from app.pricing import BASELINES as _PRICING_BASELINES
+from app.simcore.topology import SERVICE_ENDPOINT_SERVICES
 from app.pricing import USAGE_ONLY as _PRICING_USAGE_ONLY
 
 CAPABILITIES = ("VISUAL", "CONFIGURABLE", "CONNECTABLE", "SIMULATABLE", "DEPLOYABLE")
@@ -225,6 +226,16 @@ _PALETTE_LABELS = {"azure.virtualMachine": "Virtual Machine (NIC)"}
 # MVP config keys not listed here stay {"key": ...} only — no invented
 # label/type/default.
 _MVP_CONFIG_FIELDS = {
+    # Service endpoints (Phase 1): options are the simcore GA list
+    # (Microsoft Learn service endpoints overview, checked 28 Dec
+    # 2026), imported so editor and routing can never drift.
+    "azure.subnet": {
+        "service_endpoints": {
+            "key": "service_endpoints", "label": "Service endpoints",
+            "type": "multiselect",
+            "options": list(SERVICE_ENDPOINT_SERVICES),
+            "default": ""},
+    },
     "azure.virtualMachine": {
         "os": {"key": "os", "label": "Operating system", "type": "select",
                "options": ["Linux", "Windows"], "default": "Linux"},

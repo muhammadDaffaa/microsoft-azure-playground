@@ -44,6 +44,13 @@ export interface DataDiskAttachment {
   hostCaching: string; // None | ReadOnly | ReadWrite
 }
 
+/** One subnet VNet service endpoint: "Microsoft.Storage" string form,
+ *  or {service, prefixes} where prefixes are MODELLED service prefixes
+ *  only (real prefixes are Microsoft-managed, never invented; an
+ *  endpoint without modelled prefixes matches nothing in simcore). */
+export type ServiceEndpointEntry =
+  string | { service: string; prefixes?: string[] };
+
 export interface LabResource {
   id: string;
   kind: ResourceKind;
@@ -68,11 +75,10 @@ export interface LabResource {
   rules?: NsgRule[]; // nsg custom rules
   // Phase 6 advanced networking.
   routeTableId?: string; // subnet -> associated route table resource id
-  // subnet: VNet service endpoints (Phase 1). Entries are
-  // "Microsoft.Storage" or {service, prefixes} with modelled
-  // prefixes; preserved through import/export, simulated by simcore
-  // (routes cannot be overridden by a UDR). No canvas editor yet.
-  serviceEndpoints?: (string | { service: string; prefixes?: string[] })[];
+  // subnet: VNet service endpoints (Phase 1; canvas editor in the
+  // subnet inspector). Simulated by simcore: route only on this
+  // subnet, preferred over BGP, cannot be overridden by a UDR.
+  serviceEndpoints?: ServiceEndpointEntry[];
   routes?: RouteEntry[]; // routeTable user-defined routes
   propagateGatewayRoutes?: boolean; // routeTable (default true)
   localVnetId?: string; // peering: local (from) VNet id

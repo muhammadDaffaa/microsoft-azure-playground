@@ -260,5 +260,10 @@ describe('simulation store', () => {
     const back = fromSimcoreTopology(t);
     expect(back.find((r) => r.id === 'sn-app')?.serviceEndpoints)
       .toEqual(endpoints);
+    // Project document (save/draft) round-trip keeps them too.
+    const doc = toProjectDocument('lab', resources);
+    const restored = parseProjectDocument(JSON.stringify(doc)).resources;
+    expect(restored.find((r) => r.id === 'sn-app')?.serviceEndpoints)
+      .toEqual(endpoints);
   });
 });

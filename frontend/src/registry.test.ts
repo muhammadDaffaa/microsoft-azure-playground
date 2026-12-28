@@ -76,7 +76,7 @@ describe('generated registry module', () => {
       .toBe(true);
     expect(Object.keys(CONFIG_FIELDS).sort()).toEqual([
       'azure.localNetworkGateway', 'azure.managedDisk',
-      'azure.networkInterface', 'azure.routeTable',
+      'azure.networkInterface', 'azure.routeTable', 'azure.subnet',
       'azure.virtualAppliance', 'azure.virtualMachine',
       'azure.virtualNetworkPeering', 'azure.vpnConnection',
       'azure.vpnGateway',

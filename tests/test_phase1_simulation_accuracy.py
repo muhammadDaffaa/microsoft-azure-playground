@@ -211,3 +211,16 @@ def test_arm_type_filled_for_mvp_azure_types_only():
         assert by_type[type_id]["deployment"]["bicep_type"] == arm
     for type_id in NO_ARM:
         assert by_type[type_id]["arm_type"] is None, type_id
+
+
+def test_subnet_service_endpoint_editor_options_match_simcore():
+    # Canvas editor options are single-sourced from simcore so the UI
+    # can never offer a service routing/validation would reject.
+    from app.simcore.topology import SERVICE_ENDPOINT_SERVICES
+    registry = build_registry([], {})
+    subnet = next(t for t in registry["types"]
+                  if t["type"] == "azure.subnet")
+    field = next(f for f in subnet["config_schema"]
+                 if f["key"] == "service_endpoints")
+    assert field["type"] == "multiselect"
+    assert field["options"] == list(SERVICE_ENDPOINT_SERVICES)

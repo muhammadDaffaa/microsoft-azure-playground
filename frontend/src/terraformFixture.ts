@@ -18,6 +18,7 @@ export const TERRAFORM_FIXTURE: BicepResource[] = [
   {
     id: 'sn-web', kind: 'subnet', name: 'sn-web', parentId: 'vnet-spoke',
     prefix: '10.1.1.0/24', nsgId: 'nsg-web', routeTableId: 'rt-spoke',
+    serviceEndpoints: ['Microsoft.Storage', 'Microsoft.Sql'],
   },
   {
     id: 'nsg-web', kind: 'nsg', name: 'nsg-web',

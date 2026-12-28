@@ -35,6 +35,9 @@ function cloneResources(rs: LabResource[]): LabResource[] {
     routes: r.routes?.map((x) => ({ ...x })),
     dataDisks: r.dataDisks?.map((x) => ({ ...x })),
     addressPrefixes: r.addressPrefixes ? [...r.addressPrefixes] : undefined,
+    serviceEndpoints: r.serviceEndpoints?.map((e) =>
+      typeof e === 'string' ? e
+        : { ...e, prefixes: e.prefixes ? [...e.prefixes] : undefined }),
     peeringLocal: r.peeringLocal ? { ...r.peeringLocal } : undefined,
     peeringRemote: r.peeringRemote ? { ...r.peeringRemote } : undefined,
   }));

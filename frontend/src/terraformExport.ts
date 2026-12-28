@@ -15,6 +15,7 @@
 import { DISK_SKU, type BicepResource } from './bicepExport';
 import { peeringFlags } from './topology';
 import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
+import { endpointService } from './serviceEndpoints';
 
 export function terraformFilename(name: string): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'azure-playground';
@@ -125,6 +126,12 @@ export function designToTerraform(name: string, resources: BicepResource[]): str
           ...(r.prefix
             ? [['address_prefixes', `[${q(r.prefix)}]`] as Attr]
             : ['  # TODO: address_prefixes not specified in the design']),
+          // azurerm_subnet service_endpoints: Microsoft.* names only;
+          // modelled prefixes are simulation-only, never emitted.
+          ...(r.serviceEndpoints?.length
+            ? [['service_endpoints',
+                `[${r.serviceEndpoints.map((e) => q(endpointService(e))).join(', ')}]`] as Attr]
+            : []),
         ]),
         '}', '');
       const nsg = refLabel('azurerm_network_security_group', r.nsgId);
