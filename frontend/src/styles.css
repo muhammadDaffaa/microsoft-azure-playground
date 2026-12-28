@@ -211,3 +211,47 @@ main { background: var(--canvas); }
 .sev { flex: none; font-weight: 700; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; text-transform: uppercase; }
 .sev-error { background: #f9dedc; color: #7a1a14; }
 .sev-warning { background: #fdeecd; color: #6b4e00; }
+
+/* Phase 3 (28 Dec 2026): playhead/node sync + hierarchy breadcrumb.
+   Additions only; existing components keep their look. */
+main { display: flex; flex-direction: column; }
+.canvas-wrap { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.hierarchy-breadcrumb { border-bottom: 1px solid var(--line); background: var(--panel); padding: 6px 10px; }
+.hierarchy-breadcrumb ol, .setup-crumb ol {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+}
+.hierarchy-breadcrumb li, .setup-crumb li {
+  display: inline-flex; align-items: baseline; gap: 5px; min-width: 0;
+  font-size: 12.5px; overflow-wrap: anywhere;
+}
+.crumb-kind { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.crumb-label { font-weight: 600; }
+.hierarchy-breadcrumb li.current .crumb-label, .setup-crumb li.current .crumb-label {
+  background: #e3f0fb; border-radius: 4px; padding: 1px 6px;
+}
+.crumb-sep { color: var(--muted); font-weight: 700; }
+.setup-crumb { margin: 0 0 8px; }
+.hier-nested li.hier-selected > .hier-kind { color: var(--accent); font-weight: 700; }
+.hier-nested li.hier-selected > input { border-color: var(--accent); background: #f4f9fe; font-weight: 600; }
+/* Hop highlight: direct node strong orange, containment/association
+   context softer; group container borders follow via wrapper class. */
+.rf-node.hop-context { border-color: #e8710a; box-shadow: 0 0 0 2px #fde3c8; }
+.group-label.hop-context { color: #b85c00; }
+.react-flow__node.hop-active { outline: 3px solid #e8710a; outline-offset: 1px; border-radius: 10px; }
+.react-flow__node.hop-context { outline: 2px dashed #e8710a; outline-offset: 1px; border-radius: 10px; }
+/* Selection stays distinct from the hop highlight (blue, not orange). */
+.react-flow__node.selected .rf-node { box-shadow: 0 0 0 3px #0b5cad; }
+.react-flow__node.selected.hop-active .rf-node { box-shadow: 0 0 0 3px #0b5cad, 0 0 0 6px #fde3c8; }
+.hop-status { margin: 6px 0 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.timeline li { padding: 0; }
+.timeline-hop {
+  width: 100%; text-align: left; border: 0; background: transparent;
+  padding: 4px 6px; min-height: 32px; overflow-wrap: anywhere;
+}
+.timeline li.on .timeline-hop { font-weight: 700; }
+@media (max-width: 760px) {
+  .hierarchy-breadcrumb { padding: 6px 8px; }
+  .hierarchy-breadcrumb li { font-size: 12px; }
+  .timeline-hop { min-height: 44px; }
+}

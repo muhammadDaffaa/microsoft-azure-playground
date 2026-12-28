@@ -6,6 +6,7 @@ import {
 import type {
   AwafMode, Region, RegionAvailability, RegionCommunication,
 } from './parity';
+import { hierarchySegments } from './playhead';
 
 // M2.6 parity panel: ① hierarchy setup (MG -> Subscription -> RG + AWAF),
 // world regions (A/B, availability model, communication paths) and the
@@ -55,12 +56,23 @@ export function ParityPanel() {
   return (
     <section className="parity" aria-label="Setup, regions and cost">
       <h3>① Setup — Landing Zone</h3>
-      <p className="setup-crumb">
-        {hierarchy.management_groups.find((m) => m.id === setup.management_group_id)?.name}
-        {' → '}{hierarchy.subscriptions.find((x) => x.id === setup.subscription_id)?.name}
-        {' → '}{hierarchy.resource_groups.find((x) => x.id === setup.resource_group_id)?.name}
-        {' · '}{regionName(regionA)}
-      </p>
+      <nav className="setup-crumb" aria-label="Selected hierarchy">
+        <ol>
+          {hierarchySegments(s.meta, s.resources, null,
+            regionName(hierarchy.resource_groups
+              .find((x) => x.id === setup.resource_group_id)?.region_id ?? regionA),
+            false)
+            .map((seg, i, all) => (
+              <li key={`${seg.kind}-${seg.label}`}
+                className={seg.current ? 'current' : ''}
+                aria-current={seg.current ? 'true' : undefined}>
+                <span className="crumb-kind">{seg.kind}</span>
+                <span className="crumb-label">{seg.label}</span>
+                {i < all.length - 1 && <span className="crumb-sep" aria-hidden="true">›</span>}
+              </li>
+            ))}
+        </ol>
+      </nav>
       <label>Management group
         <select aria-label="Setup management group" value={setup.management_group_id}
           onChange={(e) => {
@@ -99,25 +111,29 @@ export function ParityPanel() {
           This is governance grouping, not a network cable.</p>
         <ul className="hier-nested" aria-label="Hierarchy explorer">
           {hierarchy.management_groups.filter((m) => !m.parent_id || m.id === 'mg-root').map((mg) => (
-            <li key={mg.id}>
+            <li key={mg.id} className={mg.id === setup.management_group_id ? 'hier-selected' : ''}
+              aria-current={mg.id === setup.management_group_id ? 'true' : undefined}>
               <span className="hier-kind">Management group</span>
               <input aria-label={`Rename management group ${mg.id}`} value={mg.name}
                 onChange={(e) => s.renameHierarchy('management_groups', mg.id, e.target.value)} />
               <ul>
                 {hierarchy.management_groups.filter((m) => m.parent_id === mg.id).map((child) => (
-                  <li key={child.id}>
+                  <li key={child.id} className={child.id === setup.management_group_id ? 'hier-selected' : ''}
+                    aria-current={child.id === setup.management_group_id ? 'true' : undefined}>
                     <span className="hier-kind">Management group</span>
                     <input aria-label={`Rename management group ${child.id}`} value={child.name}
                       onChange={(e) => s.renameHierarchy('management_groups', child.id, e.target.value)} />
                     <ul>
                       {hierarchy.subscriptions.filter((x) => x.management_group_id === child.id).map((sub) => (
-                        <li key={sub.id}>
+                        <li key={sub.id} className={sub.id === setup.subscription_id ? 'hier-selected' : ''}
+                          aria-current={sub.id === setup.subscription_id ? 'true' : undefined}>
                           <span className="hier-kind">Subscription</span>
                           <input aria-label={`Rename subscription ${sub.id}`} value={sub.name}
                             onChange={(e) => s.renameHierarchy('subscriptions', sub.id, e.target.value)} />
                           <ul>
                             {hierarchy.resource_groups.filter((x) => x.subscription_id === sub.id).map((rg) => (
-                              <li key={rg.id}>
+                              <li key={rg.id} className={rg.id === setup.resource_group_id ? 'hier-selected' : ''}
+                                aria-current={rg.id === setup.resource_group_id ? 'true' : undefined}>
                                 <span className="hier-kind">Resource group</span>
                                 <input aria-label={`Rename resource group ${rg.id}`} value={rg.name}
                                   onChange={(e) => s.renameHierarchy('resource_groups', rg.id, e.target.value)} />
@@ -134,7 +150,8 @@ export function ParityPanel() {
                   </li>
                 ))}
                 {hierarchy.subscriptions.filter((x) => x.management_group_id === mg.id).map((sub) => (
-                  <li key={sub.id}>
+                  <li key={sub.id} className={sub.id === setup.subscription_id ? 'hier-selected' : ''}
+                    aria-current={sub.id === setup.subscription_id ? 'true' : undefined}>
                     <span className="hier-kind">Subscription</span>
                     <input aria-label={`Rename subscription ${sub.id}`} value={sub.name}
                       onChange={(e) => s.renameHierarchy('subscriptions', sub.id, e.target.value)} />

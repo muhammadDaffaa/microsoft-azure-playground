@@ -215,6 +215,19 @@ canvas editor yet; endpoints round-trip via topology import/export);
 **arm_type registry** — all 18 MVP Azure types now carry their
 Learn-verified ARM type, catalog/core/hybrid/NVA stay MISSING.
 
+## Phase 3 playhead/hierarchy UX (28 Dec 2026)
+Simulation playback now syncs one playhead across canvas, timeline and
+live hop status: direct hop nodes highlight strong, containment
+ancestors (subnet/VNet boxes) and the NSG/route table a hop evaluated
+highlight soft, timeline hops are keyboard-operable buttons with
+`aria-current="step"` (Arrow/Home/End move the playhead), Step
+disables at the last hop and playback offers Replay. A labelled
+hierarchy breadcrumb above the canvas (management group ->
+subscription -> resource group -> region -> selected resource's
+containment) follows selection and wraps on phone; the setup panel
+crumb and hierarchy explorer highlight the selected chain the same
+way. Detail: `docs/architecture/PHASE3_PLAYHEAD_HIERARCHY_20261228.md`.
+
 ## Terraform export validation (M3, 27 Dec 2026)
 The Terraform (azurerm) export is `terraform fmt`-canonical and is
 validated in CI: `scripts/terraform_validate.sh` generates Terraform

@@ -33,6 +33,9 @@ import { restoreConfirmText, revisionSummary } from './revisions';
 import {
   NSG_AUGMENTED_HINT, NSG_SERVICE_TAG_SUGGESTIONS, nsgRuleErrors,
 } from './nsgRule';
+import {
+  activeHopIds, directHopIds, hierarchySegments, hopLabel,
+} from './playhead';
 
 // Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
 // labs + run history) and the setup/regions/cost panel load as separate
@@ -53,7 +56,11 @@ const RANK: Record<ResourceKind, number> = {
 };
 
 interface NodeData extends Record<string, unknown> {
-  label: string; sub: string; kind: ResourceKind; active: boolean;
+  label: string; sub: string; kind: ResourceKind;
+  /** Directly touched by the current hop (strong highlight). */
+  active: boolean;
+  /** Containment ancestor / evaluated association of the hop (soft). */
+  hopContext: boolean;
   productName: string; iconUrl: string | null;
 }
 
@@ -72,7 +79,7 @@ function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
 
 function ResourceNode({ data }: { data: NodeData }) {
   return (
-    <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
+    <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : data.hopContext ? 'hop-context' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       {data.kind === 'managedDisk' && <Handle type="target" id="data-disk-in" position={Position.Left} />}
       {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
@@ -95,7 +102,7 @@ function ResourceNode({ data }: { data: NodeData }) {
 }
 function GroupNode({ data }: { data: NodeData }) {
   return (
-    <div className={`group-label ${data.active ? 'active' : ''}`}>
+    <div className={`group-label ${data.active ? 'active' : data.hopContext ? 'hop-context' : ''}`}>
       <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
       {data.kind === 'subnet' && (
@@ -119,7 +126,8 @@ const nodeTypes = { resource: ResourceNode, group: GroupNode };
  *  selection mirrored from the store). Used for the initial nodes too,
  *  so React Flow's first selection report already matches the store. */
 function buildFlowNodes(
-  resources: LabResource[], selectedIds: string[], activeIds: Set<unknown>,
+  resources: LabResource[], selectedIds: string[],
+  activeIds: Set<string>, directIds: Set<string> = new Set(),
 ): Node<NodeData>[] {
   return [...resources]
     .sort((a, b) => RANK[a.kind] - RANK[b.kind])
@@ -159,8 +167,13 @@ function buildFlowNodes(
         kind: r.kind,
         productName: kindIcon(r.kind).productName,
         iconUrl: kindIcon(r.kind).url,
-        active: activeIds.has(r.id),
+        active: directIds.has(r.id),
+        hopContext: activeIds.has(r.id) && !directIds.has(r.id),
       },
+      // Wrapper class so group (VNet/subnet) container borders light
+      // up too, not just their label text.
+      className: directIds.has(r.id) ? 'hop-active'
+        : activeIds.has(r.id) ? 'hop-context' : undefined,
       selected: selectedIds.includes(r.id),
     }));
 }
@@ -423,7 +436,12 @@ function Workspace() {
   }, [s.resources, src, dst]);
 
   const current = s.result && s.playhead >= 0 ? s.result.events[s.playhead] : null;
-  const activeIds = new Set([current?.from_resource, current?.to_resource].filter(Boolean));
+  // Playhead sync: direct hop nodes + containment ancestors (+ the
+  // NSG/route table a hop evaluated) highlight together on canvas.
+  const directIds = directHopIds(s.resources, current);
+  const activeIds = activeHopIds(s.resources, current);
+  const breadcrumb = hierarchySegments(s.meta, s.resources, s.selectedId);
+  const atLastHop = !!s.result && s.playhead >= s.result.events.length - 1;
 
   const [initialNodes] = useState(() =>
     buildFlowNodes(s.resources, s.selectedIds, new Set()));
@@ -442,10 +460,17 @@ function Workspace() {
     [],
   );
   useEffect(() => {
-    setNodes(buildFlowNodes(s.resources, s.selectedIds, activeIds));
+    setNodes(buildFlowNodes(s.resources, s.selectedIds, activeIds, directIds));
     // activeIds derives from playhead/result; listed explicitly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.resources, s.selectedIds, s.playhead, s.result]);
+
+  // Keep the current timeline hop visible while playing/stepping.
+  useEffect(() => {
+    if (s.mode !== 'Test' || !s.result || s.playhead < 0) return;
+    document.querySelector('.timeline [aria-current="step"]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [s.mode, s.result, s.playhead]);
 
   const edges: Edge[] = useMemo(
     () => buildEdges(s.resources,
@@ -1188,6 +1213,20 @@ function Workspace() {
           if (MVP.some((m) => m.kind === kind)) s.add(kind);
         }}
       >
+        <nav className="hierarchy-breadcrumb" aria-label="Hierarchy breadcrumb">
+          <ol>
+            {breadcrumb.map((seg, i) => (
+              <li key={`${seg.kind}-${seg.label}-${i}`}
+                className={seg.current ? 'current' : ''}
+                aria-current={seg.current ? 'true' : undefined}>
+                <span className="crumb-kind">{seg.kind}</span>
+                <span className="crumb-label">{seg.label}</span>
+                {i < breadcrumb.length - 1 && <span className="crumb-sep" aria-hidden="true">›</span>}
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <div className="canvas-wrap">
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.2}
           onInit={(inst) => { flowRef.current = inst; }}
@@ -1223,6 +1262,7 @@ function Workspace() {
           <Background />
           <Controls />
         </ReactFlow>
+        </div>
       </main>
 
       <aside className={`right ${rightOpen ? 'open' : ''}`} aria-label="Inspector">
@@ -1304,10 +1344,17 @@ function Workspace() {
             {endpoints.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
           <button onClick={run} disabled={running || endpoints.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
-          <button onClick={() => s.setPlaying(!s.playing)} disabled={!s.result}>
-            {s.playing ? 'Pause' : 'Resume'}
+          <button disabled={!s.result}
+            onClick={() => {
+              if (!s.playing && atLastHop) { s.setPlayhead(0); s.setPlaying(true); }
+              else s.setPlaying(!s.playing);
+            }}>
+            {s.playing ? 'Pause' : atLastHop ? 'Replay' : 'Resume'}
           </button>
-          <button onClick={s.step} disabled={!s.result}>Step</button>
+          <button onClick={s.step} disabled={!s.result || atLastHop}
+            title={atLastHop ? 'Last hop reached — Replay restarts playback' : 'Advance one hop'}>
+            Step
+          </button>
           <button onClick={s.resetSim} disabled={!s.result}>Reset</button>
           <label className="inline">Speed
             <select value={s.speed} onChange={(e) => s.setSpeed(Number(e.target.value))} aria-label="Speed">
@@ -1349,14 +1396,37 @@ function Workspace() {
             already reach each other; an NSG rule is what usually blocks them.
           </p>
         )}
+        <p className="hop-status" role="status" aria-live="polite">
+          {s.result
+            ? hopLabel(s.resources, current, s.playhead, s.result.events.length)
+            : 'No hop selected'}
+        </p>
         <details className="hop-details" open={!!s.result}>
           <summary>Show hop-by-hop details</summary>
         <div className="console">
-          <ol className="timeline" aria-label="Event timeline">
+          <ol className="timeline" aria-label="Event timeline"
+            onKeyDown={(e) => {
+              // Arrow/Home/End move the playhead from the focused hop;
+              // canvas highlight + hop status follow the same state.
+              if (!s.result) return;
+              const last = s.result.events.length - 1;
+              const next = e.key === 'ArrowDown' || e.key === 'ArrowRight'
+                ? Math.min(s.playhead + 1, last)
+                : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+                  ? Math.max(s.playhead - 1, 0)
+                  : e.key === 'Home' ? 0
+                  : e.key === 'End' ? last : null;
+              if (next == null) return;
+              e.preventDefault();
+              s.setPlayhead(next); s.setPlaying(false);
+            }}>
             {(s.result?.events ?? []).map((e, i) => (
-              <li key={i} className={i === s.playhead ? 'on' : ''}
-                onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
-                {i + 1}. {e.kind} — {e.decision ?? ''} {s.resources.find((r) => r.id === e.from_resource)?.name ?? e.from_resource ?? ''}→{s.resources.find((r) => r.id === e.to_resource)?.name ?? e.to_resource ?? ''}
+              <li key={i} className={i === s.playhead ? 'on' : ''}>
+                <button type="button" className="timeline-hop"
+                  aria-current={i === s.playhead ? 'step' : undefined}
+                  onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
+                  {i + 1}. {e.kind} — {e.decision ?? ''} {s.resources.find((r) => r.id === e.from_resource)?.name ?? e.from_resource ?? ''}→{s.resources.find((r) => r.id === e.to_resource)?.name ?? e.to_resource ?? ''}
+                </button>
               </li>
             ))}
             {!s.result && <li className="muted">No run yet — press ▶ Run.</li>}
