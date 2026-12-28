@@ -9,7 +9,7 @@
 // (no frontend consumer yet; absent values stay null/MISSING).
 
 export const REGISTRY_VERSION = 2;
-export const REGISTRY_CHECKED_AT = "2026-12-27";
+export const REGISTRY_CHECKED_AT = "2026-12-28";
 
 export interface RegistryCopy {
   purpose: string | null;

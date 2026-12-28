@@ -77,7 +77,7 @@ served under `/static/icons/` for the workspace frontend.
 Browser (React workspace bundle, frontend/)
    |  same-origin /api/* only
 FastAPI backend (Docker) ---- SQLite (projects, designs, runs, price cache)
-   |-- catalog.json      93 services, 47 playable (networking scope first)
+   |-- catalog.json      125 services, 47 playable (networking scope first)
    |-- engine.py         pure deterministic simulation: state -> event log
    |-- scenarios/*.json  what-if labs as data (predict -> reveal -> debrief)
    |-- regions.py        60-region snapshot + availability model
@@ -292,16 +292,18 @@ Deterministic fetch+math: runtime stays 0-token, no LLM.
 ## Icons (22 Dec 2026)
 Official Microsoft Azure architecture icons V25, unmodified, product name beside icon
 (draw.io style) in canvas/palette/inspector: `app/static/icons/` + `NOTICE.txt` +
-`manifest.json`, regenerate via `scripts/fetch_icons.py`. 91/93 catalog services;
-Microsoft Entra ID + Microsoft Fabric are in separate Microsoft packs -> generic
-glyph fallback. Terms: diagrams/training/documentation only (Learn icons page).
+`manifest.json`, regenerate via `scripts/fetch_icons.py`. 117/125 catalog services;
+8 have no exact-service icon in the pack (Microsoft Entra ID, Microsoft Fabric,
+Azure Data Lake Storage, Microsoft Purview, Azure Health Data Services, Azure
+Cloud HSM, Azure Managed Lustre, Azure Fluid Relay) -> generic glyph fallback,
+never a sibling/legacy service's icon. Terms: diagrams/training/documentation only (Learn icons page).
 
 ## Hover scope cards (22 Dec 2026)
 Hover/focus any icon (canvas or palette) -> quick card: one-line purpose +
 🌐 Global / 📍 Regional pill + AZ model. Scope derives from validated az_model
 only (nonregional -> global; playable else regional; catalog-only -> MISSING,
 never guessed). Palette badge G/R/? for scanning; inspector shows scope tag.
-Counts: 5 global, 42 regional, 46 scope-MISSING.
+Counts: 5 global, 42 regional, 78 scope-MISSING.
 
 ## UI v3 polish (22 Dec 2026)
 Gradient header, tinted AZ columns (blue/violet/teal, hatched red when down),
@@ -313,6 +315,7 @@ Packet Tracer style canvas (drag devices from bottom palette, link tool, packet 
 
 ## Prototype components (dynamic-v1, 22 Dec 2026)
 1. **Docs-validated catalog** (`app/catalog.json`) — role + AZ model + source + checked date per service.
+   Phase 2 expansion 28 Dec 2026: +32 catalog-only services (125 total, 47 playable) diffed against the official Azure product directory, each with verified category + Microsoft Learn docs link; AZ model/simulation MISSING. Diff + remaining gap: `docs/architecture/CATALOG_EXPANSION_20261228.md`.
 2. **Scenario-as-data** (`app/scenarios/*.json`) — what-if question, initial state, injects, predict A/B/C, facts+provenance, debrief. New scenario = new JSON, no engine change. Validate with expert-dynamic-web-programming `scenario_check.py`.
 3. **Pure simulation engine** (`app/engine.py`) — deterministic state → flow/attack/failure event log; control toggles flip outcomes.
 4. **Region/AZ canvas** (workspace frontend, `frontend/`) — AZ 1–3 + global lane, tap-to-move, animation is a view over the log, step scrubber, reduced-motion respected. (Originally the classic `app/static/index.html`; removed 23 Dec 2026, see UI cutover above.)

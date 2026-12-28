@@ -131,4 +131,5 @@ export interface CatalogService {
   category: string;
   depth: string;
   purpose?: string;
+  docs_url?: string;
 }

@@ -1153,7 +1153,7 @@ function Workspace() {
                 </label>
                 <p className="muted">{visibleCatalog.length} service(s) shown. Diagram-only services can be drawn for reference; they do not run in the test yet.</p>
                 <ul className="catalog">
-                  {visibleCatalog.slice(0, 80).map((c) => (
+                  {visibleCatalog.map((c) => (
                     <li key={c.id}>
                       <ServiceIcon url={catalogIconUrl(c.id)} />
                       <span>
@@ -1162,6 +1162,9 @@ function Workspace() {
                         <small className="muted">
                           {catalogCopy(c.id)?.purpose ?? c.purpose ?? c.category}
                           {catalogCopy(c.id)?.analogy ? ` — ${catalogCopy(c.id)?.analogy}.` : ''}
+                          {c.depth !== 'playable' && c.docs_url && (
+                            <> <a href={c.docs_url} target="_blank" rel="noreferrer">Docs</a></>
+                          )}
                         </small>
                       </span>
                     </li>

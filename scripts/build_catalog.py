@@ -4,6 +4,16 @@
 - https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services
 Purpose lines are original one-liners. Per-service docs_url intentionally points to the
 verified source page (no invented deep links); claim_status PASS = AZ model verified there.
+
+Phase 2 catalog expansion (28 Dec 2026): CATALOG_ONLY_DOCS rows were diffed
+against the official Azure product directory
+(https://azure.microsoft.com/en-in/products, checked 28 Dec 2026; 203 unique
+product headings) and each docs_url was verified live on Microsoft Learn
+(HTTP 200 + matching page title) the same day. Name/category/docs are
+verified; AZ model and simulation behaviour stay MISSING (az_model
+see-source, scope missing, claim_status UNVERIFIED, depth catalog-only).
+See docs/architecture/CATALOG_EXPANSION_20261228.md for the diff + remaining
+gap count. Never promote a row to playable without tested simcore behaviour.
 """
 import json, pathlib
 AZ = "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support"
@@ -71,6 +81,43 @@ CATALOG_ONLY = [
  "Azure Advisor","Azure Cloud Shell","Azure Content Delivery Network","Azure DevOps","Azure Lighthouse",
  "Azure Migrate","Azure Resource Graph","Azure Static Web Apps","Azure Virtual Desktop","Microsoft Sentinel",
 ]
+# Phase 2 batch (28 Dec 2026): name, official directory category, purpose,
+# verified Microsoft Learn docs landing page.
+CATALOG_ONLY_DOCS = [
+ ("Azure Machine Learning","AI + machine learning","Build, train and deploy machine-learning models.","https://learn.microsoft.com/en-us/azure/machine-learning/"),
+ ("Azure Data Lake Storage","Analytics","Scalable data lake storage for analytics workloads.","https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction"),
+ ("Azure Synapse Analytics","Analytics","Analytics workspace combining SQL, Spark and pipelines.","https://learn.microsoft.com/en-us/azure/synapse-analytics/"),
+ ("Microsoft Purview","Analytics","Data governance, cataloguing and compliance across the data estate.","https://learn.microsoft.com/en-us/purview/"),
+ ("Azure Arc","Hybrid + multicloud","Manage servers, Kubernetes and data services outside Azure from Azure.","https://learn.microsoft.com/en-us/azure/azure-arc/"),
+ ("Azure Local","Hybrid + multicloud","Run Azure-consistent infrastructure on your own hardware.","https://learn.microsoft.com/en-us/azure/azure-local/"),
+ ("Azure IoT Edge","Internet of Things","Run cloud workloads on edge devices close to the data.","https://learn.microsoft.com/en-us/azure/iot-edge/"),
+ ("Azure Kubernetes Fleet Manager","Containers","Manage many Kubernetes clusters as one fleet.","https://learn.microsoft.com/en-us/azure/kubernetes-fleet/"),
+ ("Azure Container Storage","Containers","Managed persistent volumes for stateful container apps.","https://learn.microsoft.com/en-us/azure/storage/container-storage/"),
+ ("Azure Database Migration Service","Databases","Migrate databases to Azure with minimal downtime.","https://learn.microsoft.com/en-us/azure/dms/"),
+ ("Azure Managed Instance for Apache Cassandra","Databases","Managed Apache Cassandra clusters in Azure.","https://learn.microsoft.com/en-us/azure/managed-instance-apache-cassandra/"),
+ ("Azure DevTest Labs","Developer tools","Self-service dev/test environments with reusable templates.","https://learn.microsoft.com/en-us/azure/devtest-labs/"),
+ ("Microsoft Dev Box","Developer tools","Ready-to-code cloud workstations for developers.","https://learn.microsoft.com/en-us/azure/dev-box/"),
+ ("Azure Deployment Environments","Developer tools","Project-based, template-driven app infrastructure environments.","https://learn.microsoft.com/en-us/azure/deployment-environments/"),
+ ("Microsoft Entra Verified ID","Identity","Decentralised, user-owned verifiable credentials.","https://learn.microsoft.com/en-us/entra/verified-id/"),
+ ("Microsoft Entra External ID","Identity","Customer and partner identity for external-facing apps.","https://learn.microsoft.com/en-us/entra/external-id/"),
+ ("Azure Health Data Services","Integration","Managed FHIR/DICOM health-data APIs.","https://learn.microsoft.com/en-us/azure/healthcare-apis/"),
+ ("Azure Communication Services","Web","Voice, video, chat and SMS APIs for apps.","https://learn.microsoft.com/en-us/azure/communication-services/"),
+ ("Azure Digital Twins","Internet of Things","Model physical environments as live digital graphs.","https://learn.microsoft.com/en-us/azure/digital-twins/"),
+ ("Azure IoT Central","Internet of Things","Managed IoT application platform, device to dashboard.","https://learn.microsoft.com/en-us/azure/iot-central/"),
+ ("Azure Maps","Internet of Things","Location, mapping and geospatial APIs.","https://learn.microsoft.com/en-us/azure/azure-maps/"),
+ ("Azure Monitor","Management and Governance","Metrics, logs and alerts across Azure resources.","https://learn.microsoft.com/en-us/azure/azure-monitor/"),
+ ("Microsoft Cost Management","Management and Governance","Track, allocate and optimise cloud spend.","https://learn.microsoft.com/en-us/azure/cost-management-billing/"),
+ ("Azure Managed Applications","Management and Governance","Package and offer managed app solutions to customers.","https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/"),
+ ("Azure Data Box","Migration","Offline appliance-based data transfer to Azure.","https://learn.microsoft.com/en-us/azure/databox/"),
+ ("Azure Storage Mover","Migration","Migrate file data to Azure Storage at scale.","https://learn.microsoft.com/en-us/azure/storage-mover/"),
+ ("Azure Web Application Firewall","Networking","Managed WAF rules protecting web apps from common attacks.","https://learn.microsoft.com/en-us/azure/web-application-firewall/"),
+ ("Azure Cloud HSM","Security","Single-tenant managed hardware security module in your VNet.","https://learn.microsoft.com/en-us/azure/cloud-hsm/"),
+ ("Microsoft Azure Attestation","Security","Verify trustworthiness of platforms and binaries remotely.","https://learn.microsoft.com/en-us/azure/attestation/"),
+ ("Azure Managed Lustre","Storage","Managed parallel file system for HPC workloads.","https://learn.microsoft.com/en-us/azure/azure-managed-lustre/"),
+ ("Azure Lab Services","Virtual desktop infrastructure","Set up virtual labs for classes and training.","https://learn.microsoft.com/en-us/azure/lab-services/"),
+ ("Azure Fluid Relay","Web","Real-time collaborative app experiences via Fluid Framework.","https://learn.microsoft.com/en-us/azure/azure-fluid-relay/"),
+]
+
 def slug(n): return n.lower().replace("microsoft ","ms-").replace("azure ","").replace("(","").replace(")","").replace(":","").replace(" ","-")
 rows=[]
 for name,cat,role,az,domain,purpose in PLAYABLE:
@@ -83,6 +130,10 @@ for name in CATALOG_ONLY:
     rows.append(dict(id=slug(name),name=name,category="Catalog",role="catalog",depth="catalog-only",
         az_model="see-source",scope="missing",az700_domain="",purpose="Catalog row only — simulation behaviour not validated yet (MISSING).",
         docs_url=AZ,source_url=AZ,checked_at=CHECKED,claim_status="UNVERIFIED"))
+for name,cat,purpose,docs in CATALOG_ONLY_DOCS:
+    rows.append(dict(id=slug(name),name=name,category=cat,role="catalog",depth="catalog-only",
+        az_model="see-source",scope="missing",az700_domain="",purpose=purpose,
+        docs_url=docs,source_url=docs,checked_at="2026-12-28",claim_status="UNVERIFIED"))
 out=pathlib.Path(__file__).resolve().parent.parent/"app"/"catalog.json"
 out.write_text(json.dumps(rows,indent=1))
-print(f"playable={len(PLAYABLE)} catalog-only={len(CATALOG_ONLY)} total={len(rows)} -> {out}")
+print(f"playable={len(PLAYABLE)} catalog-only={len(CATALOG_ONLY)+len(CATALOG_ONLY_DOCS)} total={len(rows)} -> {out}")

@@ -28,7 +28,7 @@ V3 = {"name": "v4 candidate", "schema_version": 3,
 
 def test_registry_v2_single_source_fields():
     reg = build_registry(CATALOG, CONFIG_SCHEMAS)
-    assert reg["registry_version"] == 2 and reg["count"] == 116  # 93 catalog + 23 MVP types (incl. managedDisk)
+    assert reg["registry_version"] == 2 and reg["count"] == 148  # 125 catalog + 23 MVP types (incl. managedDisk)
     for t in reg["types"]:
         for key in ("arm_type", "parent_scope", "relationships",
                     "validation_rules", "simulation", "pricing",

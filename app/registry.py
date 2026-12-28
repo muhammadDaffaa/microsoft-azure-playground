@@ -478,6 +478,6 @@ def build_registry(catalog, config_schemas):
             "docs": [{"url": None, "checked_at": "2026-12-23",
                       "scope": _SIMCORE_SCOPE}],
         })
-    return {"registry_version": 2, "checked_at": "2026-12-27",
+    return {"registry_version": 2, "checked_at": "2026-12-28",
             "capability_vocabulary": list(CAPABILITIES),
             "count": len(types), "types": types}

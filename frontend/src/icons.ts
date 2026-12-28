@@ -9,32 +9,41 @@
 
 /** Slugs present in app/static/icons/manifest.json (kept in sync by
  *  icons.test.ts, which reads the manifest as source of truth). Catalog
- *  service ids are these slugs, except ms-entra-id / ms-fabric, which
- *  have no icon in the Azure pack and fall back to the generic glyph. */
+ *  service ids are these slugs, except the manifest's
+ *  missing_fallback_generic ids (e.g. ms-entra-id, ms-purview), which
+ *  have no exact-service icon in the Azure pack and fall back to the
+ *  generic glyph — never a sibling/legacy service's icon. */
 export const ICON_SLUGS: ReadonlySet<string> = new Set([
   'advisor', 'ai-bot-service', 'api-center', 'api-management',
-  'app-configuration', 'app-service', 'application-gateway-v2', 'automation',
-  'backup', 'bastion', 'batch', 'blob-storage',
-  'chaos-studio', 'cloud-shell', 'compute-gallery', 'container-apps',
-  'container-instances', 'container-registry', 'content-delivery-network', 'cosmos-db',
+  'app-configuration', 'app-service', 'application-gateway-v2', 'arc',
+  'automation', 'backup', 'bastion', 'batch',
+  'blob-storage', 'chaos-studio', 'cloud-shell', 'communication-services',
+  'compute-gallery', 'container-apps', 'container-instances', 'container-registry',
+  'container-storage', 'content-delivery-network', 'cosmos-db', 'data-box',
   'data-explorer', 'data-factory', 'database-for-mysql', 'database-for-postgresql',
-  'databricks', 'ddos-protection', 'dedicated-host', 'devops',
+  'database-migration-service', 'databricks', 'ddos-protection', 'dedicated-host',
+  'deployment-environments', 'devops', 'devtest-labs', 'digital-twins',
   'disk-storage', 'dns-private-resolver', 'dns-private-zones', 'dns-public-zones',
   'documentdb', 'elastic-san', 'event-grid', 'event-hubs',
   'expressroute-gateway', 'files', 'firewall', 'firewall-manager',
-  'front-door', 'functions', 'hdinsight', 'iot-hub',
-  'key-vault', 'kubernetes-service-aks', 'lighthouse', 'load-balancer',
-  'logic-apps', 'managed-grafana', 'managed-redis', 'migrate',
-  'monitor-application-insights', 'monitor-logs', 'ms-defender-for-cloud', 'ms-entra-domain-services',
-  'ms-sentinel', 'nat-gateway', 'netapp-files', 'network-watcher',
-  'notification-hubs', 'policy', 'power-bi-embedded', 'private-link-service',
-  'public-ip-address', 'queue-storage', 'red-hat-openshift', 'resource-graph',
-  'resource-manager', 'route-server', 'service-bus', 'service-fabric',
-  'signalr-service', 'site-recovery', 'sql-database', 'sql-managed-instance',
-  'sql-server-on-virtual-machines', 'static-web-apps', 'stream-analytics', 'table-storage',
-  'traffic-manager', 'ultra-disk-storage', 'virtual-desktop', 'virtual-machine-scale-sets',
-  'virtual-machines', 'virtual-network', 'virtual-network-manager', 'virtual-wan',
-  'vmware-solution', 'vpn-gateway', 'web-pubsub',
+  'front-door', 'functions', 'hdinsight', 'iot-central',
+  'iot-edge', 'iot-hub', 'key-vault', 'kubernetes-fleet-manager',
+  'kubernetes-service-aks', 'lab-services', 'lighthouse', 'load-balancer',
+  'local', 'logic-apps', 'machine-learning', 'managed-applications',
+  'managed-grafana', 'managed-instance-for-apache-cassandra', 'managed-redis', 'maps',
+  'migrate', 'monitor', 'monitor-application-insights', 'monitor-logs',
+  'ms-attestation', 'ms-cost-management', 'ms-defender-for-cloud', 'ms-dev-box',
+  'ms-entra-domain-services', 'ms-entra-external-id', 'ms-entra-verified-id', 'ms-sentinel',
+  'nat-gateway', 'netapp-files', 'network-watcher', 'notification-hubs',
+  'policy', 'power-bi-embedded', 'private-link-service', 'public-ip-address',
+  'queue-storage', 'red-hat-openshift', 'resource-graph', 'resource-manager',
+  'route-server', 'service-bus', 'service-fabric', 'signalr-service',
+  'site-recovery', 'sql-database', 'sql-managed-instance', 'sql-server-on-virtual-machines',
+  'static-web-apps', 'storage-mover', 'stream-analytics', 'synapse-analytics',
+  'table-storage', 'traffic-manager', 'ultra-disk-storage', 'virtual-desktop',
+  'virtual-machine-scale-sets', 'virtual-machines', 'virtual-network', 'virtual-network-manager',
+  'virtual-wan', 'vmware-solution', 'vpn-gateway', 'web-application-firewall',
+  'web-pubsub',
 ]);
 
 /** Icon URL for a catalog service slug, or null => generic glyph. */

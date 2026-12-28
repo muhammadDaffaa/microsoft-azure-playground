@@ -56,6 +56,33 @@ ALIAS = {
  "database-for-postgresql": "Azure-Database-PostgreSQL-Server",
  "database-for-mysql": "Azure-Database-MySQL-Server",
  "ms-entra-id": None, "ms-fabric": None,
+ # Phase 2 batch (28 Dec 2026): only exact-service icons from the pack.
+ "machine-learning": "Azure-Machine-Learning",
+ "synapse-analytics": "Azure-Synapse-Analytics",
+ "arc": "Azure-Arc", "local": "Azure-Local", "iot-edge": "IoT-Edge",
+ "kubernetes-fleet-manager": "Kubernetes-Fleet-Manager",
+ "container-storage": "Azure-Container-Storage",
+ "database-migration-service": "Azure-Database-Migration-Services",
+ "managed-instance-for-apache-cassandra": "Managed-Instance-Apache-Cassandra",
+ "devtest-labs": "DevTest-Labs", "ms-dev-box": "Microsoft-Dev-Box",
+ "deployment-environments": "Azure-Deployment-Environments",
+ "ms-entra-verified-id": "Entra-Verified-ID",
+ "ms-entra-external-id": "external-id",
+ "communication-services": "Azure-Communication-Services",
+ "digital-twins": "Digital-Twins", "iot-central": "IoT-Central-Applications",
+ "maps": "Azure-Maps-Accounts", "monitor": "Monitor",
+ "ms-cost-management": "Cost-Management",
+ "managed-applications": "Managed-Applications-Center",
+ "data-box": "Data-Box", "storage-mover": "Azure-Storage-Mover",
+ "web-application-firewall": "Web-Application-Firewall-Policies(WAF)",
+ "ms-attestation": "AzureAttestation", "lab-services": "Lab-Services",
+ # No exact-service icon in the V25 pack -> generic glyph (never borrow a
+ # sibling/legacy icon: Data Lake Storage Gen1, Dedicated HSM, FHIR are
+ # different services from Data Lake Storage, Cloud HSM, Health Data
+ # Services; Purview/Managed Lustre/Fluid Relay have no pack icon).
+ "data-lake-storage": None, "ms-purview": None,
+ "health-data-services": None, "cloud-hsm": None,
+ "managed-lustre": None, "fluid-relay": None,
 }
 
 def norm(s): return re.sub(r"[^a-z0-9]", "", s.lower())

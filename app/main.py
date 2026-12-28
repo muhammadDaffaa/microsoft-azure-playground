@@ -327,7 +327,7 @@ def health():
             "config_schemas":len(CONFIG_SCHEMAS),
             "mcp":{"endpoint":"/mcp","transport":"streamable-http",
                    "tools":14,"mode":"read-simulate-only"},
-            "checked_at":"2026-12-27"}
+            "checked_at":"2026-12-28"}
 
 @app.get("/api/catalog")
 def catalog(q: str = "", depth: str = "", category: str = ""):
@@ -1149,7 +1149,7 @@ def validate(g: Graph):
 def components():
     """Prototype component map — what each dynamic piece does."""
     return {"components":[
-        {"id":"catalog","name":"Docs-validated catalog","role":"93 services, 47 playable; catalog-only behaviour MISSING"},
+        {"id":"catalog","name":"Docs-validated catalog","role":"125 services, 47 playable; catalog-only behaviour MISSING"},
         {"id":"scenario-data","name":"Scenario-as-data (JSON)","role":"What-if question, initial state, injects, predict A/B/C, facts+provenance, debrief"},
         {"id":"engine","name":"Pure simulation engine","role":"Deterministic state -> flow/attack/failure event log; same inputs = same result"},
         {"id":"canvas","name":"Region/AZ canvas","role":"Packet-Tracer style: drag devices, link tool, packet animation over the event log"},
