@@ -48,7 +48,7 @@ describe('bicep export', () => {
     expect(bicep).not.toMatch(/Standard_[A-Z]/);
   });
 
-  it('route tables and peerings where present; flags only when set', () => {
+  it('route tables + peering both directions with directional flags', () => {
     const bicep = designToBicep('Hub spoke', [
       { id: 'vnet-hub', kind: 'vnet', name: 'vnet-hub', addressSpace: '10.1.0.0/16' },
       { id: 'vnet-spoke', kind: 'vnet', name: 'vnet-spoke', addressSpace: '10.2.0.0/16' },
@@ -78,7 +78,13 @@ describe('bicep export', () => {
     expect(bicep).toContain('parent: vnetSpoke');
     expect(bicep).toContain('id: vnetHub.id');
     expect(bicep).toContain('allowVirtualNetworkAccess: true');
-    expect(bicep).not.toContain('allowGatewayTransit'); // not set => not invented
+    // Both directions emitted, each with its own directional flags
+    // (legacy flat access migrates to both halves; the rest default).
+    expect(bicep).toContain("resource peer1Reverse 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2024-05-01'");
+    expect(bicep).toContain('parent: vnetHub');
+    expect(bicep).toContain("name: 'spoke-to-hub-reverse'");
+    expect(bicep).toContain('allowGatewayTransit: false');
+    expect(bicep).toContain('useRemoteGateways: false');
     expect(bicep).not.toContain('disableBgpRoutePropagation');
   });
 
@@ -88,7 +94,12 @@ describe('bicep export', () => {
       { id: 'sn-x', kind: 'subnet', name: 'sn-x', prefix: '10.9.0.0/24' },
       { id: 'vm-x', kind: 'vm', name: 'vm-x' },
     ]);
-    expect(bicep).toContain("vpnGateway 'vpngw' (gw-1): not mapped to Bicep");
+    // VPN gateway is mapped now; missing SKU/GatewaySubnet/public IP
+    // are honest TODOs, never invented values.
+    expect(bicep).toContain("resource gw1 'Microsoft.Network/virtualNetworkGateways@2023-11-01'");
+    expect(bicep).toContain('TODO: sku MISSING');
+    expect(bicep).toContain('no subnet named GatewaySubnet');
+    expect(bicep).toContain('TODO: publicIPAddress MISSING');
     expect(bicep).toContain("subnet 'sn-x' (sn-x): parent VNet MISSING");
     expect(bicep).toContain("privateIPAllocationMethod: 'Dynamic'");
     expect(bicep).toContain('subnet reference omitted');
@@ -99,4 +110,50 @@ describe('bicep export', () => {
     expect(bicepFilename('Basic VNet lab')).toBe('basic-vnet-lab.bicep');
     expect(bicepFilename('  ')).toBe('azure-playground-design.bicep');
   });
+  it('augmented rule lists use plural ARM arrays; Any and * collapse', () => {
+    const bicep = designToBicep('Aug', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowWeb', priority: 200, direction: 'inbound' as const,
+        access: 'Allow' as const, protocol: 'Any',
+        source: '10.0.1.0/24,10.0.3.0/24', destination: 'VirtualNetwork',
+        source_port: '*', destination_port: '80,443,8080-8090',
+      }, {
+        name: 'StarWins', priority: 210, direction: 'inbound' as const,
+        access: 'Deny' as const, protocol: 'tcp',
+        source: '10.0.1.0/24,*', destination: '*',
+        source_port: '*', destination_port: '443,*',
+      }],
+    }]);
+    expect(bicep).toContain("protocol: '*'");
+    expect(bicep).toContain(
+      "sourceAddressPrefixes: ['10.0.1.0/24', '10.0.3.0/24']");
+    expect(bicep).toContain("destinationAddressPrefix: 'VirtualNetwork'");
+    expect(bicep).toContain(
+      "destinationPortRanges: ['80', '443', '8080-8090']");
+    expect(bicep).toContain("sourceAddressPrefix: '*'");
+    expect(bicep).toContain("destinationPortRange: '*'");
+    expect(bicep).not.toContain('sourceAddressPrefixes: [\'10.0.1.0/24\', \'*\']');
+  });
+  it('service tag names are preserved verbatim (incl. regional)', () => {
+    const bicep = designToBicep('Tags', [{
+      id: 'nsg-a', kind: 'nsg', name: 'nsg-a',
+      rules: [{
+        name: 'AllowStorage', priority: 200, direction: 'outbound' as const,
+        access: 'Allow' as const, protocol: 'tcp',
+        source: 'VirtualNetwork', destination: 'Storage.WestUS',
+        source_port: '*', destination_port: '443',
+      }, {
+        name: 'AllowEntra', priority: 210, direction: 'outbound' as const,
+        access: 'Allow' as const, protocol: 'tcp',
+        source: 'VirtualNetwork', destination: 'AzureActiveDirectory',
+        source_port: '*', destination_port: '443',
+      }],
+    }]);
+    expect(bicep).toContain("destinationAddressPrefix: 'Storage.WestUS'");
+    expect(bicep).toContain(
+      "destinationAddressPrefix: 'AzureActiveDirectory'");
+    expect(bicep).not.toContain('destinationAddressPrefixes');
+  });
+
 });

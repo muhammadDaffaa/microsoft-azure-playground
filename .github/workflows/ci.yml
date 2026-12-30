@@ -1,0 +1,42 @@
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Frontend tests + build (dist required by backend root test)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python deps
+        run: pip install -r requirements-dev.txt
+      - name: Backend tests (pytest)
+        run: |
+          set +e
+          python -m pytest tests/ -q --tb=short > pytest.log 2>&1
+          rc=$?
+          tail -40 pytest.log
+          if [ $rc -ne 0 ]; then tail -20 pytest.log | while IFS= read -r line; do echo "::error::$line"; done; fi
+          exit $rc
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Terraform export validate (fmt + init -backend=false + validate, no plan/apply)
+        run: TF_REQUIRED=1 bash scripts/terraform_validate.sh
+      - name: JSON validation
+        run: python -c "import glob,json; [json.load(open(p)) for p in glob.glob('app/scenarios/*.json')]; json.load(open('app/catalog.json')); print('JSON OK')"
+      - name: Docker build
+        run: docker build -t azure-playground:ci .

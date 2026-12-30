@@ -95,22 +95,14 @@ export function LabsPanel() {
       <RunHistoryPanel refreshKey={runsRefresh} />
 
       <div className="lab-card">
-        <strong>Lab: Basic VNet connectivity</strong>
-        <p className="muted">
-          1 VNet (10.0.0.0/16), 2 subnets, 2 VMs, 1 NSG on sn-app.
-          Run ping, then add an inbound deny rule to the NSG and re-run.
-        </p>
+        <strong title="1 VNet, 2 subnets, 2 VMs, 1 NSG. Ping, add a deny rule, re-run.">Basic VNet lab</strong>
         <button onClick={() => {
           s.replaceAll(defaultLab.map((r) => ({ ...r, rules: r.rules?.map((x) => ({ ...x })) })), 'Basic VNet lab');
           s.setNotice('Basic VNet lab loaded (unsaved)');
         }}>Reset lab</button>
       </div>
 
-      <h4>Architecture labs ({list?.length ?? '…'} scenarios)</h4>
-      <p className="muted">
-        Predict first, then reveal — same scenario engine as the classic UI.
-        Completed {completed.length}/{list?.length ?? '…'}.
-      </p>
+      <h4 title="Predict first, then reveal.">Labs · {completed.length}/{list?.length ?? '…'}</h4>
       {error && <p className="err" role="alert">{error}</p>}
       {list === null && !error && <p className="muted">Loading labs…</p>}
       <ul className="lab-list">

@@ -115,12 +115,9 @@ export function MvpLabsPanel({ onValidated }: { onValidated?: () => void }) {
 
   return (
     <div className="mvp-labs">
-      <h4>Guided labs ({list?.length ?? 7})</h4>
-      <p className="muted">
-        Follow the steps, fix the network, then check your work. Completed {completed.length}/{list?.length ?? '…'}.
-      </p>
+      <h4 title="Follow the steps, fix the network, then check.">Guided labs · {completed.length}/{list?.length ?? '…'}</h4>
       {error && <p className="err" role="alert">{error}</p>}
-      {list === null && !error && <p className="muted">Loading MVP labs…</p>}
+      {list === null && !error && <p className="muted">Loading…</p>}
       <ul className="lab-list">
         {(list ?? []).map((lab) => (
           <li key={lab.id}>
@@ -490,11 +487,10 @@ export function RunHistoryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
 
   return (
     <div className="run-history">
-      <h4>Simulation run history</h4>
-      <p className="muted">Recent diagnostics and lab validations in this session.</p>
+      <h4>Run history</h4>
       {error && <p className="err" role="alert">{error}</p>}
       {runs === null && !error && <p className="muted">Loading runs…</p>}
-      {runs !== null && runs.length === 0 && <p className="muted">No runs recorded yet.</p>}
+      {runs !== null && runs.length === 0 && <p className="muted">No runs yet.</p>}
       <ul className="lab-list">
         {(runs ?? []).map((run) => (
           <li key={run.id} className="run-row">

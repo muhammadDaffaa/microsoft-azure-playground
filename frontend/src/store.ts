@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
+import type { DataDiskAttachment, LabResource, NsgRule, ResourceKind, RouteEntry, SimResult } from './types';
 import {
   defaultDenyRule, defaultLab, isResultStale, nextId, topologyFingerprint,
 } from './topology';
@@ -8,6 +8,7 @@ import {
   type CostEstimate, type Hierarchy, type ProjectMeta, type Setup,
 } from './parity';
 import type { LatestLabResult } from './markdownExport';
+import type { AssignmentKind } from './governance';
 import { planGroupMove, sameSelection, type NodeMove } from './groupMove';
 
 /** Cost estimate held for display + Markdown export. `fingerprint` is the
@@ -33,6 +34,10 @@ function cloneResources(rs: LabResource[]): LabResource[] {
   return rs.map((r) => ({
     ...r, rules: r.rules?.map((x) => ({ ...x })),
     routes: r.routes?.map((x) => ({ ...x })),
+    dataDisks: r.dataDisks?.map((x) => ({ ...x })),
+    addressPrefixes: r.addressPrefixes ? [...r.addressPrefixes] : undefined,
+    peeringLocal: r.peeringLocal ? { ...r.peeringLocal } : undefined,
+    peeringRemote: r.peeringRemote ? { ...r.peeringRemote } : undefined,
   }));
 }
 
@@ -85,10 +90,19 @@ interface State {
   addHierarchy: (list: keyof Hierarchy, name: string) => void;
   setRgRegion: (rgId: string, regionId: string) => void;
   applyAlzTemplate: () => void;
+  addAssignment: (kind: AssignmentKind, scopeId: string,
+    label: string, principal?: string) => void;
+  removeAssignment: (kind: AssignmentKind, id: string) => void;
   addRule: (nsgId: string) => void;
   updateRule: (nsgId: string, index: number, patch: Partial<NsgRule>) => void;
   removeRule: (nsgId: string, index: number) => void;
   addRoute: (routeTableId: string) => void;
+  /** Attach a managed disk to a VM (detaches it from any other VM first;
+   *  LUN = lowest free on that VM, host caching None). One undo step. */
+  attachDataDisk: (vmId: string, diskId: string) => void;
+  detachDataDisk: (vmId: string, diskId: string) => void;
+  updateDataDisk: (vmId: string, diskId: string,
+    patch: Partial<DataDiskAttachment>) => void;
   updateRoute: (routeTableId: string, index: number, patch: Partial<RouteEntry>) => void;
   removeRoute: (routeTableId: string, index: number) => void;
   setResult: (r: SimResult | null, fingerprint?: string | null) => void;
@@ -219,6 +233,11 @@ export const useStore = create<State>((set, get) => {
     } else if (kind === 'vm') {
       parent = resources.find((r) => r.kind === 'subnet')?.id;
       extra = { privateIp: `10.0.1.${count + 4}`, x: 40, y: 60 + (count % 3) * 60 };
+    } else if (kind === 'managedDisk') {
+      // Top-level resource (no containment); attach from its inspector
+      // or the VM inspector. Defaults match the registry fields.
+      extra = { diskType: 'Premium SSD', sizeGb: 128,
+                x: 720, y: 60 + (count % 4) * 110 };
     } else if (kind === 'routeTable') {
       // Route table: nest in, and associate to, first subnet without one.
       const subnet =
@@ -234,6 +253,34 @@ export const useStore = create<State>((set, get) => {
         localVnetId: vnets[0]?.id, remoteVnetId: vnets[1]?.id ?? vnets[0]?.id,
         x: 700, y: 40 + count * 120,
       };
+    } else if (kind === 'vpnGateway') {
+      // Lives in a VNet (its GatewaySubnet); validation warns plainly
+      // until a subnet named exactly GatewaySubnet exists there.
+      parent = resources.find((r) => r.kind === 'vnet')?.id;
+      extra = { sku: 'VpnGw1AZ', x: 40, y: 250 };
+    } else if (kind === 'localNetworkGateway') {
+      // On-premises side: example documentation-range device IP +
+      // private prefix + modelled test host, all editable.
+      extra = {
+        gatewayIp: '203.0.113.1',
+        addressPrefixes: ['192.168.10.0/24'],
+        testHostIp: '192.168.10.5',
+        x: 720, y: 200 + count * 120,
+      };
+    } else if (kind === 'vpnConnection') {
+      extra = {
+        vpnGatewayId: resources.find((r) => r.kind === 'vpnGateway')?.id,
+        localNetworkGatewayId:
+          resources.find((r) => r.kind === 'localNetworkGateway')?.id,
+        tunnelState: 'connected',
+        x: 720, y: 340 + count * 120,
+      };
+    } else if (kind === 'nva') {
+      parent = resources.find((r) => r.kind === 'subnet')?.id;
+      extra = {
+        privateIp: `10.0.1.${count + 10}`, forwardingEnabled: true,
+        x: 150, y: 60 + (count % 3) * 60,
+      };
     } else {
       // NSG: nest in, and associate to, the first subnet without one.
       const subnet =
@@ -243,7 +290,8 @@ export const useStore = create<State>((set, get) => {
       extra = { rules: [], x: 150, y: 140 };
       if (subnet && !subnet.nsgId) set({ resources: get().resources.map((r) => r.id === subnet.id ? { ...r, nsgId: id } : r) });
     }
-    const base: LabResource = { id, kind, name: id, parentId: parent, x: 60, y: 60, ...extra };
+    const base: LabResource = { id, kind, name: id, parentId: parent, x: 60, y: 60,
+      resourceGroupId: get().meta.setup.resource_group_id, ...extra };
     set({ resources: [...get().resources, base], selectedId: id, selectedIds: [id] });
   },
   remove: (id) => get().removeMany([id]),
@@ -264,15 +312,24 @@ export const useStore = create<State>((set, get) => {
     set({
       resources: get().resources
         .filter((r) => !doomed.has(r.id))
-        // A peering whose VNet is gone is dangling; remove it too.
+        // A peering/VPN connection whose endpoint is gone is dangling.
         .filter((r) => !(r.kind === 'peering'
           && ((r.localVnetId && doomed.has(r.localVnetId))
             || (r.remoteVnetId && doomed.has(r.remoteVnetId)))))
+        .filter((r) => !(r.kind === 'vpnConnection'
+          && ((r.vpnGatewayId && doomed.has(r.vpnGatewayId))
+            || (r.localNetworkGatewayId
+              && doomed.has(r.localNetworkGatewayId)))))
         .map((r) => ({
           ...r,
           ...(r.nsgId && doomed.has(r.nsgId) ? { nsgId: undefined } : {}),
           ...(r.routeTableId && doomed.has(r.routeTableId)
             ? { routeTableId: undefined } : {}),
+          // Deleting a disk detaches it everywhere; deleting a VM
+          // leaves its disks behind unattached (they are top-level).
+          ...(r.dataDisks?.some((d) => doomed.has(d.diskId))
+            ? { dataDisks: r.dataDisks.filter((d) => !doomed.has(d.diskId)) }
+            : {}),
         })),
       selectedId: null, selectedIds: [],
     });
@@ -344,6 +401,34 @@ export const useStore = create<State>((set, get) => {
     meta.setup = repairSetup(meta.hierarchy, meta.setup);
     set({ meta, notice: 'ALZ template applied (idempotent)' });
   },
+  addAssignment: (kind, scopeId, label, principal) => {
+    const clean = label.trim().slice(0, 90);
+    if (!clean || !scopeId) return;
+    pushHistory(`assignment:${Date.now()}`);
+    const meta = cloneMeta(get().meta);
+    const stamp = Date.now().toString(36);
+    if (kind === 'policy_assignments') {
+      meta.governance.policy_assignments.push({
+        id: `pol-${stamp}`, scope_id: scopeId, policy: clean });
+    } else {
+      meta.governance.rbac_assignments.push({
+        id: `rbac-${stamp}`, scope_id: scopeId, role: clean,
+        principal: (principal ?? '').trim().slice(0, 90) });
+    }
+    set({ meta });
+  },
+  removeAssignment: (kind, id) => {
+    pushHistory(`assignment-del:${Date.now()}`);
+    const meta = cloneMeta(get().meta);
+    if (kind === 'policy_assignments') {
+      meta.governance.policy_assignments =
+        meta.governance.policy_assignments.filter((a) => a.id !== id);
+    } else {
+      meta.governance.rbac_assignments =
+        meta.governance.rbac_assignments.filter((a) => a.id !== id);
+    }
+    set({ meta });
+  },
   addRule: (nsgId) => {
     const nsg = get().resources.find((r) => r.id === nsgId);
     if (!nsg) return;
@@ -383,6 +468,49 @@ export const useStore = create<State>((set, get) => {
     const rt = get().resources.find((r) => r.id === routeTableId);
     if (!rt?.routes) return;
     get().update(routeTableId, { routes: rt.routes.filter((_, i) => i !== index) });
+  },
+  attachDataDisk: (vmId, diskId) => {
+    const resources = get().resources;
+    const vm = resources.find((r) => r.id === vmId && r.kind === 'vm');
+    const disk = resources.find((r) => r.id === diskId && r.kind === 'managedDisk');
+    if (!vm || !disk) return;
+    if (vm.dataDisks?.some((d) => d.diskId === diskId)) return;
+    pushHistory(`attach-disk:${diskId}:${Date.now()}`);
+    const usedLuns = new Set((vm.dataDisks ?? []).map((d) => d.lun));
+    let lun = 0;
+    while (usedLuns.has(lun)) lun += 1;
+    set({
+      resources: resources.map((r) => {
+        if (r.id === vmId) {
+          return { ...r, dataDisks: [...(r.dataDisks ?? []),
+            { diskId, lun, hostCaching: 'None' }] };
+        }
+        // One VM per disk: attaching here detaches it from any other VM.
+        if (r.dataDisks?.some((d) => d.diskId === diskId)) {
+          return { ...r,
+            dataDisks: r.dataDisks.filter((d) => d.diskId !== diskId) };
+        }
+        return r;
+      }),
+    });
+  },
+  detachDataDisk: (vmId, diskId) => {
+    const vm = get().resources.find((r) => r.id === vmId);
+    if (!vm?.dataDisks?.some((d) => d.diskId === diskId)) return;
+    pushHistory(`detach-disk:${diskId}:${Date.now()}`);
+    set({
+      resources: get().resources.map((r) => (r.id === vmId
+        ? { ...r, dataDisks: (r.dataDisks ?? []).filter((d) => d.diskId !== diskId) }
+        : r)),
+    });
+  },
+  updateDataDisk: (vmId, diskId, patch) => {
+    const vm = get().resources.find((r) => r.id === vmId);
+    if (!vm?.dataDisks) return;
+    get().update(vmId, {
+      dataDisks: vm.dataDisks.map((d) =>
+        (d.diskId === diskId ? { ...d, ...patch } : d)),
+    });
   },
   setResult: (result, fingerprint = null) =>
     set({ result, runFingerprint: result ? fingerprint : null, playhead: result ? 0 : -1, playing: !!result }),

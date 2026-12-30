@@ -62,7 +62,14 @@ served under `/static/icons/` for the workspace frontend.
 - **Registry + simcore**: `GET /api/registry` lists resource types with
   capability status (VISUAL/CONFIGURABLE/CONNECTABLE/SIMULATABLE/DEPLOYABLE)
   at honest status; `app/simcore/` is the pure IPAM/routing/NSG core
-  (no web imports), covered by `tests/test_simcore.py`.
+  (no web imports), covered by `tests/test_simcore.py`. The registry is
+  also the single source for frontend palette copy (purpose/analogy),
+  inspector config fields/defaults and the pricing baseline mapping:
+  `scripts/generate_frontend_registry.py` generates the checked-in
+  `frontend/src/registry.generated.ts`, and
+  `tests/test_registry_frontend_drift.py` fails if the registry changes
+  without regenerating (remaining drift is listed in
+  `docs/architecture/REGISTRY_FRONTEND_GENERATION_20261227.md`).
 
 ## How the system works
 
@@ -148,6 +155,84 @@ Prevention blocks SQLi in simulation, Detection logs only. Toolbar chip is
 (`setup:{management_group_id,subscription_id,resource_group_id,awaf_mode}`,
 server-validated chain, broken chain = 422; `controls.waf` follows AWAF
 Prevention). Presets/labs keep their own hierarchy and are not gated.
+
+## Managed Disk + data disks (M3, 27 Dec 2026)
+**Managed Disk** is a canvas resource (palette, registry type
+`azure.managedDisk`): inspector disk type (Premium SSD / Standard SSD /
+Standard HDD) + size GB (1–32767). Attach/detach to a VM from either
+inspector (or drag VM → disk); the attachment carries LUN + host caching
+(None/ReadOnly/ReadWrite) and the VM inspector lists its attached data
+disks. Validation (simcore + canvas summary): a disk attached to more
+than one VM is an error, LUNs must be unique per VM, size/type/caching
+bounds are checked, an unattached disk warns. Save/import round-trips
+disk + attachment in schema v3 topology; the VM OS-disk fields remain
+separate. Bicep exports `Microsoft.Compute/disks` plus the exact
+`storageProfile.dataDisks` TODO entry (the VM resource itself is still a
+TODO); Terraform exports `azurerm_managed_disk` plus the
+`azurerm_virtual_machine_data_disk_attachment` TODO snippet. Cost: no
+baseline meter is mapped for managed disks, so the estimate reports
+MISSING for `disk-storage` — never guessed from size/type.
+
+## VPN/NVA canvas + directional peering (M3, 27 Dec 2026)
+**VPN Gateway** (`azure.vpnGateway`, SKU select), **Local Network
+Gateway** (on-premises device IP + address prefixes + modelled test
+host IP), **VPN Connection** (tunnel connected/disconnected + BGP) and
+**NVA** (`azure.virtualAppliance`, private IP + IP-forwarding toggle)
+are canvas resources. A route's VirtualAppliance next hop can pick an
+NVA by name (its IP fills the next-hop field). Test mode endpoints
+include NVAs and each LNG's on-premises test host, so the hybrid path
+is runnable: a disconnected tunnel or forwarding-off NVA fails the
+ping honestly (simcore-0.8.0). Validation is plain English: a VNet
+with a VPN gateway but no subnet named exactly `GatewaySubnet`
+(/27 or larger recommended, NSG unsupported there) warns; LNG
+prefixes must be valid CIDRs and contain the test host; peering
+gateway-transit conflicts (both flags on one half, use-remote-gateways
+with its own gateway, more than one remote-gateway peering) are
+errors, incomplete transit warns. **Peering flags are directional**
+(local→remote and remote→local halves, edited separately); legacy
+flat-flag saves migrate on load. Bicep exports both peering directions
+with their directional flags, plus `virtualNetworkGateways` /
+`localNetworkGateways` / `connections` (shared key = secure deploy-time
+parameter, gateway public IP = TODO) and the NVA NIC with
+`enableIPForwarding`; Terraform also emits both peering directions.
+Cost: VPN gateway prices via the catalog `vpn-gateway` baseline
+(VpnGw1AZ); LNG/connection/NVA stay unpriced, never guessed.
+
+## Phase 1 simulation accuracy (28 Dec 2026, simcore-0.9.0)
+Three Stage 11 gaps closed, semantics verified on Microsoft Learn
+28 Dec 2026 (tests/test_phase1_simulation_accuracy.py):
+**protocol Any normalisation** completed — NSG rules, Azure Firewall
+network rules (incl. ARM `protocols: ["Any"]` array), snapshot
+import and Bicep/Terraform/Markdown export all treat Any as `*`;
+**service-endpoint routes** — subnet `service_endpoints[]`
+(`Microsoft.Storage` etc., GA list per Learn) adds
+`VirtualNetworkServiceEndpoint` routes only on that subnet, preferred
+over BGP and not overridable by a UDR; service prefixes are
+Microsoft-managed, so endpoints match only modelled prefixes (entry
+`prefixes` or topology `service_tag_prefixes`), unmodelled =
+placeholder + named INDETERMINATE note, never invented ranges (no
+canvas editor yet; endpoints round-trip via topology import/export);
+**arm_type registry** — all 18 MVP Azure types now carry their
+Learn-verified ARM type, catalog/core/hybrid/NVA stay MISSING.
+
+## Terraform export validation (M3, 27 Dec 2026)
+The Terraform (azurerm) export is `terraform fmt`-canonical and is
+validated in CI: `scripts/terraform_validate.sh` generates Terraform
+for a representative topology (`frontend/src/terraformFixture.ts` —
+hub/spoke VNet + subnet, NSG augmented comma-list rules + service
+tags incl. regional `Sql.SoutheastAsia`, route table with
+VirtualAppliance/Internet hops + subnet association, peering in both
+directions with directional flags, managed disk + attachment TODO
+snippet) using the real exporter, then runs `terraform fmt -check`,
+`terraform init -backend=false` and `terraform validate` with
+Terraform 1.17.3 (pinned in CI) against azurerm 4.81.0 (pinned in the
+script). No Azure credentials, no plan, no apply — validate checks
+HCL + provider schema only. Locally without a terraform binary the
+script prints an honest SKIP (brace-balance syntax sanity only, never
+labelled validate); CI sets `TF_REQUIRED=1` so a missing binary fails
+the gate. A design whose values are still TODO comments will not
+validate until they are filled in — that is deliberate, nothing is
+invented to make it pass.
 
 ## Dynamic connection web (22 Dec 2026)
 Links are curved SVG paths whose DOM is preserved across renders: new links

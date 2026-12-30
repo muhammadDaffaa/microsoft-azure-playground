@@ -17,10 +17,10 @@ import {
   type AccountState, type DiagnosticKind, type ProjectRevision, type ProjectShare,
   type ProjectSummary,
 } from './api';
-import { defaultLab, parseProjectDocument, toProjectDocument, topologyFingerprint } from './topology';
-import type { CatalogService, LabResource, NsgRule, ResourceKind, SimEvent } from './types';
-import { buildEdges, EDGE_LEGEND } from './edges';
-import { ANALOGIES, MVP_ANALOGIES } from './catalogCopy';
+import { defaultLab, parseProjectDocument, peeringFlags, toProjectDocument, topologyFingerprint } from './topology';
+import type { CatalogService, LabResource, NsgRule, PeeringFlags, ResourceKind, SimEvent } from './types';
+import { buildEdges } from './edges';
+import { catalogCopy, configField, kindAnalogy, paletteItems } from './registry';
 import { clearDraft, readDraft, writeDraft, type Draft } from './draft';
 import {
   collectCanvasIssues, mergeIssues, type ServerFinding,
@@ -30,6 +30,16 @@ import {
   planKeyboardDelete,
 } from './keyboardDelete';
 import { restoreConfirmText, revisionSummary } from './revisions';
+import {
+  NSG_AUGMENTED_HINT, NSG_SERVICE_TAG_SUGGESTIONS, nsgRuleErrors,
+} from './nsgRule';
+import { PacketFlowPanel } from './PacketFlowPanel';
+import {
+  breadcrumbChain, effectiveAssignments, resourceRgId, rgCounts,
+  setupForRg,
+} from './governance';
+import type { Hierarchy, Setup } from './parity';
+import { stepLabel } from './packetFlow';
 
 // Lazy surfaces (M2 bundle code-split): labs (Learn mode only, incl. MVP
 // labs + run history) and the setup/regions/cost panel load as separate
@@ -40,21 +50,22 @@ const ParityPanel = lazy(() =>
   import('./ParityPanel').then((m) => ({ default: m.ParityPanel })));
 
 const MODES: Mode[] = ['Learn', 'Build', 'Test'];
-const MVP: { kind: ResourceKind; label: string }[] = [
-  { kind: 'vnet', label: 'Virtual Network' },
-  { kind: 'subnet', label: 'Subnet' },
-  { kind: 'vm', label: 'Virtual Machine (NIC)' },
-  { kind: 'nsg', label: 'Network Security Group' },
-  { kind: 'routeTable', label: 'Route Table' },
-  { kind: 'peering', label: 'VNet Peering' },
-];
+// Palette label + analogy come from the generated registry module
+// (backend app/registry.py is the single source; see registry.ts).
+const MVP = paletteItems();
 const RANK: Record<ResourceKind, number> = {
-  vnet: 0, subnet: 1, vm: 2, nsg: 2, routeTable: 2, peering: 2,
+  vnet: 0, subnet: 1, vm: 2, managedDisk: 2, nsg: 2, routeTable: 2,
+  peering: 2, vpnGateway: 2, localNetworkGateway: 2, vpnConnection: 2,
+  nva: 2,
 };
 
 interface NodeData extends Record<string, unknown> {
   label: string; sub: string; kind: ResourceKind; active: boolean;
   productName: string; iconUrl: string | null;
+  /** RG name chip, only when outside the active scope. */
+  rgChip: string | null;
+  /** Outside active RG: dimmed, never hidden, still testable. */
+  dimmed: boolean;
 }
 
 /** Official Azure service icon (unmodified V25 SVG) with the product name
@@ -62,6 +73,7 @@ interface NodeData extends Record<string, unknown> {
  *  icon for the service/kind. Decorative: the name text carries meaning. */
 const KIND_GLYPH: Record<string, string> = {
   subnet: '▦', nsg: '⛨', routeTable: '➤', peering: '⇄',
+  localNetworkGateway: '⌂', vpnConnection: '⛓', nva: '⛉',
 };
 function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
   return url
@@ -71,26 +83,34 @@ function ServiceIcon({ url, kind }: { url: string | null; kind?: string }) {
 
 function ResourceNode({ data }: { data: NodeData }) {
   return (
-    <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}`}>
+    <div className={`rf-node kind-${data.kind} ${data.active ? 'active' : ''}${data.dimmed ? ' dimmed' : ''}`}>
       {data.kind === 'vm' && <Handle type="target" id="traffic-in" position={Position.Left} />}
+      {data.kind === 'managedDisk' && <Handle type="target" id="data-disk-in" position={Position.Left} />}
       {(data.kind === 'nsg' || data.kind === 'routeTable') && <Handle type="target" id="associated-subnet" position={Position.Top} />}
       {data.kind === 'peering' && <Handle type="target" id="peering-in" position={Position.Left} />}
+      {(data.kind === 'vpnConnection' || data.kind === 'localNetworkGateway') && <Handle type="target" id="vpn-in" position={Position.Left} />}
+      {data.kind === 'nva' && <Handle type="target" id="traffic-in" position={Position.Left} />}
       <span className="node-head">
         <ServiceIcon url={data.iconUrl} kind={data.kind} />
         <strong>{data.label}</strong>
       </span>
       <span className="product-name">{data.productName}</span>
       <span>{data.sub}</span>
+      {data.rgChip && <span className="rg-chip" title="Resource group">{data.rgChip}</span>}
       {data.kind === 'vm' && <Handle type="source" id="traffic-out" position={Position.Right} />}
+      {data.kind === 'vm' && <Handle type="source" id="data-disk-out" position={Position.Bottom} />}
       {data.kind === 'peering' && <Handle type="source" id="peering-out" position={Position.Right} />}
+      {(data.kind === 'vpnConnection' || data.kind === 'vpnGateway') && <Handle type="source" id="vpn-out" position={Position.Right} />}
+      {data.kind === 'nva' && <Handle type="source" id="traffic-out" position={Position.Right} />}
     </div>
   );
 }
 function GroupNode({ data }: { data: NodeData }) {
   return (
-    <div className={`group-label ${data.active ? 'active' : ''}`}>
+    <div className={`group-label ${data.active ? 'active' : ''}${data.dimmed ? ' dimmed' : ''}`}>
       <ServiceIcon url={data.iconUrl} kind={data.kind} />
       {data.label} · {data.productName} · {data.sub}
+      {data.rgChip && <span className="rg-chip" title="Resource group">{data.rgChip}</span>}
       {data.kind === 'subnet' && (
         <>
           <Handle type="source" id="associate-nsg" position={Position.Bottom} />
@@ -113,6 +133,7 @@ const nodeTypes = { resource: ResourceNode, group: GroupNode };
  *  so React Flow's first selection report already matches the store. */
 function buildFlowNodes(
   resources: LabResource[], selectedIds: string[], activeIds: Set<unknown>,
+  scope?: { hierarchy: Hierarchy; setup: Setup },
 ): Node<NodeData>[] {
   return [...resources]
     .sort((a, b) => RANK[a.kind] - RANK[b.kind])
@@ -129,18 +150,42 @@ function buildFlowNodes(
         label: r.name,
         sub:
           r.kind === 'nsg'
-            ? `${r.rules?.length ?? 0} custom rule(s) + Azure defaults`
+            ? `${r.rules?.length ?? 0} rules + defaults`
             : r.kind === 'routeTable'
               ? `${r.routes?.length ?? 0} user-defined route(s)`
+              : r.kind === 'managedDisk'
+                ? `${r.diskType ?? 'Managed Disk'} · ${r.sizeGb ?? '?'} GB${resources.some((x) => x.dataDisks?.some((d) => d.diskId === r.id)) ? '' : ' · unattached'}`
               : r.kind === 'peering'
                 ? `${resources.find((x) => x.id === r.localVnetId)?.name ?? '?'} ⇄ ${resources.find((x) => x.id === r.remoteVnetId)?.name ?? '?'}`
+                : r.kind === 'vpnGateway'
+                  ? `${r.sku ?? 'SKU MISSING'}${resources.some((x) => x.kind === 'subnet' && x.parentId === r.parentId && x.name === 'GatewaySubnet') ? '' : ' · ⚠ no GatewaySubnet'}`
+                  : r.kind === 'localNetworkGateway'
+                    ? `${(r.addressPrefixes ?? []).join(', ') || 'no on-premises prefixes'}`
+                    : r.kind === 'vpnConnection'
+                      ? `tunnel ${r.tunnelState ?? 'connected'}${r.bgp ? ' · BGP' : ''}`
+                      : r.kind === 'nva'
+                        ? `${r.privateIp ?? ''} · forwarding ${r.forwardingEnabled === false ? 'OFF' : 'on'}`
                 : r.kind === 'subnet' && (r.nsgId || r.routeTableId)
                   ? `${r.prefix ?? ''}${r.nsgId ? ` · ⛨ ${resources.find((x) => x.id === r.nsgId)?.name ?? 'NSG'}` : ''}${r.routeTableId ? ` · ➤ ${resources.find((x) => x.id === r.routeTableId)?.name ?? 'Route table'}` : ''}`
-                  : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
+                  : r.kind === 'vm'
+                    ? `${r.privateIp ?? ''}${r.dataDisks?.length ? ` · ${r.dataDisks.length} data disk(s)` : ''}`
+                    : r.addressSpace ?? r.prefix ?? r.privateIp ?? '',
         kind: r.kind,
         productName: kindIcon(r.kind).productName,
         iconUrl: kindIcon(r.kind).url,
         active: activeIds.has(r.id),
+        ...(() => {
+          if (!scope) return { rgChip: null, dimmed: false };
+          const rgId = resourceRgId(r, scope.hierarchy, scope.setup);
+          const dimmed = rgId !== scope.setup.resource_group_id;
+          return {
+            dimmed,
+            rgChip: dimmed
+              ? scope.hierarchy.resource_groups
+                  .find((g) => g.id === rgId)?.name ?? rgId
+              : null,
+          };
+        })(),
       },
       selected: selectedIds.includes(r.id),
     }));
@@ -201,6 +246,10 @@ function Workspace() {
   const [running, setRunning] = useState(false);
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
+  // Comfy relayout: right rail is a fixed slot with Properties/Trace tabs;
+  // Health jumps to the validation summary kept under Properties so issues
+  // stay visible while editing (existing journey/e2e contract).
+  const [rightTab, setRightTab] = useState<'properties' | 'trace'>('properties');
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [account, setAccount] = useState<AccountState | null>(null);
@@ -226,7 +275,7 @@ function Workspace() {
   }
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const pendingBaseline = useRef(false);
-  const docKey = `${topologyFingerprint(s.resources)}|${s.projectName}|${JSON.stringify(s.meta)}`;
+  const docKey = `${topologyFingerprint(s.resources)}|${s.projectName}|${JSON.stringify(s.meta)}|${s.resources.map((r) => `${r.id}:${r.resourceGroupId ?? ''}`).join(',')}`;
   const isSaved = savedKey !== null && savedKey === docKey;
   useEffect(() => {
     if (pendingBaseline.current) { pendingBaseline.current = false; setSavedKey(docKey); }
@@ -299,13 +348,13 @@ function Workspace() {
   }, [validationKey, validationRetry]);
   const issues = useMemo(
     () => mergeIssues(
-      collectCanvasIssues(s.resources), serverFindings ?? [], s.resources),
-    [s.resources, serverFindings],
+      collectCanvasIssues(s.resources, s.meta.hierarchy), serverFindings ?? [], s.resources),
+    [s.resources, serverFindings, s.meta.hierarchy],
   );
   function focusIssue(resourceId: string | null) {
     if (!resourceId || !s.resources.some((r) => r.id === resourceId)) return;
     s.select(resourceId);
-    setRightOpen(true);
+    setRightOpen(true); setRightTab('properties');
     flowRef.current?.fitView({
       nodes: [{ id: resourceId }], padding: 0.4, duration: 300, maxZoom: 1.2,
     });
@@ -381,16 +430,34 @@ function Workspace() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const vms = s.resources.filter((r) => r.kind === 'vm');
+  // Test endpoints: VMs, NVAs, and each LNG's modelled on-premises
+  // test host (by IP, so the hybrid tunnel path is runnable).
+  const endpoints = [
+    ...s.resources.filter((r) => r.kind === 'vm' || r.kind === 'nva')
+      .map((r) => ({ id: r.id, label: r.name })),
+    ...s.resources.filter((r) => r.kind === 'localNetworkGateway'
+      && r.testHostIp)
+      .map((r) => ({ id: r.testHostIp as string,
+                     label: `${r.name} host ${r.testHostIp} (on-premises)` })),
+  ];
+  const endpointLabel = (id: string) =>
+    endpoints.find((e) => e.id === id)?.label ?? id;
   useEffect(() => {
-    if (vms.length && !vms.some((v) => v.id === src)) setSrc(vms[0].id);
-    if (vms.length > 1 && !vms.some((v) => v.id === dst)) setDst(vms[1].id);
-  }, [vms, src, dst]);
+    if (endpoints.length && !endpoints.some((v) => v.id === src)) {
+      setSrc(endpoints[0].id);
+    }
+    if (endpoints.length > 1 && !endpoints.some((v) => v.id === dst)) {
+      setDst(endpoints[1].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.resources, src, dst]);
 
   const current = s.result && s.playhead >= 0 ? s.result.events[s.playhead] : null;
   const activeIds = new Set([current?.from_resource, current?.to_resource].filter(Boolean));
 
   const [initialNodes] = useState(() =>
-    buildFlowNodes(s.resources, s.selectedIds, new Set()));
+    buildFlowNodes(s.resources, s.selectedIds, new Set(),
+      { hierarchy: s.meta.hierarchy, setup: s.meta.setup }));
   const [nodes, setNodes, onNodesChange] =
     useNodesState<Node<NodeData>>(initialNodes);
   // Group move + box selection (M2): React Flow owns transient selection
@@ -406,16 +473,18 @@ function Workspace() {
     [],
   );
   useEffect(() => {
-    setNodes(buildFlowNodes(s.resources, s.selectedIds, activeIds));
+    setNodes(buildFlowNodes(s.resources, s.selectedIds, activeIds,
+      { hierarchy: s.meta.hierarchy, setup: s.meta.setup }));
     // activeIds derives from playhead/result; listed explicitly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.resources, s.selectedIds, s.playhead, s.result]);
+  }, [s.resources, s.selectedIds, s.playhead, s.result, s.meta]);
 
   const edges: Edge[] = useMemo(
     () => buildEdges(s.resources,
-      s.result && vms.some((v) => v.id === src) && vms.some((v) => v.id === dst)
-        ? { src, dst, outcome: s.result.outcome, label: s.result.outcome === 'delivered' ? (current ? current.kind : 'test path') : `⛔ ${s.result.outcome}` } : null),
-    [s.resources, vms, src, dst, current, s.result],
+      s.result && s.resources.some((v) => v.id === src)
+        && s.resources.some((v) => v.id === dst)
+        ? { src, dst, outcome: s.result.outcome, label: s.result.outcome === 'delivered' ? (current ? stepLabel(current) : 'test path') : `⛔ ${s.result.outcome}` } : null),
+    [s.resources, src, dst, current, s.result],
   );
 
   const selected = s.resources.find((r) => r.id === s.selectedId) ?? null;
@@ -436,7 +505,9 @@ function Workspace() {
     const b = s.resources.find((r) => r.id === c.target);
     if (!a || !b || a.id === b.id) return false;
     return (a.kind === 'subnet' && (b.kind === 'nsg' || b.kind === 'routeTable'))
-      || (a.kind === 'vm' && b.kind === 'vm');
+      || (a.kind === 'vm' && b.kind === 'managedDisk')
+      || ((a.kind === 'vm' || a.kind === 'nva')
+        && (b.kind === 'vm' || b.kind === 'nva'));
   }
   function onConnect(c: Connection) {
     const a = s.resources.find((r) => r.id === c.source);
@@ -450,7 +521,11 @@ function Workspace() {
       s.update(a.id, { routeTableId: b.id });
       s.update(b.id, { parentId: a.id });
       s.setNotice(`${b.name} associated to subnet ${a.name}`);
-    } else if (a.kind === 'vm' && b.kind === 'vm') {
+    } else if (a.kind === 'vm' && b.kind === 'managedDisk') {
+      s.attachDataDisk(a.id, b.id);
+      s.setNotice(`${b.name} attached to ${a.name} as a data disk`);
+    } else if ((a.kind === 'vm' || a.kind === 'nva')
+      && (b.kind === 'vm' || b.kind === 'nva')) {
       setSrc(a.id); setDst(b.id);
     }
   }
@@ -460,7 +535,7 @@ function Workspace() {
     const fingerprint = topologyFingerprint(s.resources);
     try {
       s.setResult(await runDiagnostic(diag, s.resources, src, dst), fingerprint);
-      s.setMode('Test');
+      s.setMode('Test'); setRightOpen(true); setRightTab('trace');
     } catch (e) {
       s.setError(e instanceof Error ? e.message : String(e));
     } finally { setRunning(false); }
@@ -488,7 +563,7 @@ function Workspace() {
         setProjects(list);
         count = ` · ${list.length} project(s) in your session`;
       } catch { /* list is best-effort */ }
-      s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v3)${count}`);
+      s.setNotice(`${!asNew && s.projectId != null ? 'Updated' : 'Saved'} project${p.id != null ? ` #${p.id}` : ''} (schema v4)${count}`);
       if (revisionsOpen && p.id != null) void refreshRevisions(p.id);
     } catch (e) {
       if (e instanceof SaveConflictError) {
@@ -612,7 +687,7 @@ function Workspace() {
       `${doc.name.replace(/[^\w-]+/g, '-').toLowerCase()}.json`,
       JSON.stringify(doc, null, 2), 'application/json',
     );
-    s.setNotice('Exported project JSON (schema v3)');
+    s.setNotice('Exported project JSON (schema v4)');
   }
 
   async function onExportMarkdown() {
@@ -786,8 +861,7 @@ function Workspace() {
         <div className="welcome-backdrop">
           <section className="welcome" role="dialog" aria-label="Welcome">
             <h2>Learn Azure networking by doing</h2>
-            <p>Draw a small Azure network, run a connection test, and understand
-              why it worked or was blocked — no Azure account needed.</p>
+            <p>Draw. Test. See why. No Azure account needed.</p>
             <button className="primary" onClick={() => {
               dismissWelcome(); s.setMode('Learn'); setLeftOpen(true);
             }}>Start guided lab (5 min)</button>
@@ -814,19 +888,18 @@ function Workspace() {
         <nav aria-label="Mode" className="mode-tabs">
           {MODES.map((m) => (
             <button key={m} className={s.mode === m ? 'on' : ''} aria-pressed={s.mode === m}
-              onClick={() => { s.setMode(m); if (m === 'Learn') setLeftOpen(true); }}>{m}</button>
+              onClick={() => { s.setMode(m); if (m === 'Learn') setLeftOpen(true); if (m === 'Test' && s.result) { setRightOpen(true); setRightTab('trace'); } }}>{m}</button>
           ))}
         </nav>
         <span className="header-actions">
           <button onClick={() => s.undo()} disabled={!s.past.length}
-            title={s.past.length ? 'Undo last change (Ctrl+Z)' : 'Nothing to undo yet'}>↩ Undo</button>
+            aria-label="Undo" title={s.past.length ? 'Undo last change (Ctrl+Z)' : 'Nothing to undo yet'}>↩</button>
           <button onClick={() => s.redo()} disabled={!s.future.length}
-            title={s.future.length ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo'}>↪ Redo</button>
+            aria-label="Redo" title={s.future.length ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo'}>↪</button>
           <button onClick={() => void onShare()} disabled={s.projectId == null}
             title={s.projectId == null ? 'Save the project to share it' : 'Create a revocable read-only share link'}>
             Share
           </button>
-          {s.projectId == null && <span className="muted share-hint">Save the project to share it</span>}
           <details className="menu">
             <summary>File ▾</summary>
             <div className="menu-panel" onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
@@ -1060,8 +1133,8 @@ function Workspace() {
       <aside className="left" aria-label="Catalog and labs">
         <h3>
           Catalog
-          <button className="collapse" aria-expanded={leftOpen} onClick={() => setLeftOpen(!leftOpen)}>
-            {leftOpen ? 'Collapse' : 'Expand'}
+          <button className="collapse" aria-expanded={leftOpen} aria-label={leftOpen ? 'Collapse panel' : 'Expand panel'} title={leftOpen ? 'Collapse' : 'Expand'} onClick={() => setLeftOpen(!leftOpen)}>
+            {leftOpen ? '‹' : '›'}
           </button>
         </h3>
         {leftOpen && (
@@ -1071,10 +1144,10 @@ function Workspace() {
                 <LabsPanel />
               </Suspense>
             ) : s.mode === 'Test' ? (
-              <p className="muted">Pick two VMs below and press ▶ Run. The result explains why the connection worked or was blocked.</p>
+              <p className="muted">Pick two VMs → ▶ Run</p>
             ) : (
               <>
-                <p className="muted">Add to the canvas (click or drag). Shift-click or Shift-drag on empty canvas selects several resources; dragging moves the whole selection together. Delete key removes the selection (Undo restores).</p>
+                <p className="muted" title="Shift-click / Shift-drag: select several. Drag moves the selection. Delete removes it (Undo restores).">Click or drag to add.</p>
                 {catalogError && (
                   <p className="err" role="alert">
                     Service catalog failed to load — {catalogError}. The canvas
@@ -1082,21 +1155,18 @@ function Workspace() {
                     <button onClick={loadCatalog}>Retry catalog</button>
                   </p>
                 )}
-                <ul className="edge-legend" aria-label="Line legend">
-                  {EDGE_LEGEND.map((l) => <li key={l.relationship}>{l.label}</li>)}
-                  <li>Boxes inside boxes = containment (subnet in a VNet, VM in a subnet)</li>
-                </ul>
                 <div className="mvp">
                   {MVP.map((m) => (
-                    <button key={m.kind} draggable
+                    <button key={m.kind} draggable title={m.analogy}
+                      aria-label={`Add ${m.label} — ${m.analogy}`}
                       onDragStart={(e) => e.dataTransfer.setData('text/kind', m.kind)}
                       onClick={() => s.add(m.kind)}>
                       <ServiceIcon url={kindIcon(m.kind).url} kind={m.kind} />
-                      <span>+ {m.label}<small className="muted"> — {MVP_ANALOGIES[m.kind]}</small></span>
+                      <span>+ {m.label}</span>
                     </button>
                   ))}
                 </div>
-                <input placeholder="Search services…" value={query}
+                <input placeholder="Search…" value={query}
                   onChange={(e) => setQuery(e.target.value)} aria-label="Search catalog" />
                 <div className="chips" role="group" aria-label="Catalog categories">
                   {categories.map((c) => (
@@ -1106,20 +1176,16 @@ function Workspace() {
                 <label className="inline diagram-toggle">
                   <input type="checkbox" checked={showDiagramOnly}
                     onChange={(e) => setShowDiagramOnly(e.target.checked)} />
-                  Show diagram-only services ({diagramOnlyCount})
+                  Diagram-only ({diagramOnlyCount})
                 </label>
-                <p className="muted">{visibleCatalog.length} service(s) shown. Diagram-only services can be drawn for reference; they do not run in the test yet.</p>
+                <p className="muted" title="Diagram-only services can be drawn for reference; they do not run in the test yet.">{visibleCatalog.length} shown</p>
                 <ul className="catalog">
                   {visibleCatalog.slice(0, 80).map((c) => (
-                    <li key={c.id}>
+                    <li key={c.id} title={`${catalogCopy(c.id)?.purpose ?? c.purpose ?? c.category}${catalogCopy(c.id)?.analogy ? ` — ${catalogCopy(c.id)?.analogy}` : ''}`}>
                       <ServiceIcon url={catalogIconUrl(c.id)} />
                       <span>
                         {c.name}
-                        {c.depth !== 'playable' && <span className="badge">Diagram only</span>}
-                        <small className="muted">
-                          {c.purpose ?? c.category}
-                          {ANALOGIES[c.id] ? ` — ${ANALOGIES[c.id]}.` : ''}
-                        </small>
+                        {c.depth !== 'playable' && <span className="badge">Diagram</span>}
                       </span>
                     </li>
                   ))}
@@ -1159,6 +1225,7 @@ function Workspace() {
               && Date.now() - lastDragStopAtRef.current > 300) {
               s.select(n.id);
             }
+            setRightTab('properties');
             if (window.innerWidth <= 760) setRightOpen(true);
           }}
           onPaneClick={() => s.select(null)}
@@ -1174,19 +1241,79 @@ function Workspace() {
           onConnect={onConnect}
           isValidConnection={validConnection}
         >
-          <Background />
-          <Controls />
+          <Background color="#22365a" gap={22} size={1} />
+          <Controls position="bottom-right" />
         </ReactFlow>
+        <nav className="canvas-toolbar scope-crumb" aria-label="Scope"
+          title={`${s.mode} · ${s.resources.length} resources`}>
+          {breadcrumbChain(s.meta.hierarchy, s.meta.setup)
+            .filter((sc) => sc.kind !== 'resourceGroup')
+            .map((sc, i) => (
+              <span key={sc.id} className={i > 0 ? 'crumb-mid' : ''}>
+                {i > 0 && <span className="crumb-sep">›</span>}
+                <span className="crumb-name">{sc.name}</span>
+              </span>
+            ))}
+          <span className="crumb-sep">›</span>
+          <select aria-label="Active resource group"
+            value={s.meta.setup.resource_group_id}
+            onChange={(e) => {
+              const next = setupForRg(s.meta.hierarchy, e.target.value,
+                s.meta.setup.awaf_mode);
+              if (next) s.setSetup(next);
+            }}>
+            {s.meta.hierarchy.resource_groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name} · {rgCounts(s.resources, s.meta.hierarchy,
+                  s.meta.setup).get(g.id) ?? 0}
+              </option>
+            ))}
+          </select>
+        </nav>
+        <div className="canvas-legend" aria-hidden="true">
+          <span><span className="sw assoc" />Setting</span>
+          <span><span className="sw conn" />Peering / VPN</span>
+          <span><span className="sw test" />Test path</span>
+        </div>
       </main>
 
       <aside className={`right ${rightOpen ? 'open' : ''}`} aria-label="Inspector">
-        <h3>
-          Inspector
-          <button className="collapse" aria-expanded={rightOpen} onClick={() => setRightOpen(!rightOpen)}>
-            {rightOpen ? 'Collapse' : 'Expand'}
+        <div className="rail-head">
+          <div className="rail-tabs" role="group" aria-label="Inspector panels">
+            <button type="button" aria-pressed={rightTab === 'properties'}
+              className={rightTab === 'properties' ? 'on' : ''}
+              onClick={() => { setRightTab('properties'); setRightOpen(true); }}>Properties</button>
+            <button type="button" aria-pressed={rightTab === 'trace'}
+              className={rightTab === 'trace' ? 'on' : ''}
+              onClick={() => { setRightTab('trace'); setRightOpen(true); }}>Trace</button>
+            <button type="button"
+              title="Jump to the validation summary"
+              onClick={() => {
+                setRightTab('properties'); setRightOpen(true);
+                requestAnimationFrame(() => document
+                  .querySelector('[aria-label="Validation summary"]')
+                  ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+              }}>Health{issues.length ? ` (${issues.length})` : ''}</button>
+          </div>
+          <button className="collapse" aria-expanded={rightOpen} aria-label={rightOpen ? 'Collapse panel' : 'Expand panel'} title={rightOpen ? 'Collapse' : 'Expand'} onClick={() => setRightOpen(!rightOpen)}>
+            {rightOpen ? '›' : '‹'}
           </button>
-        </h3>
-        {rightOpen && (s.selectedIds.length > 1 ? (
+        </div>
+        {rightOpen && rightTab === 'trace' && (s.result ? (
+          <PacketFlowPanel
+            result={s.result}
+            playhead={s.playhead}
+            stale={stale}
+            running={running}
+            resourceName={(id) => s.resources.find((r) => r.id === id)?.name ?? null}
+            onSeek={(i) => { s.setPlayhead(i); s.setPlaying(false); }}
+            onRerun={() => void run()}
+            onFix={(id) => focusIssue(id)}
+          />
+        ) : (
+          <p className="muted">No test yet — press ▶ Run.</p>
+        ))}
+        {rightOpen && rightTab === 'properties' && (s.selectedIds.length > 1 ? (
           <div className="inspector">
             <p><strong>{s.selectedIds.length} resources selected</strong></p>
             <ul className="lab-nodes">
@@ -1203,10 +1330,9 @@ function Workspace() {
           </div>
         ) : selected ? (
           <Inspector key={selected.id} resource={selected} />
-        ) : <p className="muted">Select a resource on the canvas. Shift-click or Shift-drag on empty canvas selects several; dragging moves them together. Delete key removes the selection.</p>)}
-        {s.notice && <p className="ok" role="status">{s.notice}</p>}
+        ) : <p className="muted" title="Shift-click / Shift-drag: select several. Drag moves them together. Delete removes the selection.">Select a resource.</p>)}
         {s.error && <p className="err" role="alert">{s.error}</p>}
-        {rightOpen && (
+        {rightOpen && rightTab === 'properties' && (
           <section className="validation" aria-label="Validation summary">
             <h4>Validation{issues.length ? ` (${issues.length} issue${issues.length === 1 ? '' : 's'})` : ''}</h4>
             {validationError ? (
@@ -1220,7 +1346,7 @@ function Workspace() {
             ) : serverFindings === null && issues.length === 0 ? (
               <p className="muted" role="status">Checking the design…</p>
             ) : issues.length === 0 ? (
-              <p className="ok" role="status">No issues found</p>
+              <p className="ok" role="status">✓ No issues</p>
             ) : (
               <ul>
                 {issues.map((issue, i) => (
@@ -1251,13 +1377,13 @@ function Workspace() {
             <option value="tcp">TCP 443</option>
           </select>
           <select value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Source">
-            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {endpoints.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
           <span>→</span>
           <select value={dst} onChange={(e) => setDst(e.target.value)} aria-label="Destination">
-            {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {endpoints.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
-          <button onClick={run} disabled={running || vms.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
+          <button onClick={run} disabled={running || endpoints.length < 2}>{running ? 'Running…' : '▶ Run'}</button>
           <button onClick={() => s.setPlaying(!s.playing)} disabled={!s.result}>
             {s.playing ? 'Pause' : 'Resume'}
           </button>
@@ -1275,68 +1401,36 @@ function Workspace() {
                 {s.result.outcome}
               </strong>
               {stale && <span className="stale" title="Topology changed since this run — re-run to refresh">STALE</span>}
-              <span className="muted" title={`snapshot_hash ${s.result.snapshot_hash ?? ''}`}>
-                engine {s.result.engine_version ?? '—'} · snapshot #{s.result.snapshot_hash?.slice(0, 12) ?? '—'}
+              <span className="muted mono" title={`engine ${s.result.engine_version ?? '—'} · snapshot_hash ${s.result.snapshot_hash ?? ''}`}>
+                #{s.result.snapshot_hash?.slice(0, 8) ?? '—'}
               </span>
             </>
           )}
         </div>
-        {s.result ? (
-          <div className={`result-card ${s.result.outcome === 'delivered' ? 'ok-card' : 'err-card'}`}>
-            <strong>
-              {s.result.outcome === 'delivered' ? '✅ Allowed' : '⛔ Blocked'} —{' '}
-              {vms.find((v) => v.id === src)?.name ?? src} → {vms.find((v) => v.id === dst)?.name ?? dst}
-              {' '}({diag === 'tcp' ? 'TCP 443' : 'Ping'})
-            </strong>
-            <p className="outcome-line">
-              <strong>Why:</strong> {s.result.explanation}
-              {stale ? ' (STALE — topology edited since this run; press ▶ Run again)' : ''}
-            </p>
-          </div>
-        ) : (
-          <p className="outcome-line muted">
-            No test yet — pick two VMs and press ▶ Run. Subnets in one VNet can
-            already reach each other; an NSG rule is what usually blocks them.
-          </p>
-        )}
-        <details className="hop-details" open={!!s.result}>
-          <summary>Show hop-by-hop details</summary>
-        <div className="console">
-          <ol className="timeline" aria-label="Event timeline">
-            {(s.result?.events ?? []).map((e, i) => (
-              <li key={i} className={i === s.playhead ? 'on' : ''}
-                onClick={() => { s.setPlayhead(i); s.setPlaying(false); }}>
-                {i + 1}. {e.kind} — {e.decision ?? ''} {s.resources.find((r) => r.id === e.from_resource)?.name ?? e.from_resource ?? ''}→{s.resources.find((r) => r.id === e.to_resource)?.name ?? e.to_resource ?? ''}
-              </li>
-            ))}
-            {!s.result && <li className="muted">No run yet — press ▶ Run.</li>}
-          </ol>
-          <div className="packet" aria-label="Packet inspector">
-            {current ? (
-              <>
-                <strong>{current.kind}</strong>
-                {current.decision && <> · decision <strong>{current.decision}</strong></>}
-                {current.resulting_state && <> · state {current.resulting_state}</>}
-                <p>{current.explanation}</p>
-                {current.packet && (
-                  <table className="packet-table"><tbody>
-                    {Object.entries(current.packet).map(([k, v]) => (
-                      <tr key={k}><th>{k}</th><td>{v == null ? '—' : String(v)}</td></tr>
-                    ))}
-                  </tbody></table>
-                )}
-                <EvaluatedView event={current} />
-              </>
-            ) : <p className="muted">Run ping or TCP 443 — route + NSG decisions and drop explanations appear here.</p>}
-          </div>
-        </div>
-        </details>
       </section>
       )}
 
+      <div className={`status-strip${stale ? ' is-stale' : ''}`} role="status">
+        <span className="strip-text">
+          {s.error
+            ? s.error
+            : s.notice
+              ?? (stale
+                ? 'Result out of date — re-run.'
+                : s.result
+                  ? `${s.result.outcome} · ${endpointLabel(src)} → ${endpointLabel(dst)}`
+                  : 'Ready.')}
+        </span>
+        {stale && s.mode === 'Test' && (
+          <button type="button" onClick={() => void run()} disabled={running}>
+            {running ? 'Running…' : 'Re-run test'}
+          </button>
+        )}
+      </div>
+
       <footer>
-        <span className="muted">{ICON_ATTRIBUTION}</span>
-        <span className="muted build-id">build {__BUILD_HASH__} · {__BUILD_DATE__} · {import.meta.env.MODE}</span>
+        <span className="muted" title={ICON_ATTRIBUTION}>Azure icons © Microsoft · Independent lab — not endorsed</span>
+        <span className="muted build-id" title={`${__BUILD_DATE__} · ${import.meta.env.MODE}`}>build {__BUILD_HASH__}</span>
       </footer>
     </div>
   );
@@ -1349,11 +1443,11 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
       ? parts.reduce((a, n) => a * 256 + n, 0) : null;
   };
   let msg = prefix
-    ? `Must be inside ${prefix}. Azure reserves 5 IPs per subnet (.0–.3 and the last address).`
-    : 'Pick a subnet first; Azure reserves 5 IPs per subnet.';
+    ? `Inside ${prefix} · 5 IPs reserved by Azure`
+    : 'Pick a subnet first.';
   let bad = false;
   const ipNum = toNum(ip);
-  if (ip && ipNum === null) { msg = 'That is not a valid IPv4 address (example: 10.0.1.4).'; bad = true; }
+  if (ip && ipNum === null) { msg = 'Not a valid IPv4 address (e.g. 10.0.1.4).'; bad = true; }
   else if (ipNum !== null && prefix) {
     const [base, bitsRaw] = prefix.split('/');
     const baseNum = toNum(base); const bits = Number(bitsRaw);
@@ -1361,11 +1455,11 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
       const size = 2 ** (32 - bits);
       const network = Math.floor(baseNum / size) * size;
       if (ipNum < network || ipNum >= network + size) {
-        msg = `${ip} is outside ${prefix} — the VM would not connect.`; bad = true;
+        msg = `${ip} is outside ${prefix} — no connection.`; bad = true;
       } else if (ipNum - network <= 3 || ipNum === network + size - 1) {
-        msg = `${ip} is one of the 5 addresses Azure reserves in ${prefix}.`; bad = true;
+        msg = `${ip} is reserved by Azure in ${prefix}.`; bad = true;
       } else {
-        msg = `${ip} is inside ${prefix} ✓ (Azure reserves .0–.3 and the last address).`;
+        msg = `Inside ${prefix} ✓`;
       }
     }
   }
@@ -1374,13 +1468,46 @@ function IpHint({ ip, prefix }: { ip: string; prefix?: string }) {
 
 function Inspector({ resource: r }: { resource: LabResource }) {
   const s = useStore();
+  // Inspector options/defaults/labels: generated from the backend
+  // registry (app/registry.py), never hand-copied here.
+  const allocField = configField('azure.networkInterface', 'private_ip_allocation');
+  const osField = configField('azure.virtualMachine', 'os');
+  const sizeField = configField('azure.virtualMachine', 'size');
+  const powerField = configField('azure.virtualMachine', 'power_state');
+  const diskTypeField = configField('azure.virtualMachine', 'os_disk_type');
+  const diskSizeField = configField('azure.virtualMachine', 'os_disk_size_gb');
+  const mdTypeField = configField('azure.managedDisk', 'disk_type');
+  const mdSizeField = configField('azure.managedDisk', 'size_gb');
+  const mdCachingField = configField('azure.managedDisk', 'host_caching');
+  const managedDisks = s.resources.filter((x) => x.kind === 'managedDisk');
+  const vms = s.resources.filter((x) => x.kind === 'vm');
+  const diskOwner = (diskId: string) =>
+    vms.find((x) => x.dataDisks?.some((d) => d.diskId === diskId));
+  const unattachedDisks = managedDisks.filter((d) => !diskOwner(d.id));
+  const propagateField = configField('azure.routeTable', 'propagate_gateway_routes');
+  const peeringFields = {
+    access: configField('azure.virtualNetworkPeering', 'allow_virtual_network_access'),
+    forwarded: configField('azure.virtualNetworkPeering', 'allow_forwarded_traffic'),
+    transit: configField('azure.virtualNetworkPeering', 'allow_gateway_transit'),
+    remote: configField('azure.virtualNetworkPeering', 'use_remote_gateways'),
+  };
   const vnets = s.resources.filter((x) => x.kind === 'vnet');
   const subnets = s.resources.filter((x) => x.kind === 'subnet');
   const nsgs = s.resources.filter((x) => x.kind === 'nsg');
   const routeTables = s.resources.filter((x) => x.kind === 'routeTable');
-  const ruleField = (index: number, label: string, key: keyof NsgRule, type = 'text') => (
+  const nvas = s.resources.filter((x) => x.kind === 'nva');
+  const vpnGateways = s.resources.filter((x) => x.kind === 'vpnGateway');
+  const lngs = s.resources.filter((x) => x.kind === 'localNetworkGateway');
+  const skuField = configField('azure.vpnGateway', 'sku');
+  const tunnelField = configField('azure.vpnConnection', 'state');
+  const bgpField = configField('azure.vpnConnection', 'bgp');
+  const forwardingField = configField('azure.virtualAppliance', 'forwarding');
+  const ruleField = (
+    index: number, label: string, key: keyof NsgRule, type = 'text',
+    list?: string,
+  ) => (
     <label key={key}>{label}
-      <input type={type} aria-label={`Rule ${index + 1} ${label}`}
+      <input type={type} list={list} aria-label={`Rule ${index + 1} ${label}`}
         value={String((r.rules ?? [])[index]?.[key] ?? '')}
         onChange={(e) =>
           s.updateRule(r.id, index, {
@@ -1394,12 +1521,45 @@ function Inspector({ resource: r }: { resource: LabResource }) {
         <ServiceIcon url={kindIcon(r.kind).url} kind={r.kind} />
         <strong>{kindIcon(r.kind).productName} · {r.name}</strong>
       </p>
-      <p className="muted">{MVP_ANALOGIES[r.kind] ?? ''}</p>
       <details className="advanced"><summary>Advanced</summary>
+        <p className="muted">{kindAnalogy(r.kind)}</p>
         <p className="muted">Internal id: {r.id}</p>
       </details>
       <label>Name<input value={r.name} aria-label="Name"
         onChange={(e) => s.update(r.id, { name: e.target.value })} /></label>
+      <label>Resource group
+        <select aria-label="Resource group"
+          value={resourceRgId(r, s.meta.hierarchy, s.meta.setup)}
+          onChange={(e) => s.update(r.id,
+            { resourceGroupId: e.target.value })}>
+          {s.meta.hierarchy.resource_groups.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select></label>
+      {(() => {
+        const eff = effectiveAssignments(s.meta.governance,
+          s.meta.hierarchy,
+          resourceRgId(r, s.meta.hierarchy, s.meta.setup));
+        const chips = [
+          ...eff.policy.map((a) => ({ ...a, kind: 'Policy' })),
+          ...eff.rbac.map((a) => ({ ...a, kind: 'RBAC' })),
+        ];
+        return (
+          <div className="inherited"
+            title="Modelled assignments only — not evaluated.">
+            <span className="inherited-label">Inherited</span>
+            {chips.length === 0
+              ? <span className="muted">None</span>
+              : chips.map((a) => (
+                <span key={`${a.kind}-${a.id}`} className="gov-chip"
+                  title={`${a.inherited ? 'Inherited from' : 'Assigned at'} ${a.scopeName}`}>
+                  {a.kind}: {a.label}
+                  {a.principal ? ` · ${a.principal}` : ''}
+                </span>
+              ))}
+          </div>
+        );
+      })()}
       {r.kind === 'vnet' && (
         <label>Address space<input value={r.addressSpace ?? ''} aria-label="Address space"
           onChange={(e) => s.update(r.id, { addressSpace: e.target.value })} /></label>
@@ -1430,7 +1590,7 @@ function Inspector({ resource: r }: { resource: LabResource }) {
                 s.update(r.id, { routeTableId });
                 if (routeTableId) s.update(routeTableId, { parentId: r.id });
               }}>
-              <option value="">(none — Azure system routes only)</option>
+              <option value="">(none)</option>
               {routeTables.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
         </>
@@ -1445,51 +1605,157 @@ function Inspector({ resource: r }: { resource: LabResource }) {
               onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
               {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
             </select></label>
-          <label>Private IP allocation
-            <select value={r.privateIpAllocation ?? 'Static'} aria-label="Private IP allocation"
+          <label>{allocField.label}
+            <select value={r.privateIpAllocation ?? String(allocField.default)} aria-label="Private IP allocation"
               onChange={(e) => s.update(r.id, { privateIpAllocation: e.target.value })}>
-              <option value="Static">Static</option><option value="Dynamic">Dynamic</option>
+              {(allocField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>NIC NSG (in addition to subnet NSG)
+          <label title="In addition to the subnet NSG">NIC NSG
             <select value={r.nsgId ?? ''} aria-label="NIC NSG"
               onChange={(e) => s.update(r.id, { nsgId: e.target.value || undefined })}>
               <option value="">(none)</option>
               {nsgs.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select></label>
-          <label>Operating system
-            <select value={r.os ?? 'Linux'} aria-label="Operating system"
+          <label>{osField.label}
+            <select value={r.os ?? String(osField.default)} aria-label="Operating system"
               onChange={(e) => s.update(r.id, { os: e.target.value })}>
-              <option value="Linux">Linux</option><option value="Windows">Windows</option>
+              {(osField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>VM size
-            <select value={r.size ?? 'Standard_D2s_v5'} aria-label="VM size"
+          <label>{sizeField.label}
+            <select value={r.size ?? String(sizeField.default)} aria-label="VM size"
               onChange={(e) => s.update(r.id, { size: e.target.value })}>
-              {['Standard_B2s', 'Standard_D2s_v5', 'Standard_D4s_v5', 'Standard_E4s_v5']
-                .map((v) => <option key={v} value={v}>{v}</option>)}
+              {(sizeField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>Power state
-            <select value={r.powerState ?? 'running'} aria-label="Power state"
+          <label>{powerField.label}
+            <select value={r.powerState ?? String(powerField.default)} aria-label="Power state"
               onChange={(e) => s.update(r.id, { powerState: e.target.value })}>
-              <option value="running">Running</option><option value="stopped">Stopped</option>
+              {(powerField.options ?? []).map((v) => (
+                <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
+              ))}
             </select></label>
-          <label>OS disk type
-            <select value={r.osDiskType ?? 'Premium SSD'} aria-label="OS disk type"
+          <label>{diskTypeField.label}
+            <select value={r.osDiskType ?? String(diskTypeField.default)} aria-label="OS disk type"
               onChange={(e) => s.update(r.id, { osDiskType: e.target.value })}>
-              {['Premium SSD', 'Standard SSD', 'Standard HDD']
-                .map((v) => <option key={v} value={v}>{v}</option>)}
+              {(diskTypeField.options ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
             </select></label>
-          <label>OS disk size (GB)
-            <input type="number" min={1} max={32767} aria-label="OS disk size GB"
-              value={r.osDiskSizeGb ?? 30}
+          <label>{diskSizeField.label}
+            <input type="number" min={diskSizeField.min} max={diskSizeField.max} aria-label="OS disk size GB"
+              value={r.osDiskSizeGb ?? Number(diskSizeField.default)}
               onChange={(e) => s.update(r.id, { osDiskSizeGb: Number(e.target.value) })} />
           </label>
+          <div className="rules">
+            <h4>Data disks</h4>
+            {(r.dataDisks ?? []).length === 0 && (
+              <p className="muted">No data disks attached. Add a Managed
+                Disk from the palette, then attach it here or in the
+                disk inspector.</p>
+            )}
+            {(r.dataDisks ?? []).map((d) => {
+              const disk = managedDisks.find((x) => x.id === d.diskId);
+              return (
+                <fieldset key={d.diskId} className="rule">
+                  <legend>{disk?.name ?? d.diskId}
+                    {disk ? ` · ${disk.diskType ?? ''} · ${disk.sizeGb ?? '?'} GB` : ' · MISSING from the design'}</legend>
+                  <label>LUN
+                    <input type="number" min={0} aria-label={`LUN for ${disk?.name ?? d.diskId}`}
+                      value={d.lun}
+                      onChange={(e) => s.updateDataDisk(r.id, d.diskId,
+                        { lun: Number(e.target.value) })} />
+                  </label>
+                  <label>{mdCachingField.label}
+                    <select value={d.hostCaching}
+                      aria-label={`Host caching for ${disk?.name ?? d.diskId}`}
+                      onChange={(e) => s.updateDataDisk(r.id, d.diskId,
+                        { hostCaching: e.target.value })}>
+                      {(mdCachingField.options ?? []).map((v) =>
+                        <option key={v} value={v}>{v}</option>)}
+                    </select></label>
+                  <button onClick={() => s.detachDataDisk(r.id, d.diskId)}>
+                    Detach {disk?.name ?? d.diskId}</button>
+                </fieldset>
+              );
+            })}
+            {unattachedDisks.length > 0 && (
+              <label>Attach data disk
+                <select value="" aria-label="Attach data disk"
+                  onChange={(e) => {
+                    if (e.target.value) s.attachDataDisk(r.id, e.target.value);
+                  }}>
+                  <option value="">(choose an unattached disk)</option>
+                  {unattachedDisks.map((d) =>
+                    <option key={d.id} value={d.id}>
+                      {d.name} · {d.diskType ?? ''} · {d.sizeGb ?? '?'} GB
+                    </option>)}
+                </select></label>
+            )}
+          </div>
           <p className="muted">Region follows the project Region A selector.
             Stopped VMs fail connectivity tests, like Azure.</p>
         </>
       )}
+      {r.kind === 'managedDisk' && (() => {
+        const owner = diskOwner(r.id);
+        const att = owner?.dataDisks?.find((d) => d.diskId === r.id);
+        return (
+          <>
+            <label>{mdTypeField.label}
+              <select value={r.diskType ?? String(mdTypeField.default)}
+                aria-label="Disk type"
+                onChange={(e) => s.update(r.id, { diskType: e.target.value })}>
+                {(mdTypeField.options ?? []).map((v) =>
+                  <option key={v} value={v}>{v}</option>)}
+              </select></label>
+            <label>{mdSizeField.label}
+              <input type="number" min={mdSizeField.min} max={mdSizeField.max}
+                aria-label="Disk size GB"
+                value={r.sizeGb ?? Number(mdSizeField.default)}
+                onChange={(e) => s.update(r.id,
+                  { sizeGb: Number(e.target.value) })} />
+            </label>
+            <label>Attached to VM
+              <select value={owner?.id ?? ''} aria-label="Attached to VM"
+                onChange={(e) => {
+                  if (e.target.value) s.attachDataDisk(e.target.value, r.id);
+                  else if (owner) s.detachDataDisk(owner.id, r.id);
+                }}>
+                <option value="">(not attached)</option>
+                {vms.map((v) =>
+                  <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {owner && att && (
+              <>
+                <label>LUN
+                  <input type="number" min={0} aria-label="LUN" value={att.lun}
+                    onChange={(e) => s.updateDataDisk(owner.id, r.id,
+                      { lun: Number(e.target.value) })} />
+                </label>
+                <label>{mdCachingField.label}
+                  <select value={att.hostCaching} aria-label="Host caching"
+                    onChange={(e) => s.updateDataDisk(owner.id, r.id,
+                      { hostCaching: e.target.value })}>
+                    {(mdCachingField.options ?? []).map((v) =>
+                      <option key={v} value={v}>{v}</option>)}
+                  </select></label>
+                <button onClick={() => s.detachDataDisk(owner.id, r.id)}>
+                  Detach from {owner.name}</button>
+              </>
+            )}
+            <p className="muted">A managed disk attaches to one VM at a
+              time. The OS disk stays on the VM itself; this is a data
+              disk. Cost: no baseline meter is mapped for managed
+              disks, so the estimate reports MISSING.</p>
+          </>
+        );
+      })()}
       {r.kind === 'nsg' && (
         <div className="rules">
           <h4>Custom security rules</h4>
+          <p className="muted">{NSG_AUGMENTED_HINT}</p>
+          <datalist id="nsg-service-tags">
+            {NSG_SERVICE_TAG_SUGGESTIONS.map((tag) => (
+              <option key={tag} value={tag} />
+            ))}
+          </datalist>
           {(r.rules ?? []).map((rule, i) => (
             <fieldset key={i} className="rule">
               <legend>{rule.name} · {rule.direction} · {rule.access} · priority {rule.priority}</legend>
@@ -1506,15 +1772,18 @@ function Inspector({ resource: r }: { resource: LabResource }) {
                   <option value="Allow">Allow</option><option value="Deny">Deny</option>
                 </select></label>
               {ruleField(i, 'Protocol', 'protocol')}
-              {ruleField(i, 'Source', 'source')}
-              {ruleField(i, 'Destination', 'destination')}
+              {ruleField(i, 'Source', 'source', 'text', 'nsg-service-tags')}
+              {ruleField(i, 'Destination', 'destination', 'text', 'nsg-service-tags')}
               {ruleField(i, 'Source port', 'source_port')}
               {ruleField(i, 'Destination port', 'destination_port')}
+              {nsgRuleErrors(rule).map((err) => (
+                <p key={err} className="err" role="alert">{err}</p>
+              ))}
               <button onClick={() => s.removeRule(r.id, i)}>Delete rule {rule.name}</button>
             </fieldset>
           ))}
           <button onClick={() => s.addRule(r.id)}>Add inbound deny rule</button>
-          <h5>Azure default rules (always apply, read-only)</h5>
+          <h5 title="Always apply, read-only. Custom rules run first (lower priority wins).">Default rules</h5>
           <ul className="lab-nodes">
             <li>AllowVnetInBound · priority 65000</li>
             <li>AllowAzureLoadBalancerInBound · priority 65001</li>
@@ -1523,7 +1792,6 @@ function Inspector({ resource: r }: { resource: LabResource }) {
             <li>AllowInternetOutBound · priority 65001</li>
             <li>DenyAllOutBound · priority 65500</li>
           </ul>
-          <p className="muted">Custom rules run first (lower priority number wins).</p>
         </div>
       )}
       {r.kind === 'routeTable' && (
@@ -1545,10 +1813,34 @@ function Inspector({ resource: r }: { resource: LabResource }) {
                     .map((v) => <option key={v} value={v}>{v}</option>)}
                 </select></label>
               {route.next_hop_type === 'VirtualAppliance' && (
-                <label>Next hop IP (appliance)
-                  <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
-                    onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
-                </label>
+                <>
+                  {nvas.length > 0 && (
+                    <label>Next hop appliance (NVA)
+                      <select aria-label={`Route ${i + 1} Next hop appliance`}
+                        value={nvas.find((n) => n.privateIp
+                          && n.privateIp === route.next_hop_ip)?.id ?? ''}
+                        onChange={(e) => {
+                          const nva = nvas.find((n) => n.id === e.target.value);
+                          if (nva?.privateIp) {
+                            s.updateRoute(r.id, i,
+                              { next_hop_ip: nva.privateIp });
+                          }
+                        }}>
+                        <option value="">(pick an NVA, or type its IP below)</option>
+                        {nvas.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name} · {n.privateIp ?? 'no IP'}
+                            {n.forwardingEnabled === false
+                              ? ' · forwarding OFF' : ''}
+                          </option>
+                        ))}
+                      </select></label>
+                  )}
+                  <label>Next hop IP (appliance)
+                    <input value={route.next_hop_ip ?? ''} aria-label={`Route ${i + 1} Next hop IP`}
+                      onChange={(e) => s.updateRoute(r.id, i, { next_hop_ip: e.target.value })} />
+                  </label>
+                </>
               )}
               <button onClick={() => s.removeRoute(r.id, i)}>Delete route {route.name}</button>
             </fieldset>
@@ -1556,56 +1848,194 @@ function Inspector({ resource: r }: { resource: LabResource }) {
           <button onClick={() => s.addRoute(r.id)}>Add route</button>
           <label>
             <input type="checkbox" aria-label="Propagate gateway routes"
-              checked={r.propagateGatewayRoutes !== false}
+              checked={r.propagateGatewayRoutes ?? Boolean(propagateField.default)}
               onChange={(e) => s.update(r.id, { propagateGatewayRoutes: e.target.checked })} />
-            {' '}Propagate gateway routes (learn VPN gateway routes)
+            {' '}{propagateField.label}
           </label>
         </div>
       )}
-      {r.kind === 'peering' && (
-        <div className="rules">
-          <h4>Peering settings</h4>
-          <p className="muted">Peering is not transitive: spoke A cannot reach
-            spoke B through the hub unless routes + forwarding allow it.</p>
-          <label>Local VNet
-            <select value={r.localVnetId ?? ''} aria-label="Local VNet"
-              onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
-              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+      {r.kind === 'peering' && (() => {
+        const flags = peeringFlags(r);
+        const localName = vnets.find((v) => v.id === r.localVnetId)?.name
+          ?? 'local VNet';
+        const remoteName = vnets.find((v) => v.id === r.remoteVnetId)?.name
+          ?? 'remote VNet';
+        const half = (
+          title: string, which: 'peeringLocal' | 'peeringRemote',
+          value: PeeringFlags,
+        ) => (
+          <fieldset className="rule">
+            <legend>{title}</legend>
+            {([
+              ['allowVirtualNetworkAccess', peeringFields.access,
+                'Allow virtual network access'],
+              ['allowForwardedTraffic', peeringFields.forwarded,
+                'Allow forwarded traffic'],
+              ['allowGatewayTransit', peeringFields.transit,
+                'Allow gateway transit'],
+              ['useRemoteGateways', peeringFields.remote,
+                'Use remote gateways'],
+            ] as const).map(([key, field, label]) => (
+              <label key={key}>
+                <input type="checkbox"
+                  aria-label={`${title}: ${label}`}
+                  checked={value[key]}
+                  onChange={(e) => s.update(r.id, {
+                    [which]: { ...value, [key]: e.target.checked },
+                    // Writing halves retires any legacy flat flags.
+                    allowVirtualNetworkAccess: undefined,
+                    allowForwardedTraffic: undefined,
+                    allowGatewayTransit: undefined,
+                    useRemoteGateways: undefined,
+                  })} />
+                {' '}{field.label}
+              </label>
+            ))}
+          </fieldset>
+        );
+        return (
+          <div className="rules">
+            <h4>Peering settings (directional)</h4>
+            <p className="muted">Azure configures each direction
+              separately. Peering is not transitive: spoke A cannot reach
+              spoke B through the hub unless routes + forwarding allow
+              it. Gateway transit: the VNet with the gateway allows
+              transit, the other uses remote gateways.</p>
+            <label>Local VNet
+              <select value={r.localVnetId ?? ''} aria-label="Local VNet"
+                onChange={(e) => s.update(r.id, { localVnetId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            <label>Remote VNet
+              <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
+                onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {r.localVnetId && r.localVnetId === r.remoteVnetId && (
+              <p className="err" role="alert">Local and remote VNet are the same —
+                add a second VNet and pick it as remote.</p>
+            )}
+            {half(`${localName} → ${remoteName}`, 'peeringLocal', flags.local)}
+            {half(`${remoteName} → ${localName}`, 'peeringRemote', flags.remote)}
+          </div>
+        );
+      })()}
+      {r.kind === 'vpnGateway' && (() => {
+        const gatewaySubnet = subnets.find((sn) =>
+          sn.parentId === r.parentId && sn.name === 'GatewaySubnet');
+        return (
+          <>
+            <label>{skuField.label}
+              <select value={r.sku ?? String(skuField.default)}
+                aria-label="VPN gateway SKU"
+                onChange={(e) => s.update(r.id, { sku: e.target.value })}>
+                {(skuField.options ?? []).map((v) =>
+                  <option key={v} value={v}>{v}</option>)}
+              </select></label>
+            <label>Virtual network
+              <select value={r.parentId ?? ''} aria-label="VPN gateway VNet"
+                onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+                {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></label>
+            {gatewaySubnet ? (
+              <p className="muted">GatewaySubnet {gatewaySubnet.prefix} found
+                in this VNet. /27 or larger is recommended; NSGs on it are
+                not supported.</p>
+            ) : (
+              <p className="err" role="alert">⚠ No subnet named exactly
+                GatewaySubnet in this VNet. Azure requires one (recommended
+                /27 or larger) before a VPN gateway can be created — add a
+                subnet and name it GatewaySubnet.</p>
+            )}
+            <p className="muted">Connect it to a local network gateway with
+              a VPN Connection node; the tunnel state there drives the
+              simulation.</p>
+          </>
+        );
+      })()}
+      {r.kind === 'localNetworkGateway' && (
+        <>
+          <label>Gateway IP (on-premises VPN device)
+            <input value={r.gatewayIp ?? ''} aria-label="Gateway IP"
+              onChange={(e) => s.update(r.id, { gatewayIp: e.target.value })} />
+          </label>
+          <label>On-premises address prefixes (comma-separated CIDRs)
+            <input value={(r.addressPrefixes ?? []).join(', ')}
+              aria-label="On-premises address prefixes"
+              onChange={(e) => s.update(r.id, {
+                addressPrefixes: e.target.value.split(',')
+                  .map((x) => x.trim()).filter(Boolean),
+              })} />
+          </label>
+          <label>On-premises test host IP (inside a prefix above)
+            <input value={r.testHostIp ?? ''} aria-label="On-premises test host IP"
+              onChange={(e) => s.update(r.id, { testHostIp: e.target.value })} />
+          </label>
+          <p className="muted">These prefixes become gateway routes when
+            the tunnel is connected; the test host is the endpoint you can
+            ping through the tunnel in Test mode.</p>
+        </>
+      )}
+      {r.kind === 'vpnConnection' && (
+        <>
+          <label>VPN gateway (Azure side)
+            <select value={r.vpnGatewayId ?? ''} aria-label="VPN gateway"
+              onChange={(e) => s.update(r.id, { vpnGatewayId: e.target.value })}>
+              <option value="">(choose a VPN gateway)</option>
+              {vpnGateways.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select></label>
-          <label>Remote VNet
-            <select value={r.remoteVnetId ?? ''} aria-label="Remote VNet"
-              onChange={(e) => s.update(r.id, { remoteVnetId: e.target.value })}>
-              {vnets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          <label>Local network gateway (on-premises side)
+            <select value={r.localNetworkGatewayId ?? ''}
+              aria-label="Local network gateway"
+              onChange={(e) => s.update(r.id,
+                { localNetworkGatewayId: e.target.value })}>
+              <option value="">(choose a local network gateway)</option>
+              {lngs.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select></label>
-          {r.localVnetId && r.localVnetId === r.remoteVnetId && (
-            <p className="err" role="alert">Local and remote VNet are the same —
-              add a second VNet and pick it as remote.</p>
-          )}
+          <label>{tunnelField.label}
+            <select value={r.tunnelState ?? String(tunnelField.default)}
+              aria-label="Tunnel state"
+              onChange={(e) => s.update(r.id, { tunnelState: e.target.value })}>
+              {(tunnelField.options ?? []).map((v) =>
+                <option key={v} value={v}>{v}</option>)}
+            </select></label>
           <label>
-            <input type="checkbox" aria-label="Allow virtual network access"
-              checked={r.allowVirtualNetworkAccess !== false}
-              onChange={(e) => s.update(r.id, { allowVirtualNetworkAccess: e.target.checked })} />
-            {' '}Allow virtual network access (both directions)
+            <input type="checkbox" aria-label="BGP"
+              checked={r.bgp ?? Boolean(bgpField.default)}
+              onChange={(e) => s.update(r.id, { bgp: e.target.checked })} />
+            {' '}{bgpField.label}
           </label>
+          <p className="muted">Disconnected tunnel = no hybrid traffic in
+            simulation, exactly like a down tunnel. No IPsec crypto is
+            modelled.</p>
+        </>
+      )}
+      {r.kind === 'nva' && (
+        <>
+          <label>Private IP
+            <input value={r.privateIp ?? ''} aria-label="NVA private IP"
+              onChange={(e) => s.update(r.id, { privateIp: e.target.value })} />
+          </label>
+          <IpHint ip={r.privateIp ?? ''}
+            prefix={subnets.find((sn) => sn.id === r.parentId)?.prefix} />
+          <label>Subnet
+            <select value={r.parentId ?? ''} aria-label="NVA subnet"
+              onChange={(e) => s.update(r.id, { parentId: e.target.value })}>
+              {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.name}</option>)}
+            </select></label>
           <label>
-            <input type="checkbox" aria-label="Allow forwarded traffic"
-              checked={!!r.allowForwardedTraffic}
-              onChange={(e) => s.update(r.id, { allowForwardedTraffic: e.target.checked })} />
-            {' '}Allow forwarded traffic (traffic from outside the peer VNet)
+            <input type="checkbox" aria-label="IP forwarding enabled"
+              checked={r.forwardingEnabled
+                ?? Boolean(forwardingField.default)}
+              onChange={(e) => s.update(r.id,
+                { forwardingEnabled: e.target.checked })} />
+            {' '}{forwardingField.label}
           </label>
-          <label>
-            <input type="checkbox" aria-label="Allow gateway transit"
-              checked={!!r.allowGatewayTransit}
-              onChange={(e) => s.update(r.id, { allowGatewayTransit: e.target.checked })} />
-            {' '}Allow gateway transit (local VNet shares its gateway)
-          </label>
-          <label>
-            <input type="checkbox" aria-label="Use remote gateways"
-              checked={!!r.useRemoteGateways}
-              onChange={(e) => s.update(r.id, { useRemoteGateways: e.target.checked })} />
-            {' '}Use remote gateways (remote VNet uses the local gateway)
-          </label>
-        </div>
+          <p className="muted">Point a user-defined route at this
+            appliance (next hop VirtualAppliance → {r.privateIp || 'its IP'})
+            to send traffic through it. Forwarding off = routed traffic
+            drops here in simulation.</p>
+        </>
       )}
       <button className="danger" onClick={() => {
         if (!window.confirm(`Delete ${r.name}? You can undo right after.`)) return;

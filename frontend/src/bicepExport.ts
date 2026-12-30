@@ -7,9 +7,17 @@
 // Resource shapes/API versions verified against Microsoft Learn Bicep
 // references (checked 23 Dec 2026): virtualNetworks + virtualNetworkPeerings
 // @2024-05-01, networkSecurityGroups + networkInterfaces @2022-07-01,
-// routeTables @2023-11-01. Subnet routeTable association uses the same
+// routeTables @2023-11-01, virtualNetworkGateways +
+// localNetworkGateways + connections @2023-11-01 (sku/gatewayType Vpn/
+// vpnType RouteBased, gatewayIpAddress + localNetworkAddressSpace,
+// connectionType IPsec + virtualNetworkGateway1/localNetworkGateway2/
+// sharedKey; checked 27 Dec 2026), Microsoft.Compute/disks @2022-03-02
+// (sku Premium_LRS|StandardSSD_LRS|Standard_LRS, creationData
+// createOption Empty, diskSizeGB; checked 27 Dec 2026). Subnet routeTable association uses the same
 // { id } sub-resource shape as the verified networkSecurityGroup one.
-import type { NsgRule } from './types';
+import type { DataDiskAttachment, NsgRule, PeeringFlags } from './types';
+import { peeringFlags } from './topology';
+import { normalizeNsgProtocol, splitNsgList } from './nsgRule';
 
 export interface BicepRoute {
   name: string;
@@ -39,16 +47,38 @@ export interface BicepResource {
   routes?: BicepRoute[];
   remoteVnetId?: string;
   localVnetId?: string;
+  peeringLocal?: PeeringFlags;
+  peeringRemote?: PeeringFlags;
+  // Legacy flat peering flags, migrated like the canvas loader.
   allowVirtualNetworkAccess?: boolean;
   allowForwardedTraffic?: boolean;
   allowGatewayTransit?: boolean;
   useRemoteGateways?: boolean;
+  sku?: string; // vpnGateway
+  gatewayIp?: string; // localNetworkGateway
+  addressPrefixes?: string[]; // localNetworkGateway on-premises prefixes
+  vpnGatewayId?: string; // vpnConnection
+  localNetworkGatewayId?: string; // vpnConnection
+  tunnelState?: string; // vpnConnection modelled state (not an ARM prop)
+  bgp?: boolean; // vpnConnection
+  forwardingEnabled?: boolean; // nva IP forwarding
   disableBgpRoutePropagation?: boolean;
+  diskType?: string; // managedDisk plain type (Premium SSD, ...)
+  sizeGb?: number; // managedDisk
+  dataDisks?: DataDiskAttachment[]; // vm attachments
 }
+
+/** Plain disk type -> ARM sku name (Microsoft Learn disks reference). */
+export const DISK_SKU: Record<string, string> = {
+  'Premium SSD': 'Premium_LRS',
+  'Standard SSD': 'StandardSSD_LRS',
+  'Standard HDD': 'Standard_LRS',
+};
 
 const KIND_RANK: Record<string, number> = {
   nsg: 0, 'route-table': 1, routeTable: 1, vnet: 2, peering: 3,
-  vnetPeering: 3, vm: 4,
+  vnetPeering: 3, managedDisk: 4, vm: 5, nva: 5,
+  localNetworkGateway: 6, vpnGateway: 7, vpnConnection: 8,
 };
 
 /** Bicep single-quoted string literal (escapes \, ', ${, newlines). */
@@ -82,8 +112,19 @@ const PROTOCOLS: Record<string, string> = {
   tcp: 'Tcp', udp: 'Udp', icmp: 'Icmp', ah: 'Ah', esp: 'Esp', '*': '*',
 };
 
+// Augmented field: one value keeps the singular ARM property; a comma
+// list uses the plural array property. "*" anywhere collapses to "*".
+function ruleFieldLines(indent: string, singular: string, plural: string,
+                        value: string): string[] {
+  const parts = splitNsgList(value).filter(Boolean);
+  if (parts.length <= 1 || parts.includes('*')) {
+    return [`${indent}    ${singular}: ${bicepString(parts.includes('*') ? '*' : (parts[0] ?? '*'))}`];
+  }
+  return [`${indent}    ${plural}: [${parts.map(bicepString).join(', ')}]`];
+}
+
 function ruleLines(rule: NsgRule, indent: string): string[] {
-  const protocol = PROTOCOLS[rule.protocol.toLowerCase()] ?? rule.protocol;
+  const protocol = PROTOCOLS[normalizeNsgProtocol(rule.protocol)] ?? rule.protocol;
   const direction = rule.direction === 'outbound' ? 'Outbound' : 'Inbound';
   return [
     `${indent}{`,
@@ -93,10 +134,10 @@ function ruleLines(rule: NsgRule, indent: string): string[] {
     `${indent}    direction: ${bicepString(direction)}`,
     `${indent}    access: ${bicepString(rule.access)}`,
     `${indent}    protocol: ${bicepString(protocol)}`,
-    `${indent}    sourceAddressPrefix: ${bicepString(rule.source)}`,
-    `${indent}    sourcePortRange: ${bicepString(rule.source_port)}`,
-    `${indent}    destinationAddressPrefix: ${bicepString(rule.destination)}`,
-    `${indent}    destinationPortRange: ${bicepString(rule.destination_port)}`,
+    ...ruleFieldLines(indent, 'sourceAddressPrefix', 'sourceAddressPrefixes', rule.source),
+    ...ruleFieldLines(indent, 'sourcePortRange', 'sourcePortRanges', rule.source_port),
+    ...ruleFieldLines(indent, 'destinationAddressPrefix', 'destinationAddressPrefixes', rule.destination),
+    ...ruleFieldLines(indent, 'destinationPortRange', 'destinationPortRanges', rule.destination_port),
     `${indent}  }`,
     `${indent}}`,
   ];
@@ -133,6 +174,14 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
     'param location string = resourceGroup().location',
     '',
   ];
+  if (sorted.some((r) => r.kind === 'vpnConnection')) {
+    lines.push(
+      "@description('IPsec shared key for the VPN connection. Supplied at deploy time; never stored in the design.')",
+      '@secure()',
+      'param vpnSharedKey string',
+      '',
+    );
+  }
   const unmapped: string[] = [];
 
   // NSGs first: subnets/NICs reference them by symbol.
@@ -232,31 +281,56 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
     }
   }
 
-  // VNet peerings (where present; one resource per direction in design).
+  // VNet peerings: Azure needs one peering resource per direction,
+  // each with its own directional flags (local->remote, remote->local).
   for (const r of sorted.filter((x) => x.kind === 'peering' || x.kind === 'vnetPeering')) {
     const localId = r.localVnetId ?? r.parentId;
     const local = localId ? byId.get(localId) : undefined;
     const remote = r.remoteVnetId ? byId.get(r.remoteVnetId) : undefined;
     if (local?.kind !== 'vnet' || remote?.kind !== 'vnet') {
-      unmapped.push(`peering '${commentText(r.name)}' (${commentText(r.id)}): local/remote VNet MISSING in the design — not emitted (a peering also needs the reverse direction)`);
+      unmapped.push(`peering '${commentText(r.name)}' (${commentText(r.id)}): local/remote VNet MISSING in the design — not emitted`);
       continue;
     }
-    lines.push(
-      `resource ${sym(r.id)} 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2024-05-01' = {`,
-      `  parent: ${sym(local.id)}`,
-      `  name: ${bicepString(r.name)}`,
-      '  properties: {',
-      '    remoteVirtualNetwork: {',
-      `      id: ${sym(remote.id)}.id`,
-      '    }',
-    );
-    // Only flags the design actually sets; omitted flags take Azure defaults.
-    for (const key of [
-      'allowVirtualNetworkAccess', 'allowForwardedTraffic',
-      'allowGatewayTransit', 'useRemoteGateways',
-    ] as const) {
-      if (typeof r[key] === 'boolean') lines.push(`    ${key}: ${r[key]}`);
+    const flags = peeringFlags(r as never);
+    const directions = [
+      { from: local, to: remote, flags: flags.local,
+        symbol: sym(r.id), name: r.name },
+      { from: remote, to: local, flags: flags.remote,
+        symbol: `${sym(r.id)}Reverse`, name: `${r.name}-reverse` },
+    ];
+    for (const d of directions) {
+      lines.push(
+        `// Peering ${commentText(d.from.name)} -> ${commentText(d.to.name)} (directional flags for this half).`,
+        `resource ${d.symbol} 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2024-05-01' = {`,
+        `  parent: ${sym(d.from.id)}`,
+        `  name: ${bicepString(d.name)}`,
+        '  properties: {',
+        '    remoteVirtualNetwork: {',
+        `      id: ${sym(d.to.id)}.id`,
+        '    }',
+        `    allowVirtualNetworkAccess: ${d.flags.allowVirtualNetworkAccess}`,
+        `    allowForwardedTraffic: ${d.flags.allowForwardedTraffic}`,
+        `    allowGatewayTransit: ${d.flags.allowGatewayTransit}`,
+        `    useRemoteGateways: ${d.flags.useRemoteGateways}`,
+        '  }', '}', '',
+      );
     }
+  }
+
+  // Managed disks: full resource (type + size are in the design).
+  for (const r of sorted.filter((x) => x.kind === 'managedDisk')) {
+    const sku = r.diskType ? DISK_SKU[r.diskType] : undefined;
+    lines.push(
+      `resource ${sym(r.id)} 'Microsoft.Compute/disks@2022-03-02' = {`,
+      `  name: ${bicepString(r.name)}`,
+      '  location: location',
+    );
+    if (sku) lines.push('  sku: {', `    name: ${bicepString(sku)}`, '  }');
+    else lines.push(`  // TODO: disk type ${r.diskType ? `'${commentText(r.diskType)}' is not a mapped plain type` : 'MISSING in the design'} — set sku.name (Premium_LRS | StandardSSD_LRS | Standard_LRS)`);
+    lines.push('  properties: {', '    creationData: {',
+      "      createOption: 'Empty'", '    }');
+    if (typeof r.sizeGb === 'number') lines.push(`    diskSizeGB: ${Math.trunc(r.sizeGb)}`);
+    else lines.push('    // TODO: diskSizeGB MISSING in the design (required for Empty)');
     lines.push('  }', '}', '');
   }
 
@@ -270,6 +344,23 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
       `// '${commentText(r.name)}': design carries the NIC only. TODO: add a`,
       '// Microsoft.Compute/virtualMachines resource (size, image, admin',
       `// credentials MISSING in the design) referencing ${sym(r.id)}.id.`,
+    );
+    // Data disks: the VM resource itself is a TODO above, so the exact
+    // storageProfile.dataDisks entries ride as a TODO snippet with the
+    // real disk reference, LUN and host caching from the design.
+    for (const d of r.dataDisks ?? []) {
+      const disk = byId.get(d.diskId);
+      if (disk?.kind === 'managedDisk') {
+        lines.push(
+          `// TODO: in that VM's storageProfile.dataDisks add: { lun: ${Math.trunc(d.lun)}, createOption: 'Attach', caching: ${bicepString(d.hostCaching)}, managedDisk: { id: ${sym(d.diskId)}.id } } // '${commentText(disk.name)}'`,
+        );
+      } else {
+        lines.push(
+          `// TODO: data disk '${commentText(d.diskId)}' (LUN ${Math.trunc(d.lun)}) is not in the design — attachment omitted`,
+        );
+      }
+    }
+    lines.push(
       `resource ${sym(r.id)} 'Microsoft.Network/networkInterfaces@2022-07-01' = {`,
       `  name: ${bicepString(`${r.name}-nic`)}`,
       '  location: location',
@@ -311,10 +402,156 @@ export function designToBicep(projectName: string, resources: BicepResource[]): 
     lines.push('        }', '      }', '    ]', '  }', '}', '');
   }
 
+  // NVA: NIC with IP forwarding from the design; the appliance VM
+  // itself is a TODO (image/size/admin MISSING, like the VM kind).
+  for (const r of sorted.filter((x) => x.kind === 'nva')) {
+    const subnet = r.parentId ? byId.get(r.parentId) : undefined;
+    const vnet = subnet?.parentId ? byId.get(subnet.parentId) : undefined;
+    lines.push(
+      `// '${commentText(r.name)}' (NVA): design carries the NIC only. TODO: add a`,
+      '// Microsoft.Compute/virtualMachines resource (appliance image, size,',
+      `// admin credentials MISSING in the design) referencing ${sym(r.id)}.id,`,
+      '// and enable forwarding inside the appliance OS as well.',
+      `resource ${sym(r.id)} 'Microsoft.Network/networkInterfaces@2022-07-01' = {`,
+      `  name: ${bicepString(`${r.name}-nic`)}`,
+      '  location: location',
+      '  properties: {',
+      `    enableIPForwarding: ${r.forwardingEnabled ?? true}`,
+      '    ipConfigurations: [',
+      '      {',
+      `        name: ${bicepString(`${r.name}-ipconfig`)}`,
+      '        properties: {',
+    );
+    if (r.privateIp) {
+      lines.push(
+        "          privateIPAllocationMethod: 'Static'",
+        `          privateIPAddress: ${bicepString(r.privateIp)}`,
+      );
+    } else {
+      lines.push(
+        '          // TODO: appliance private IP MISSING in the design',
+        "          privateIPAllocationMethod: 'Dynamic'",
+      );
+    }
+    if (subnet?.kind === 'subnet' && vnet?.kind === 'vnet') {
+      const index = subnetsOf(vnet.id).findIndex((sn) => sn.id === subnet.id);
+      lines.push(
+        '          subnet: {',
+        `            id: ${sym(vnet.id)}.properties.subnets[${index}].id`,
+        '          }',
+      );
+    } else {
+      lines.push('          // TODO: parent subnet/VNet MISSING in the design — subnet reference omitted');
+    }
+    lines.push('        }', '      }', '    ]', '  }', '}', '');
+  }
+
+  // Local network gateways: the on-premises device + its prefixes.
+  for (const r of sorted.filter((x) => x.kind === 'localNetworkGateway')) {
+    lines.push(
+      `resource ${sym(r.id)} 'Microsoft.Network/localNetworkGateways@2023-11-01' = {`,
+      `  name: ${bicepString(r.name)}`,
+      '  location: location',
+      '  properties: {',
+    );
+    if (r.gatewayIp) {
+      lines.push(`    gatewayIpAddress: ${bicepString(r.gatewayIp)}`);
+    } else {
+      lines.push('    // TODO: gatewayIpAddress MISSING in the design (on-premises device public IP)');
+    }
+    const prefixes = r.addressPrefixes ?? [];
+    if (prefixes.length) {
+      lines.push('    localNetworkAddressSpace: {',
+        `      addressPrefixes: [${prefixes.map(bicepString).join(', ')}]`,
+        '    }');
+    } else {
+      lines.push('    // TODO: localNetworkAddressSpace MISSING — no on-premises prefixes in the design');
+    }
+    lines.push('  }', '}', '');
+  }
+
+  // VPN gateways: SKU from the design, GatewaySubnet reference when
+  // the design has one; the gateway public IP is not in the design.
+  for (const r of sorted.filter((x) => x.kind === 'vpnGateway')) {
+    const vnet = r.parentId ? byId.get(r.parentId) : undefined;
+    const gatewaySubnet = vnet?.kind === 'vnet'
+      ? subnetsOf(vnet.id).find((sn) => sn.name === 'GatewaySubnet')
+      : undefined;
+    lines.push(
+      `resource ${sym(r.id)} 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {`,
+      `  name: ${bicepString(r.name)}`,
+      '  location: location',
+    );
+    lines.push('  properties: {');
+    if (r.sku) {
+      lines.push('    sku: {', `      name: ${bicepString(r.sku)}`,
+        `      tier: ${bicepString(r.sku)}`, '    }');
+    } else {
+      lines.push('    // TODO: sku MISSING in the design (e.g. VpnGw1AZ)');
+    }
+    lines.push(
+      "    gatewayType: 'Vpn'",
+      "    vpnType: 'RouteBased'",
+      '    ipConfigurations: [',
+      '      {',
+      `        name: ${bicepString(`${r.name}-ipconfig`)}`,
+      '        properties: {',
+      "          privateIPAllocationMethod: 'Dynamic'",
+      '          // TODO: publicIPAddress MISSING in the design — add a',
+      '          // Microsoft.Network/publicIPAddresses resource (Standard,',
+      '          // Static) and reference it here before deploying.',
+    );
+    if (gatewaySubnet && vnet) {
+      const index = subnetsOf(vnet.id).findIndex(
+        (sn) => sn.id === gatewaySubnet.id);
+      lines.push(
+        '          subnet: {',
+        `            id: ${sym(vnet.id)}.properties.subnets[${index}].id`,
+        '          }',
+      );
+    } else {
+      lines.push(
+        '          // TODO: no subnet named GatewaySubnet in the design —',
+        '          // add one (/27 or larger recommended) and reference it here.',
+      );
+    }
+    lines.push('        }', '      }', '    ]', '  }', '}', '');
+  }
+
+  // VPN connections: IPsec between the two gateways; the shared key
+  // is a secure deploy-time parameter, never stored in the design.
+  for (const r of sorted.filter((x) => x.kind === 'vpnConnection')) {
+    const gw = r.vpnGatewayId ? byId.get(r.vpnGatewayId) : undefined;
+    const lng = r.localNetworkGatewayId
+      ? byId.get(r.localNetworkGatewayId) : undefined;
+    if (gw?.kind !== 'vpnGateway' || lng?.kind !== 'localNetworkGateway') {
+      unmapped.push(`VPN connection '${commentText(r.name)}' (${commentText(r.id)}): VPN gateway / local network gateway MISSING in the design — not emitted`);
+      continue;
+    }
+    lines.push(
+      `// Modelled tunnel state in the design: ${commentText(r.tunnelState ?? 'connected')} (runtime state, not an ARM property).`,
+      `resource ${sym(r.id)} 'Microsoft.Network/connections@2023-11-01' = {`,
+      `  name: ${bicepString(r.name)}`,
+      '  location: location',
+      '  properties: {',
+      "    connectionType: 'IPsec'",
+      `    enableBgp: ${r.bgp ?? false}`,
+      '    virtualNetworkGateway1: {',
+      `      id: ${sym(gw.id)}.id`,
+      '    }',
+      '    localNetworkGateway2: {',
+      `      id: ${sym(lng.id)}.id`,
+      '    }',
+      '    sharedKey: vpnSharedKey',
+      '  }', '}', '',
+    );
+  }
+
   // Everything else present in the design but not mapped above.
   const mapped = new Set([
     'nsg', 'route-table', 'routeTable', 'vnet', 'subnet',
-    'peering', 'vnetPeering', 'vm',
+    'peering', 'vnetPeering', 'vm', 'managedDisk', 'nva',
+    'localNetworkGateway', 'vpnGateway', 'vpnConnection',
   ]);
   for (const r of sorted.filter((x) => !mapped.has(x.kind))) {
     unmapped.push(

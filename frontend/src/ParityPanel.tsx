@@ -6,6 +6,7 @@ import {
 import type {
   AwafMode, Region, RegionAvailability, RegionCommunication,
 } from './parity';
+import { allScopes, scopeName, type AssignmentKind } from './governance';
 
 // M2.6 parity panel: ① hierarchy setup (MG -> Subscription -> RG + AWAF),
 // world regions (A/B, availability model, communication paths) and the
@@ -22,6 +23,10 @@ export function ParityPanel() {
   const cost = s.cost;
   const [costBusy, setCostBusy] = useState(false);
   const [newName, setNewName] = useState('');
+  const [govKind, setGovKind] = useState<AssignmentKind>('policy_assignments');
+  const [govScope, setGovScope] = useState(setup.management_group_id);
+  const [govLabel, setGovLabel] = useState('');
+  const [govPrincipal, setGovPrincipal] = useState('');
 
   useEffect(() => {
     fetchRegions().then(setRegions).catch(() => setRegions([]));
@@ -94,9 +99,7 @@ export function ParityPanel() {
         </select></label>
       <button onClick={() => s.applyAlzTemplate()}>＋ ALZ template</button>
       <details>
-        <summary>Hierarchy explorer (rename / RG region)</summary>
-        <p className="muted">Tenant → management group → subscription → resource group.
-          This is governance grouping, not a network cable.</p>
+        <summary title="Tenant → management group → subscription → resource group. Governance grouping, not a cable.">Hierarchy</summary>
         <ul className="hier-nested" aria-label="Hierarchy explorer">
           {hierarchy.management_groups.filter((m) => !m.parent_id || m.id === 'mg-root').map((mg) => (
             <li key={mg.id}>
@@ -155,13 +158,79 @@ export function ParityPanel() {
         </div>
       </details>
 
-      <h3>🌍 Regions</h3>
-      <label>Region A (primary + cost)
+      <h3 title="Modelled assignments only — not evaluated.">Governance</h3>
+      {(() => {
+        const gov = s.meta.governance;
+        const rows = [
+          ...gov.policy_assignments.map((a) => ({
+            kind: 'policy_assignments' as const, id: a.id,
+            scope_id: a.scope_id, text: `Policy: ${a.policy}` })),
+          ...gov.rbac_assignments.map((a) => ({
+            kind: 'rbac_assignments' as const, id: a.id,
+            scope_id: a.scope_id,
+            text: `RBAC: ${a.role}${a.principal ? ` · ${a.principal}` : ''}` })),
+        ];
+        const scopeIds = [...new Set(rows.map((r) => r.scope_id))];
+        return (
+          <>
+            {rows.length === 0 && <p className="muted">None</p>}
+            {scopeIds.map((scopeId) => (
+              <div key={scopeId} className="gov-group">
+                <span className="gov-scope">
+                  {scopeName(hierarchy, scopeId)}
+                </span>
+                {rows.filter((r) => r.scope_id === scopeId).map((r) => (
+                  <span key={`${r.kind}-${r.id}`} className="gov-row">
+                    <span>{r.text}</span>
+                    <button type="button" className="gov-del"
+                      aria-label={`Delete ${r.text}`}
+                      onClick={() => s.removeAssignment(r.kind, r.id)}>
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ))}
+            <div className="gov-add">
+              <select aria-label="Assignment kind" value={govKind}
+                onChange={(e) =>
+                  setGovKind(e.target.value as AssignmentKind)}>
+                <option value="policy_assignments">Policy</option>
+                <option value="rbac_assignments">RBAC</option>
+              </select>
+              <select aria-label="Assignment scope" value={govScope}
+                onChange={(e) => setGovScope(e.target.value)}>
+                {allScopes(hierarchy).map((sc) => (
+                  <option key={sc.id} value={sc.id}>{sc.name}</option>
+                ))}
+              </select>
+              <input aria-label="Assignment label" value={govLabel}
+                placeholder={govKind === 'policy_assignments'
+                  ? 'Policy name' : 'Role'}
+                onChange={(e) => setGovLabel(e.target.value)} />
+              {govKind === 'rbac_assignments' && (
+                <input aria-label="Principal" value={govPrincipal}
+                  placeholder="Principal"
+                  onChange={(e) => setGovPrincipal(e.target.value)} />
+              )}
+              <button type="button" disabled={!govLabel.trim()}
+                onClick={() => {
+                  s.addAssignment(govKind, govScope, govLabel,
+                    govPrincipal);
+                  setGovLabel(''); setGovPrincipal('');
+                }}>Add</button>
+            </div>
+          </>
+        );
+      })()}
+
+      <h3>Regions</h3>
+      <label title="Primary + cost">Region A
         <select aria-label="Region A" value={regionA}
           onChange={(e) => s.setRegion('regionA', e.target.value)}>
           {regions.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
         </select></label>
-      <label>Region B (secondary)
+      <label title="Secondary">Region B
         <select aria-label="Region B" value={regionB}
           onChange={(e) => s.setRegion('regionB', e.target.value)}>
           {regions.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
@@ -194,7 +263,7 @@ export function ParityPanel() {
       )}
       {comm?.same_region && <p className="muted">Region A = Region B (single region).</p>}
 
-      <h3>💲 Cost estimate</h3>
+      <h3>Cost</h3>
       <button onClick={() => void onCost()} disabled={costBusy}>
         {costBusy ? 'Estimating…' : `Estimate cost in ${regionName(regionA)}`}
       </button>
@@ -204,7 +273,7 @@ export function ParityPanel() {
             <strong>{cost.estimate.label} ${cost.estimate.monthly_total.toFixed(2)}/month</strong>
             {' '}({cost.estimate.currency}, {regionName(cost.estimate.region)},{' '}
             {cost.estimate.priced_nodes}/{cost.estimate.total_nodes} priced
-            {cost.unpriced ? `, ${cost.unpriced} subnet/NSG unpriced` : ''})
+            {cost.unpriced ? `, ${cost.unpriced} unpriced (no baseline)` : ''})
           </p>
           <ul>
             {cost.estimate.lines.map((l) => (

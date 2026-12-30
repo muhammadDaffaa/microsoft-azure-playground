@@ -7,6 +7,18 @@ transit into spokes), UDR override, longest-prefix match, identical-prefix
 precedence UDR > BGP > system. Azure exception (D7): a BGP route never
 overrides a system/peering VirtualNetwork route, even when more specific;
 UDRs still win by longest-prefix match.
+Phase 1 (simcore-0.9.0, 28 Dec 2026): virtual network service
+endpoint routes. Microsoft Learn "Azure virtual network traffic
+routing" + "Azure virtual network service endpoints" (checked
+28 Dec 2026): enabling an endpoint on a subnet adds routes for the
+service's public IP prefixes with next hop
+VirtualNetworkServiceEndpoint, only on that subnet; the routes are
+preferred over more specific BGP routes and cannot be overridden by
+a route table/UDR. Service prefixes are Microsoft-managed and never
+invented here: an endpoint expands only to modelled prefixes (entry
+prefixes or topology service_tag_prefixes); unmodelled endpoints
+appear as placeholders that match nothing and are named in the
+selection explanation (INDETERMINATE, not a guessed match).
 After-MVP (simcore-0.5.0): service-tag UDR prefixes (Microsoft Learn
 service tags overview + traffic routing, checked 23 Dec 2026) expand to
 the prefixes modelled in topology/route-table config
@@ -18,16 +30,18 @@ IPv4 (VNet spaces + ::/0 -> Internet) for dual-stack subnets.
 from __future__ import annotations
 
 from .ipam import parse_ip, parse_network
-from .topology import (MAX_SERVICE_TAG_ROUTES, UNSUPPORTED_UDR_TAGS, config,
-                       gateway_transits, peering_half, peering_peer_id,
-                       resources_by_id, route_service_tag,
-                       service_tag_prefixes, vnet_spaces,
-                       vpn_azure_vnet_id, vpn_connected,
+from .topology import (MAX_SERVICE_TAG_ROUTES,
+                       SERVICE_ENDPOINT_SERVICES, UNSUPPORTED_UDR_TAGS,
+                       config, gateway_transits, peering_half,
+                       peering_peer_id, resources_by_id, route_service_tag,
+                       service_endpoints, service_tag_prefixes,
+                       vnet_spaces, vpn_azure_vnet_id, vpn_connected,
                        vpn_remote_prefixes)
 
 NEXT_HOP_TYPES = ("VirtualNetwork", "VirtualAppliance", "VirtualNetworkGateway",
                   "Internet", "None")
-_SOURCE_RANK = {"udr": 0, "bgp": 1, "gateway": 2, "peering": 2, "system": 3}
+_SOURCE_RANK = {"service-endpoint": 0, "udr": 1, "bgp": 2, "gateway": 3,
+                "peering": 3, "system": 4}
 _PRIVATE_NONE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
 
 
@@ -93,6 +107,41 @@ def effective_routes(topology, subnet_id):
                     name=f"GatewayTransit:{path['peering'].get('id')}"
                          f"/{path['vpn'].get('id')}"))
 
+    # Service-endpoint routes: only on the subnet where the endpoint
+    # is enabled (Learn, checked 28 Dec 2026).
+    modelled_tags = service_tag_prefixes(topology)
+    for endpoint in service_endpoints(subnet):
+        service = endpoint["service"]
+        if service not in SERVICE_ENDPOINT_SERVICES:
+            continue  # validation names it; routing never invents it
+        tag = SERVICE_ENDPOINT_SERVICES[service]
+        prefixes = list(endpoint["prefixes"])
+        if tag:
+            for prefix in modelled_tags.get(tag) or []:
+                if prefix not in prefixes:
+                    prefixes.append(prefix)
+            for key, regional in modelled_tags.items():
+                if key.startswith(f"{tag}."):
+                    for prefix in regional or []:
+                        if prefix not in prefixes:
+                            prefixes.append(prefix)
+        if not prefixes:
+            routes.append({
+                "prefix": service,
+                "next_hop_type": "VirtualNetworkServiceEndpoint",
+                "next_hop_ip": None, "source": "service-endpoint",
+                "name": f"ServiceEndpoint:{service}",
+                "service": service, "service_tag": tag,
+                "modelled_prefixes": []})
+            continue
+        for prefix in prefixes:
+            route = _route(prefix, "VirtualNetworkServiceEndpoint",
+                           "service-endpoint",
+                           name=f"ServiceEndpoint:{service}")
+            route["service"] = service
+            route["service_tag"] = tag
+            routes.append(route)
+
     if route_table:
         seen = set()
         tag_prefixes = service_tag_prefixes(topology, route_table)
@@ -116,7 +165,15 @@ def effective_routes(topology, subnet_id):
                         f"route table {route_table['id']}: more than "
                         f"{MAX_SERVICE_TAG_ROUTES} service-tag routes "
                         "(Azure limit per route table)")
-                modelled = tag_prefixes.get(tag) or []
+                # Exact key, plus modelled regional subsets for a base
+                # tag (Storage.WestUS prefixes are part of Storage).
+                modelled = list(tag_prefixes.get(tag) or [])
+                if "." not in tag:
+                    for key, prefixes in tag_prefixes.items():
+                        if key.startswith(f"{tag}."):
+                            modelled.extend(
+                                p for p in prefixes or []
+                                if p not in modelled)
                 if not modelled:
                     # Honest placeholder: visible in effective routes,
                     # matches nothing until prefixes are modelled.
@@ -182,8 +239,8 @@ def select_route(routes, destination_ip):
     candidates = []
     unmodelled_tags = []
     for r in routes:
-        if r.get("service_tag") and not r.get("modelled_prefixes", True):
-            unmodelled_tags.append(r["service_tag"])
+        if r.get("modelled_prefixes", True) == []:
+            unmodelled_tags.append(r.get("service") or r.get("service_tag"))
             continue
         try:
             net = parse_network(r["prefix"])
@@ -194,10 +251,11 @@ def select_route(routes, destination_ip):
     if not candidates:
         note = ""
         if unmodelled_tags:
-            note = ("; service-tag route(s) " + ", ".join(unmodelled_tags)
+            note = ("; route(s) " + ", ".join(unmodelled_tags)
                     + " have no modelled prefixes in this topology "
-                      "(real tag prefixes are Microsoft-managed and are "
-                      "not invented by the model), so they match nothing")
+                      "(real service/tag prefixes are Microsoft-managed "
+                      "and are not invented by the model), so they "
+                      "match nothing")
         return {"route": None, "candidates": [],
                 "explanation": f"no route matches {dst}" + note}
     def key(r):
@@ -209,6 +267,15 @@ def select_route(routes, destination_ip):
            and r["next_hop_type"] == "VirtualNetwork" for r in candidates):
         shadowed_bgp = [r for r in candidates if r["source"] == "bgp"]
         eligible = [r for r in candidates if r["source"] != "bgp"]
+    # Service-endpoint routes cannot be overridden by a UDR or BGP
+    # route for the service prefix match (Learn, checked 28 Dec
+    # 2026): a matching modelled endpoint route wins outright, even
+    # over a more specific UDR. Longest prefix decides between
+    # endpoint routes themselves.
+    endpoint_routes = [r for r in eligible
+                       if r["source"] == "service-endpoint"]
+    if endpoint_routes:
+        eligible = endpoint_routes
     winner = max(eligible, key=key)
     beaten = [r for r in candidates if r is not winner]
     why = (f"{dst} matches {winner['prefix']} via {winner['next_hop_type']} "
@@ -223,11 +290,15 @@ def select_route(routes, destination_ip):
         why += ("; BGP route(s) " + ", ".join(r["prefix"] for r in shadowed_bgp)
                 + " not selected: Azure exception, BGP cannot override a "
                   "system/peering VirtualNetwork route")
-    if winner.get("service_tag"):
+    if winner["source"] == "service-endpoint":
+        why += (f"; service endpoint {winner.get('service')} route "
+                "(modelled prefixes) — service endpoint routes cannot "
+                "be overridden by a UDR or BGP route")
+    elif winner.get("service_tag"):
         why += (f"; prefix from service tag {winner['service_tag']} "
                 "(modelled prefixes)")
     if unmodelled_tags:
-        why += ("; service-tag route(s) " + ", ".join(unmodelled_tags)
+        why += ("; route(s) " + ", ".join(unmodelled_tags)
                 + " not considered: no modelled prefixes")
     if winner["next_hop_type"] == "None":
         why += "; next hop None = no route, traffic dropped"

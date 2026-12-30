@@ -12,7 +12,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Cdn/profiles"
  },
  {
   "id": "traffic-manager",
@@ -27,7 +28,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/trafficManagerProfiles"
  },
  {
   "id": "application-gateway-v2",
@@ -42,7 +44,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/applicationGateways"
  },
  {
   "id": "load-balancer",
@@ -57,7 +60,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/loadBalancers"
  },
  {
   "id": "firewall",
@@ -72,7 +76,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/azureFirewalls"
  },
  {
   "id": "bastion",
@@ -87,7 +92,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/bastionHosts"
  },
  {
   "id": "vpn-gateway",
@@ -102,7 +108,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/virtualNetworkGateways"
  },
  {
   "id": "expressroute-gateway",
@@ -117,7 +124,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/virtualNetworkGateways"
  },
  {
   "id": "virtual-wan",
@@ -132,7 +140,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/virtualWans"
  },
  {
   "id": "virtual-network",
@@ -147,7 +156,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/virtualNetworks"
  },
  {
   "id": "nat-gateway",
@@ -162,7 +172,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/natGateways"
  },
  {
   "id": "private-link-service",
@@ -177,7 +188,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/privateLinkServices"
  },
  {
   "id": "dns-private-resolver",
@@ -192,7 +204,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/dnsResolvers"
  },
  {
   "id": "dns-private-zones",
@@ -207,7 +220,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/privateDnsZones"
  },
  {
   "id": "dns-public-zones",
@@ -222,7 +236,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/dnsZones"
  },
  {
   "id": "network-watcher",
@@ -237,7 +252,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/networkWatchers"
  },
  {
   "id": "ddos-protection",
@@ -252,7 +268,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/ddosProtectionPlans"
  },
  {
   "id": "route-server",
@@ -267,7 +284,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/virtualRouters"
  },
  {
   "id": "public-ip-address",
@@ -282,7 +300,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/publicIPAddresses"
  },
  {
   "id": "virtual-network-manager",
@@ -297,7 +316,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Network/networkManagers"
  },
  {
   "id": "api-management",
@@ -312,7 +332,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.ApiManagement/service"
  },
  {
   "id": "app-service",
@@ -327,7 +348,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Web/sites"
  },
  {
   "id": "functions",
@@ -342,7 +364,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Web/sites"
  },
  {
   "id": "kubernetes-service-aks",
@@ -357,7 +380,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.ContainerService/managedClusters"
  },
  {
   "id": "virtual-machines",
@@ -372,7 +396,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Compute/virtualMachines"
  },
  {
   "id": "virtual-machine-scale-sets",
@@ -387,7 +412,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Compute/virtualMachineScaleSets"
  },
  {
   "id": "container-apps",
@@ -402,7 +428,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.App/containerApps"
  },
  {
   "id": "container-instances",
@@ -417,7 +444,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.ContainerInstance/containerGroups"
  },
  {
   "id": "sql-database",
@@ -432,7 +460,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Sql/servers/databases"
  },
  {
   "id": "cosmos-db",
@@ -447,7 +476,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.DocumentDB/databaseAccounts"
  },
  {
   "id": "database-for-postgresql",
@@ -462,7 +492,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.DBforPostgreSQL/flexibleServers"
  },
  {
   "id": "database-for-mysql",
@@ -477,7 +508,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.DBforMySQL/flexibleServers"
  },
  {
   "id": "blob-storage",
@@ -492,7 +524,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Storage/storageAccounts"
  },
  {
   "id": "files",
@@ -507,7 +540,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Storage/storageAccounts"
  },
  {
   "id": "key-vault",
@@ -522,7 +556,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.KeyVault/vaults"
  },
  {
   "id": "service-bus",
@@ -537,7 +572,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.ServiceBus/namespaces"
  },
  {
   "id": "event-hubs",
@@ -552,7 +588,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.EventHub/namespaces"
  },
  {
   "id": "event-grid",
@@ -567,7 +604,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.EventGrid/topics"
  },
  {
   "id": "monitor-logs",
@@ -582,7 +620,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.OperationalInsights/workspaces"
  },
  {
   "id": "monitor-application-insights",
@@ -597,7 +636,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Insights/components"
  },
  {
   "id": "backup",
@@ -612,7 +652,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.RecoveryServices/vaults"
  },
  {
   "id": "site-recovery",
@@ -627,7 +668,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.RecoveryServices/vaults"
  },
  {
   "id": "ms-entra-id",
@@ -642,7 +684,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": null
  },
  {
   "id": "ms-defender-for-cloud",
@@ -657,7 +700,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": null
  },
  {
   "id": "policy",
@@ -672,7 +716,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/regions-nonregional-services",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": null
  },
  {
   "id": "managed-redis",
@@ -687,7 +732,8 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.Cache/redisEnterprise"
  },
  {
   "id": "container-registry",
@@ -702,696 +748,1255 @@
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "PASS"
+  "claim_status": "PASS",
+  "arm_type": "Microsoft.ContainerRegistry/registries"
  },
  {
   "id": "ai-bot-service",
   "name": "Azure AI Bot Service",
-  "category": "Catalog",
+  "category": "AI + machine learning",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.BotService/botServices"
  },
  {
   "id": "api-center",
   "name": "Azure API Center",
-  "category": "Catalog",
+  "category": "Integration",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ApiCenter/services"
  },
  {
   "id": "app-configuration",
   "name": "Azure App Configuration",
-  "category": "Catalog",
+  "category": "Developer tools",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.AppConfiguration/configurationStores"
  },
  {
   "id": "automation",
   "name": "Azure Automation",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Automation/automationAccounts"
  },
  {
   "id": "batch",
   "name": "Azure Batch",
-  "category": "Catalog",
+  "category": "Compute",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Batch/batchAccounts"
  },
  {
   "id": "chaos-studio",
   "name": "Azure Chaos Studio",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Chaos/experiments"
  },
  {
   "id": "compute-gallery",
   "name": "Azure Compute Gallery",
-  "category": "Catalog",
+  "category": "Compute",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Compute/galleries"
  },
  {
   "id": "data-explorer",
   "name": "Azure Data Explorer",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Kusto/clusters"
  },
  {
   "id": "data-factory",
   "name": "Azure Data Factory",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DataFactory/factories"
  },
  {
   "id": "databricks",
   "name": "Azure Databricks",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Databricks/workspaces"
  },
  {
   "id": "dedicated-host",
   "name": "Azure Dedicated Host",
-  "category": "Catalog",
+  "category": "Compute",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Compute/hostGroups/hosts"
  },
  {
   "id": "disk-storage",
   "name": "Azure Disk Storage",
-  "category": "Catalog",
+  "category": "Storage",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Compute/disks"
  },
  {
   "id": "documentdb",
   "name": "Azure DocumentDB",
-  "category": "Catalog",
+  "category": "Databases",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DocumentDB/mongoClusters"
  },
  {
   "id": "elastic-san",
   "name": "Azure Elastic SAN",
-  "category": "Catalog",
+  "category": "Storage",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ElasticSan/elasticSans"
  },
  {
   "id": "firewall-manager",
   "name": "Azure Firewall Manager",
-  "category": "Catalog",
+  "category": "Networking",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "hdinsight",
   "name": "Azure HDInsight",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.HDInsight/clusters"
  },
  {
   "id": "iot-hub",
   "name": "Azure IoT Hub",
-  "category": "Catalog",
+  "category": "Internet of Things",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Devices/IotHubs"
  },
  {
   "id": "logic-apps",
   "name": "Azure Logic Apps",
-  "category": "Catalog",
+  "category": "Integration",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Logic/workflows"
  },
  {
   "id": "managed-grafana",
   "name": "Azure Managed Grafana",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Dashboard/grafana"
  },
  {
   "id": "netapp-files",
   "name": "Azure NetApp Files",
-  "category": "Catalog",
+  "category": "Storage",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.NetApp/netAppAccounts"
  },
  {
   "id": "notification-hubs",
   "name": "Azure Notification Hubs",
-  "category": "Catalog",
+  "category": "Mobile",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.NotificationHubs/namespaces/notificationHubs"
  },
  {
   "id": "queue-storage",
   "name": "Azure Queue Storage",
-  "category": "Catalog",
+  "category": "Storage",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Storage/storageAccounts"
  },
  {
   "id": "red-hat-openshift",
   "name": "Azure Red Hat OpenShift",
-  "category": "Catalog",
+  "category": "Containers",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.RedHatOpenShift/openShiftClusters"
  },
  {
   "id": "resource-manager",
   "name": "Azure Resource Manager",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "service-fabric",
   "name": "Azure Service Fabric",
-  "category": "Catalog",
+  "category": "Compute",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ServiceFabric/clusters"
  },
  {
   "id": "signalr-service",
   "name": "Azure SignalR Service",
-  "category": "Catalog",
+  "category": "Web",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.SignalRService/signalR"
  },
  {
   "id": "sql-managed-instance",
   "name": "Azure SQL Managed Instance",
-  "category": "Catalog",
+  "category": "Databases",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Sql/managedInstances"
  },
  {
   "id": "stream-analytics",
   "name": "Azure Stream Analytics",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.StreamAnalytics/streamingJobs"
  },
  {
   "id": "table-storage",
   "name": "Azure Table Storage",
-  "category": "Catalog",
+  "category": "Databases",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Storage/storageAccounts"
  },
  {
   "id": "ultra-disk-storage",
   "name": "Azure Ultra Disk Storage",
-  "category": "Catalog",
+  "category": "Storage",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Compute/disks"
  },
  {
   "id": "vmware-solution",
   "name": "Azure VMware Solution",
-  "category": "Catalog",
+  "category": "Compute",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.AVS/privateClouds"
  },
  {
   "id": "web-pubsub",
   "name": "Azure Web PubSub",
-  "category": "Catalog",
+  "category": "Web",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.SignalRService/webPubSub"
  },
  {
   "id": "ms-entra-domain-services",
   "name": "Microsoft Entra Domain Services",
-  "category": "Catalog",
+  "category": "Identity",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.AAD/domainServices"
  },
  {
   "id": "ms-fabric",
   "name": "Microsoft Fabric",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "power-bi-embedded",
   "name": "Power BI Embedded",
-  "category": "Catalog",
+  "category": "Analytics",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.PowerBIDedicated/capacities"
  },
  {
   "id": "sql-server-on-virtual-machines",
   "name": "SQL Server on Virtual Machines",
-  "category": "Catalog",
+  "category": "Databases",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.SqlVirtualMachine/sqlVirtualMachines"
  },
  {
   "id": "advisor",
   "name": "Azure Advisor",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "cloud-shell",
   "name": "Azure Cloud Shell",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "content-delivery-network",
   "name": "Azure Content Delivery Network",
-  "category": "Catalog",
+  "category": "Networking",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Cdn/profiles"
  },
  {
   "id": "devops",
   "name": "Azure DevOps",
-  "category": "Catalog",
+  "category": "DevOps",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
  },
  {
   "id": "lighthouse",
   "name": "Azure Lighthouse",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ManagedServices/registrationDefinitions"
  },
  {
   "id": "migrate",
   "name": "Azure Migrate",
-  "category": "Catalog",
+  "category": "Migration",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Migrate/migrateProjects"
  },
  {
   "id": "resource-graph",
   "name": "Azure Resource Graph",
-  "category": "Catalog",
+  "category": "Management and Governance",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ResourceGraph/queries"
  },
  {
   "id": "static-web-apps",
   "name": "Azure Static Web Apps",
-  "category": "Catalog",
+  "category": "Web",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Web/staticSites"
  },
  {
   "id": "virtual-desktop",
   "name": "Azure Virtual Desktop",
-  "category": "Catalog",
+  "category": "Virtual desktop infrastructure",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DesktopVirtualization/hostPools"
  },
  {
   "id": "ms-sentinel",
   "name": "Microsoft Sentinel",
-  "category": "Catalog",
+  "category": "Security",
   "role": "catalog",
   "depth": "catalog-only",
   "az_model": "see-source",
   "scope": "missing",
   "az700_domain": "",
-  "purpose": "Catalog row only \u2014 simulation behaviour not validated yet (MISSING).",
+  "purpose": "Catalog row only — simulation behaviour not validated yet (MISSING).",
   "docs_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "source_url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
   "checked_at": "2026-12-22",
-  "claim_status": "UNVERIFIED"
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "machine-learning",
+  "name": "Azure Machine Learning",
+  "category": "AI + machine learning",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Build, train and deploy machine-learning models.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/machine-learning/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/machine-learning/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.MachineLearningServices/workspaces"
+ },
+ {
+  "id": "data-lake-storage",
+  "name": "Azure Data Lake Storage",
+  "category": "Analytics",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Scalable data lake storage for analytics workloads.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction",
+  "source_url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Storage/storageAccounts"
+ },
+ {
+  "id": "synapse-analytics",
+  "name": "Azure Synapse Analytics",
+  "category": "Analytics",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Analytics workspace combining SQL, Spark and pipelines.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/synapse-analytics/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/synapse-analytics/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Synapse/workspaces"
+ },
+ {
+  "id": "ms-purview",
+  "name": "Microsoft Purview",
+  "category": "Analytics",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Data governance, cataloguing and compliance across the data estate.",
+  "docs_url": "https://learn.microsoft.com/en-us/purview/",
+  "source_url": "https://learn.microsoft.com/en-us/purview/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Purview/accounts"
+ },
+ {
+  "id": "arc",
+  "name": "Azure Arc",
+  "category": "Hybrid + multicloud",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Manage servers, Kubernetes and data services outside Azure from Azure.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-arc/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-arc/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "local",
+  "name": "Azure Local",
+  "category": "Hybrid + multicloud",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Run Azure-consistent infrastructure on your own hardware.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-local/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-local/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.AzureStackHCI/clusters"
+ },
+ {
+  "id": "iot-edge",
+  "name": "Azure IoT Edge",
+  "category": "Internet of Things",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Run cloud workloads on edge devices close to the data.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/iot-edge/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/iot-edge/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "kubernetes-fleet-manager",
+  "name": "Azure Kubernetes Fleet Manager",
+  "category": "Containers",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Manage many Kubernetes clusters as one fleet.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.ContainerService/fleets"
+ },
+ {
+  "id": "container-storage",
+  "name": "Azure Container Storage",
+  "category": "Containers",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed persistent volumes for stateful container apps.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/storage/container-storage/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/storage/container-storage/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "database-migration-service",
+  "name": "Azure Database Migration Service",
+  "category": "Databases",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Migrate databases to Azure with minimal downtime.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/dms/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/dms/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DataMigration/services"
+ },
+ {
+  "id": "managed-instance-for-apache-cassandra",
+  "name": "Azure Managed Instance for Apache Cassandra",
+  "category": "Databases",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed Apache Cassandra clusters in Azure.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/managed-instance-apache-cassandra/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/managed-instance-apache-cassandra/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DocumentDB/cassandraClusters"
+ },
+ {
+  "id": "devtest-labs",
+  "name": "Azure DevTest Labs",
+  "category": "Developer tools",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Self-service dev/test environments with reusable templates.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/devtest-labs/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/devtest-labs/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DevTestLab/labs"
+ },
+ {
+  "id": "ms-dev-box",
+  "name": "Microsoft Dev Box",
+  "category": "Developer tools",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Ready-to-code cloud workstations for developers.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/dev-box/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/dev-box/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "deployment-environments",
+  "name": "Azure Deployment Environments",
+  "category": "Developer tools",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Project-based, template-driven app infrastructure environments.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/deployment-environments/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/deployment-environments/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "ms-entra-verified-id",
+  "name": "Microsoft Entra Verified ID",
+  "category": "Identity",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Decentralised, user-owned verifiable credentials.",
+  "docs_url": "https://learn.microsoft.com/en-us/entra/verified-id/",
+  "source_url": "https://learn.microsoft.com/en-us/entra/verified-id/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "ms-entra-external-id",
+  "name": "Microsoft Entra External ID",
+  "category": "Identity",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Customer and partner identity for external-facing apps.",
+  "docs_url": "https://learn.microsoft.com/en-us/entra/external-id/",
+  "source_url": "https://learn.microsoft.com/en-us/entra/external-id/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "health-data-services",
+  "name": "Azure Health Data Services",
+  "category": "Integration",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed FHIR/DICOM health-data APIs.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/healthcare-apis/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/healthcare-apis/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "communication-services",
+  "name": "Azure Communication Services",
+  "category": "Web",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Voice, video, chat and SMS APIs for apps.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/communication-services/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/communication-services/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Communication/communicationServices"
+ },
+ {
+  "id": "digital-twins",
+  "name": "Azure Digital Twins",
+  "category": "Internet of Things",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Model physical environments as live digital graphs.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/digital-twins/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/digital-twins/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DigitalTwins/digitalTwinsInstances"
+ },
+ {
+  "id": "iot-central",
+  "name": "Azure IoT Central",
+  "category": "Internet of Things",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed IoT application platform, device to dashboard.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/iot-central/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/iot-central/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.IoTCentral/iotApps"
+ },
+ {
+  "id": "maps",
+  "name": "Azure Maps",
+  "category": "Internet of Things",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Location, mapping and geospatial APIs.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-maps/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-maps/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Maps/accounts"
+ },
+ {
+  "id": "monitor",
+  "name": "Azure Monitor",
+  "category": "Management and Governance",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Metrics, logs and alerts across Azure resources.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-monitor/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-monitor/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "ms-cost-management",
+  "name": "Microsoft Cost Management",
+  "category": "Management and Governance",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Track, allocate and optimise cloud spend.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "managed-applications",
+  "name": "Azure Managed Applications",
+  "category": "Management and Governance",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Package and offer managed app solutions to customers.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Solutions/applications"
+ },
+ {
+  "id": "data-box",
+  "name": "Azure Data Box",
+  "category": "Migration",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Offline appliance-based data transfer to Azure.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/databox/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/databox/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.DataBox/jobs"
+ },
+ {
+  "id": "storage-mover",
+  "name": "Azure Storage Mover",
+  "category": "Migration",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Migrate file data to Azure Storage at scale.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/storage-mover/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/storage-mover/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "web-application-firewall",
+  "name": "Azure Web Application Firewall",
+  "category": "Networking",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed WAF rules protecting web apps from common attacks.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "cloud-hsm",
+  "name": "Azure Cloud HSM",
+  "category": "Security",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Single-tenant managed hardware security module in your VNet.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/cloud-hsm/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/cloud-hsm/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "ms-attestation",
+  "name": "Microsoft Azure Attestation",
+  "category": "Security",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Verify trustworthiness of platforms and binaries remotely.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/attestation/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/attestation/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.Attestation/attestationProviders"
+ },
+ {
+  "id": "managed-lustre",
+  "name": "Azure Managed Lustre",
+  "category": "Storage",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Managed parallel file system for HPC workloads.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-managed-lustre/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-managed-lustre/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.StorageCache/amlFilesystems"
+ },
+ {
+  "id": "lab-services",
+  "name": "Azure Lab Services",
+  "category": "Virtual desktop infrastructure",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Set up virtual labs for classes and training.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/lab-services/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/lab-services/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": null
+ },
+ {
+  "id": "fluid-relay",
+  "name": "Azure Fluid Relay",
+  "category": "Web",
+  "role": "catalog",
+  "depth": "catalog-only",
+  "az_model": "see-source",
+  "scope": "missing",
+  "az700_domain": "",
+  "purpose": "Real-time collaborative app experiences via Fluid Framework.",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/azure-fluid-relay/",
+  "source_url": "https://learn.microsoft.com/en-us/azure/azure-fluid-relay/",
+  "checked_at": "2026-12-28",
+  "claim_status": "UNVERIFIED",
+  "arm_type": "Microsoft.FluidRelay/fluidRelayServers"
  }
 ]

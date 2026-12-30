@@ -15,9 +15,9 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('button', { name: '▶ Run' }).click();
   await expect(page.locator('.outcome-line')).toContainText(/delivered|ICMP echo reply/);
-  await expect(page.getByText(/nsg-evaluation/).first()).toBeVisible();
-  await expect(page.getByText(/route-selection/).first()).toBeVisible();
-  await expect(page.getByText(/snapshot #/)).toBeVisible();
+  await expect(page.getByText(/Security group check/).first()).toBeVisible();
+  await expect(page.getByText(/Route chosen/).first()).toBeVisible();
+  await expect(page.getByText(/^#[0-9a-f]{8}$/)).toBeVisible(); // deslop: hash chip, full snapshot in title
 
   // Step + packet inspector shows the server explanation.
   await page.getByRole('button', { name: 'Pause' }).click().catch(() => undefined);
@@ -88,7 +88,7 @@ test('basic VNet lab: ping delivered, NSG deny, save', async ({ page, browser })
   await expect(page.getByText(/Availability model in Southeast Asia/)).toBeVisible();
   await page.getByRole('button', { name: /Estimate cost in Southeast Asia/ }).click();
   await expect(page.locator('.cost')).toContainText(/ESTIMATE \$[\d.]+\/month/, { timeout: 60_000 });
-  await expect(page.locator('.cost')).toContainText('subnet/NSG unpriced');
+  await expect(page.locator('.cost')).toContainText('unpriced (no baseline)');
   // Parity state persists through save + reopen.
   await page.getByText('File ▾').click();
   await page.getByRole('button', { name: /^Save #\d+$/ }).click();

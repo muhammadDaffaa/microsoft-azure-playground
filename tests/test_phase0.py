@@ -20,14 +20,14 @@ def test_registry_honest_status():
     assert r.status_code == 200
     body = r.json()
     types = {t["type"]: t for t in body["types"]}
-    # 93 catalog rows + 22 network types (18 MVP + firewall, private
+    # 125 catalog rows (live prod catalog recovered 30 Dec 2026) + 22 network types (18 MVP + firewall, private
     # endpoint, application gateway, load balancer; simcore-0.5.0).
-    assert body["count"] == 93 + 22
+    assert body["count"] == 125 + 23  # + azure.managedDisk (M3)
     assert types["azure.catalog.front-door"]["capabilities"] == \
         ["VISUAL", "CONFIGURABLE"]  # playable != network-SIMULATABLE
     catalog_only = [t for t in body["types"] if t["behaviour"] == "MISSING"
                     and t["catalog_id"]]
-    assert len(catalog_only) == 46
+    assert len(catalog_only) == 78
     assert "SIMULATABLE" in types["azure.networkSecurityGroup"]["capabilities"]
     assert "SIMULATABLE" in types["azure.routeTable"]["capabilities"]
     # VM became SIMULATABLE with the traffic slice (endpoint/power/ports model).

@@ -31,11 +31,11 @@ from .topology import (config, gateway_transits, of_type, peering_half,
                        validate_topology, virtual_network_tag_prefixes,
                        vnet_spaces, vpn_azure_vnet_id, vpn_connected)
 
-ENGINE_VERSION = "simcore-0.6.0"
+ENGINE_VERSION = "simcore-0.9.0"
 MAX_HOPS = 16
 OUTCOMES = ("delivered", "denied", "no-route", "dns-failure",
             "invalid-configuration", "destination-unavailable", "timeout",
-            "unsupported-scenario")
+            "indeterminate", "unsupported-scenario")
 SUPPORTED_KINDS = ("ping", "tcp", "udp", "dns", "http")
 SIMULATION_LIMITATIONS = [
     "Rule-based model of documented Azure behaviour, not a real Azure "
@@ -51,6 +51,7 @@ NETWORK_DECISIONS = {
     "no-route": "NETWORK_DENIED", "dns-failure": "INDETERMINATE",
     "invalid-configuration": "INDETERMINATE",
     "destination-unavailable": "NETWORK_ALLOWED", "timeout": "INDETERMINATE",
+    "indeterminate": "INDETERMINATE",
     "unsupported-scenario": "UNSUPPORTED_SCENARIO",
 }
 
@@ -174,6 +175,13 @@ def _endpoint_of_resource(topology, by_id, res):
                         if rtype == "azure.applicationGateway"
                         else "load-balancer",
                 "resource": res, "public_ip": _public_ip_of(by_id, res)}
+    if rtype == "azure.localNetworkGateway" and cfg.get("test_host_ip"):
+        # Modelled on-premises test host behind the LNG prefixes: the
+        # hybrid path endpoint the canvas can ping through the tunnel.
+        return {"resource_id": res["id"], "ip": cfg.get("test_host_ip"),
+                "subnet_id": None, "vnet_id": None,
+                "onprem_id": res["id"], "nic_id": None,
+                "kind": "onprem-host", "resource": res}
     if rtype == "hybrid.host":
         return {"resource_id": res["id"], "ip": cfg.get("private_ip"),
                 "subnet_id": None, "vnet_id": None,
@@ -192,9 +200,11 @@ def _endpoint_by_ip(topology, by_id, ip):
     for res in topology.get("resources", []):
         if res.get("type") in (
                 "azure.networkInterface", "azure.virtualAppliance",
-                "azure.azureFirewall", "azure.privateEndpoint", "hybrid.host") \
+                "azure.azureFirewall", "azure.privateEndpoint", "hybrid.host",
+                "azure.localNetworkGateway") \
                 and ip in (config(res).get("private_ip"),
-                           config(res).get("private_ip_v6")):
+                           config(res).get("private_ip_v6"),
+                           config(res).get("test_host_ip")):
             ep = _endpoint_of_resource(topology, by_id, res)
             if ep is not None and parse_ip(ip).version == 6:
                 ep = {**ep, "ip": ip}
@@ -249,9 +259,15 @@ def _nsg_rules(by_id, resource):
 
 
 def _nsg_ctx(topology, vnet_id):
-    """NSG service-tag context for the VNet where evaluation happens (D2)."""
+    """NSG service-tag context for the VNet where evaluation happens (D2).
+
+    service_tag_prefixes carries the modelled prefixes for registry
+    tags beyond VirtualNetwork/Internet/AzureLoadBalancer (M3); a tag
+    with nothing modelled evaluates INDETERMINATE, never invented.
+    """
     return {"virtual_network_prefixes":
-            virtual_network_tag_prefixes(topology, vnet_id)}
+            virtual_network_tag_prefixes(topology, vnet_id),
+            "service_tag_prefixes": service_tag_prefixes(topology)}
 
 
 class _Run:
@@ -287,6 +303,21 @@ class _Run:
                     rules.append({"direction": ev.get("scope"), **entry})
         deciding = next((r for r in reversed(rules)
                          if r.get("decision") == "deny"), None)
+        indeterminate_rules = [
+            {"direction": entry.get("direction"), "scope": entry.get("scope"),
+             **rule}
+            for entry in rules
+            for rule in entry.get("indeterminate_rules") or []]
+        limitations = list(SIMULATION_LIMITATIONS)
+        if indeterminate_rules:
+            tags = sorted({tag for rule in indeterminate_rules
+                           for tag in rule.get("service_tags") or []})
+            limitations.append(
+                f"Service tag(s) {', '.join(tags)} have no modelled "
+                "prefixes in this topology; real prefixes are "
+                "Microsoft-managed and never invented here, so rules "
+                "naming them are INDETERMINATE unless a modelled "
+                "service_tag_prefixes entry decides them.")
         packet = self.packet or {}
         return {
             "source": self.request.get("source"),
@@ -302,9 +333,10 @@ class _Run:
             "evaluated_routes": routes,
             "evaluated_rules": rules,
             "deciding_rule": deciding,
+            "indeterminate_rules": indeterminate_rules,
             "decision": NETWORK_DECISIONS.get(outcome,
                                               "UNSUPPORTED_SCENARIO"),
-            "limitations": list(SIMULATION_LIMITATIONS),
+            "limitations": limitations,
         }
 
     def finish(self, outcome, explanation, extra=None):
@@ -656,6 +688,11 @@ def _forward(run, source, destination, returning=False):
                   state="forwarding" if result["decision"] == "allow" else "dropped")
         if result["decision"] == "deny":
             return run.finish("denied", "outbound NSG denied: " + result["explanation"])
+        if result["decision"] == "indeterminate":
+            return run.finish(
+                "indeterminate",
+                "outbound NSG decision INDETERMINATE: "
+                + result["explanation"])
 
     current_subnet_id = source.get("subnet_id")
     current_vnet_id = source.get("vnet_id")
@@ -758,6 +795,26 @@ def _forward(run, source, destination, returning=False):
                               f"via {route['prefix']} -> {route['next_hop_type']} (modelled silent drop)")
         visited.add(hop_key)
         hop = route["next_hop_type"]
+        if hop == "VirtualNetworkServiceEndpoint":
+            # Service endpoint: direct to the Azure service over the
+            # backbone from this subnet (Learn, checked 28 Dec 2026);
+            # the service itself is outside the modelled topology.
+            if destination.get("kind") == "external" and _is_internet_ip(dst_ip):
+                run.egress_to_external = True
+                run.event("hop", "delivered",
+                          f"egress via service endpoint "
+                          f"{route.get('service')} toward {dst_ip} over "
+                          "the Azure backbone (model boundary; service "
+                          "prefixes are modelled, not Microsoft's live "
+                          "ranges)",
+                          from_id=current_subnet_id, state="delivered")
+                return None
+            return run.finish(
+                "no-route",
+                f"service endpoint route {route.get('service')} from "
+                f"{current_subnet_id} reaches Azure service public "
+                f"prefixes only; {dst_ip} is not an external service "
+                "address in this topology")
         if hop == "Internet":
             if destination.get("kind") == "external" and _is_internet_ip(dst_ip):
                 run.egress_to_external = True
@@ -818,6 +875,11 @@ def _forward(run, source, destination, returning=False):
                         "denied",
                         f"Azure Firewall {appliance['resource_id']} denied: "
                         + result["explanation"])
+                if result["decision"] == "indeterminate":
+                    return run.finish(
+                        "indeterminate",
+                        f"Azure Firewall {appliance['resource_id']} "
+                        "decision INDETERMINATE: " + result["explanation"])
             if not returning and appliance.get("kind") != "firewall":
                 # D4: forwarded traffic is NSG-evaluated inbound to the
                 # appliance (subnet -> appliance) and outbound from it
@@ -919,6 +981,11 @@ def _forward(run, source, destination, returning=False):
                   state="forwarding" if result["decision"] == "allow" else "dropped")
         if result["decision"] == "deny":
             return run.finish("denied", "inbound NSG denied: " + result["explanation"])
+        if result["decision"] == "indeterminate":
+            return run.finish(
+                "indeterminate",
+                "inbound NSG decision INDETERMINATE: "
+                + result["explanation"])
     if returning:
         run.event("hop", "delivered", f"return packet arrived at {destination['ip']}",
                   to_id=destination["resource_id"], state="delivered")
@@ -973,6 +1040,12 @@ def _evaluate_appliance_nsgs(run, appliance, packet):
                 f"{direction} NSG at virtual appliance "
                 f"{appliance['resource_id']} denied forwarded traffic: "
                 + result["explanation"])
+        if result["decision"] == "indeterminate":
+            return run.finish(
+                "indeterminate",
+                f"{direction} NSG at virtual appliance "
+                f"{appliance['resource_id']} decision INDETERMINATE for "
+                "forwarded traffic: " + result["explanation"])
     return None
 
 
